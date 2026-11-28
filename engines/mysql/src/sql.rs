@@ -1071,9 +1071,15 @@ impl<'a> Writer<'a> {
                 .ok_or_else(|| fail(format!("role {}: no row of its own", o.name)))?;
             // what CREATE ROLE makes, then every setting the role was given after it, so none is lost: a role is an
             // account to the server, locked and expired, and holds an account's settings
+            // the plugin too: CREATE ROLE takes the server's default, and the role may hold another; no password policy
+            // refuses it here, since components (validate_password among them) are installed after the accounts
             let name = quote::account(&a.user_name, &a.host);
+            let plugin = a
+                .auth_plugin
+                .as_ref()
+                .map_or(String::new(), |p| format!(" IDENTIFIED WITH {}", quote::string(p)));
             let _ = writeln!(out, "CREATE ROLE {name};");
-            let _ = writeln!(out, "ALTER USER {name}{};", settings(a));
+            let _ = writeln!(out, "ALTER USER {name}{plugin}{};", settings(a));
         }
         for o in self.objects_of("account") {
             let a = m
