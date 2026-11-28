@@ -110,14 +110,14 @@ mod tests {
             design,
             parent: None,
             name: "server".into(),
-            position: 1,
+            position: 1.0,
         });
         r.namespaces.push(NamespaceRow {
             id: db,
             design,
             parent: Some(server),
             name: "shop".into(),
-            position: 1,
+            position: 1.0,
         });
         r.mysql_instances.push(MysqlInstanceRow {
             id: server,
@@ -146,7 +146,7 @@ mod tests {
                     kind: kind.into(),
                     name: name.into(),
                     parent,
-                    position,
+                    position: f64::from(position),
                     comment: None,
                 });
             };

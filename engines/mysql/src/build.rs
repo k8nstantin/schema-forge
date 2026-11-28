@@ -346,7 +346,7 @@ impl Builder {
             design,
             parent: None,
             name: "server".into(),
-            position: 1,
+            position: 1.0,
         });
         let info = &identity.info;
         self.rows.mysql_instances.push(MysqlInstanceRow {
@@ -368,7 +368,10 @@ impl Builder {
                 design,
                 parent: Some(self.server),
                 name: d.schema_name.clone(),
-                position: number(i64::try_from(n + 1).unwrap_or(i64::MAX), "a database's position")?,
+                position: f64::from(number::<i32>(
+                    i64::try_from(n + 1).unwrap_or(i64::MAX),
+                    "a database's position",
+                )?),
             });
             let read_only = catalog
                 .schemata_extensions
@@ -548,7 +551,7 @@ impl Builder {
                 kind: p.key.kind.id().into(),
                 name: p.key.name.clone(),
                 parent,
-                position,
+                position: f64::from(position),
                 comment: p.comment.clone(),
             });
         }
@@ -1939,7 +1942,7 @@ mod tests {
         let ids = &rows.objects.id;
         assert!(ids[0] != ids[1] && ids[1] != ids[2] && ids[0] != ids[2]);
         // and their places are the kind's place in the seeds, then the name
-        assert_eq!(rows.objects.position, [1, 2, 3]);
+        assert_eq!(rows.objects.position, [1.0, 2.0, 3.0]);
     }
 
     #[test]

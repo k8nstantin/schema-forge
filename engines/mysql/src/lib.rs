@@ -5,6 +5,7 @@
 
 mod build;
 mod catalog;
+mod load;
 mod quote;
 mod read;
 mod rows;

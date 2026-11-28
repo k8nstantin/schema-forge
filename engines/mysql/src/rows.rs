@@ -9,7 +9,7 @@
 //! The order of the tables below is the order they are stored in: parents before children.
 
 use schema_forge_engine::EngineError;
-use schema_forge_store::ToSql;
+use schema_forge_store::{Row, ToSql, Transaction};
 use uuid::Uuid;
 
 /// One statement of an import: a table's rows, stored whole.
@@ -36,13 +36,35 @@ impl std::fmt::Debug for Statement {
 macro_rules! tables {
     ($(
         $field:ident: $table:ident / $row:ident = $name:literal {
-            $( $col:ident : $ty:ty = $bind:literal $( => $cast:literal )? ),+ $(,)?
+            $( $col:ident : $ty:ty = $bind:literal $( => $cast:literal )? $( <= $read:literal )? ),+ $(,)?
         }
     )+) => {
         $(
             #[doc = concat!("One row of `", $name, "`.")]
+            #[derive(Clone, Debug)]
             pub(crate) struct $row {
                 $( pub $col: $ty, )+
+            }
+
+            impl $row {
+                /// The statement that reads a design's rows of the table, one query per table; a column stored as another
+                /// type than the one it is held as is cast in the select list.
+                fn select() -> String {
+                    let columns: Vec<String> = vec![ $( {
+                        let column = stringify!($col).trim_start_matches("r#");
+                        let read: Option<&str> = None $( .or(Some($read)) )?;
+                        match read {
+                            Some(read) => format!("\"{column}\"::{read} AS \"{column}\""),
+                            None => format!("\"{column}\""),
+                        }
+                    } ),+ ];
+                    format!("SELECT {} FROM {} WHERE design = $1 ORDER BY id", columns.join(", "), $name)
+                }
+
+                /// A row as the store gives it.
+                fn from_pg(row: &Row) -> $row {
+                    $row { $( $col: row.get(stringify!($col).trim_start_matches("r#")) ),+ }
+                }
             }
 
             #[doc = concat!("The rows of `", $name, "`, one vector per column.")]
@@ -148,6 +170,31 @@ macro_rules! tables {
                 0 $( + self.$field.len() )+
             }
         }
+
+        /// Every row of a design in every table, as the store gives them, one vector of rows per table.
+        #[derive(Debug, Default)]
+        pub(crate) struct Loaded {
+            $( pub $field: Vec<$row>, )+
+        }
+
+        impl Loaded {
+            /// One query per table: the design's rows, in a transaction of their own.
+            pub(crate) async fn read(
+                tx: &Transaction<'_>,
+                design: Uuid,
+            ) -> Result<Loaded, schema_forge_store::StoreError> {
+                let mut loaded = Loaded::default();
+                $(
+                    loaded.$field = tx
+                        .query(&$row::select(), &[&design])
+                        .await?
+                        .iter()
+                        .map($row::from_pg)
+                        .collect();
+                )+
+                Ok(loaded)
+            }
+        }
     };
 }
 
@@ -158,7 +205,7 @@ tables! {
         design: Uuid = "uuid",
         parent: Option<Uuid> = "uuid",
         name: String = "text",
-        position: i32 = "int4" => "numeric",
+        position: f64 = "float8" => "numeric" <= "float8",
     }
     objects: Objects / ObjectRow = "cortex.objects" {
         id: Uuid = "uuid",
@@ -168,7 +215,7 @@ tables! {
         kind: String = "text",
         name: String = "text",
         parent: Option<Uuid> = "uuid",
-        position: i32 = "int4" => "numeric",
+        position: f64 = "float8" => "numeric" <= "float8",
         comment: Option<String> = "text",
     }
     columns: Columns / ColumnRow = "cortex.columns" {
@@ -436,7 +483,7 @@ tables! {
         failed_login_attempts: Option<i32> = "int4",
         password_lock_time: Option<String> = "text",
         locked: bool = "bool",
-        attributes: Option<String> = "text" => "jsonb",
+        attributes: Option<String> = "text" => "jsonb" <= "text",
     }
     mysql_role_grants: MysqlRoleGrants / MysqlRoleGrantRow = "engine_mysql.role_grants" {
         id: Uuid = "uuid",
