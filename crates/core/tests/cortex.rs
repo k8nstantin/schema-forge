@@ -554,3 +554,39 @@ async fn the_bell_catches_up_after_its_connection_is_killed() {
         Ring::Committed { design: d.id.0, seq: 3 }
     );
 }
+
+#[tokio::test]
+async fn a_statement_running_past_the_endpoint_s_statement_timeout_is_cancelled_with_sqlstate_57014() {
+    let mut endpoint = endpoint();
+    endpoint.statement_timeout = Duration::from_millis(300);
+    let store = Store::new(endpoint, accounts());
+    let slow = store
+        .read(&Account::Reader, async |tx| {
+            tx.query("SELECT pg_sleep(10)", &[]).await?;
+            Ok(())
+        })
+        .await;
+    match slow {
+        Err(e) => assert_eq!(e.code(), Some("57014"), "{e}"),
+        Ok(()) => panic!("a ten-second statement ran under a 300 ms timeout"),
+    }
+}
+
+#[tokio::test]
+async fn after_a_failed_read_on_a_pool_of_one_connection_the_next_read_on_it_succeeds() {
+    let store = Store::new(endpoint(), accounts()).with_pool_size(1);
+    let failed = store
+        .read(&Account::Reader, async |tx| {
+            tx.query("SELECT 1 / 0", &[]).await?;
+            Ok(())
+        })
+        .await;
+    assert_eq!(failed.expect_err("a division by zero").code(), Some("22012"));
+    let next = store
+        .read(&Account::Reader, async |tx| {
+            Ok(tx.query_one("SELECT 1::int4", &[]).await?.get::<_, i32>(0))
+        })
+        .await
+        .expect("the next read on the only connection");
+    assert_eq!(next, 1);
+}
