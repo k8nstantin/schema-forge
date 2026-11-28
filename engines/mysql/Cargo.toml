@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 schema-forge-engine.workspace = true
 schema-forge-store.workspace = true
+arrow-schema.workspace = true
 async-trait.workspace = true
 futures-util.workspace = true
 mysql_async.workspace = true

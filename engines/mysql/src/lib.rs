@@ -12,3 +12,4 @@ mod rows;
 mod show;
 mod sql;
 mod store;
+mod types;
