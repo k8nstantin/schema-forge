@@ -27,7 +27,7 @@ use uuid::Uuid;
 
 use crate::load::Design;
 use crate::quote;
-use crate::rows::{MysqlColumnRow, MysqlPartitionRow, ObjectRow};
+use crate::rows::{MysqlAccountRow, MysqlColumnRow, MysqlPartitionRow, ObjectRow};
 
 /// The statement delimiter of the blocks that hold programs: a program's body holds `;`, and may hold `$$`.
 const END: &str = "$sf_end$";
@@ -1069,7 +1069,17 @@ impl<'a> Writer<'a> {
                 .get(&o.id)
                 .map(|&j| &r.mysql_accounts[j])
                 .ok_or_else(|| fail(format!("role {}: no row of its own", o.name)))?;
-            let _ = writeln!(out, "CREATE ROLE {};", quote::account(&a.user_name, &a.host));
+            // what CREATE ROLE makes, then every setting the role was given after it, so none is lost: a role is an
+            // account to the server, locked and expired, and holds an account's settings
+            // the plugin too: CREATE ROLE takes the server's default, and the role may hold another; no password policy
+            // refuses it here, since components (validate_password among them) are installed after the accounts
+            let name = quote::account(&a.user_name, &a.host);
+            let plugin = a
+                .auth_plugin
+                .as_ref()
+                .map_or(String::new(), |p| format!(" IDENTIFIED WITH {}", quote::string(p)));
+            let _ = writeln!(out, "CREATE ROLE {name};");
+            let _ = writeln!(out, "ALTER USER {name}{plugin}{};", settings(a));
         }
         for o in self.objects_of("account") {
             let a = m
@@ -1091,61 +1101,7 @@ impl<'a> Writer<'a> {
             } else if a.auth_string.is_some() {
                 return Err(fail(format!("account {}: a hash and no authentication plugin", o.name)));
             }
-            match a.ssl_type.as_deref() {
-                Some("SPECIFIED") => {
-                    let mut parts = Vec::new();
-                    for (word, value) in [
-                        ("ISSUER", &a.x509_issuer),
-                        ("SUBJECT", &a.x509_subject),
-                        ("CIPHER", &a.ssl_cipher),
-                    ] {
-                        if let Some(v) = value {
-                            parts.push(format!("{word} {}", quote::string(v)));
-                        }
-                    }
-                    let _ = write!(sql, " REQUIRE {}", parts.join(" AND "));
-                }
-                Some(kind) => {
-                    let _ = write!(sql, " REQUIRE {kind}");
-                }
-                None => {}
-            }
-            let mut limits = Vec::new();
-            for (word, n) in [
-                ("MAX_QUERIES_PER_HOUR", a.max_queries_per_hour),
-                ("MAX_UPDATES_PER_HOUR", a.max_updates_per_hour),
-                ("MAX_CONNECTIONS_PER_HOUR", a.max_connections_per_hour),
-                ("MAX_USER_CONNECTIONS", a.max_user_connections),
-            ] {
-                if n != 0 {
-                    limits.push(format!("{word} {n}"));
-                }
-            }
-            if !limits.is_empty() {
-                let _ = write!(sql, " WITH {}", limits.join(" "));
-            }
-            // a value that is empty was written bare
-            let clause = |word: &str, value: &Option<String>| -> String {
-                match value {
-                    None => String::new(),
-                    Some(v) if v.is_empty() => format!(" {word}"),
-                    Some(v) => format!(" {word} {v}"),
-                }
-            };
-            sql.push_str(&clause("PASSWORD EXPIRE", &a.password_expire));
-            sql.push_str(&clause("PASSWORD HISTORY", &a.password_history));
-            sql.push_str(&clause("PASSWORD REUSE INTERVAL", &a.password_reuse_interval));
-            sql.push_str(&clause("PASSWORD REQUIRE CURRENT", &a.password_require_current));
-            if let Some(n) = a.failed_login_attempts {
-                let _ = write!(sql, " FAILED_LOGIN_ATTEMPTS {n}");
-            }
-            sql.push_str(&clause("PASSWORD_LOCK_TIME", &a.password_lock_time));
-            if a.locked {
-                sql.push_str(" ACCOUNT LOCK");
-            }
-            if let Some(attributes) = &a.attributes {
-                let _ = write!(sql, " ATTRIBUTE {}", quote::string(attributes));
-            }
+            sql.push_str(&settings(a));
             let _ = writeln!(out, "{sql};");
         }
         // role grants, and the default roles
@@ -1293,6 +1249,68 @@ impl<'a> Writer<'a> {
             }
         }
     }
+}
+
+/// Every setting of an account or a role after its authentication, as `CREATE USER` and `ALTER USER` take them: what
+/// it requires of a connection, its limits, its password policies, its lock and its attributes. A value stored empty was
+/// written bare (`PASSWORD EXPIRE`, `PASSWORD REQUIRE CURRENT`).
+fn settings(a: &MysqlAccountRow) -> String {
+    let mut sql = String::new();
+    match a.ssl_type.as_deref() {
+        Some("SPECIFIED") => {
+            let mut parts = Vec::new();
+            for (word, value) in [
+                ("ISSUER", &a.x509_issuer),
+                ("SUBJECT", &a.x509_subject),
+                ("CIPHER", &a.ssl_cipher),
+            ] {
+                if let Some(v) = value {
+                    parts.push(format!("{word} {}", quote::string(v)));
+                }
+            }
+            let _ = write!(sql, " REQUIRE {}", parts.join(" AND "));
+        }
+        Some(kind) => {
+            let _ = write!(sql, " REQUIRE {kind}");
+        }
+        None => {}
+    }
+    let mut limits = Vec::new();
+    for (word, n) in [
+        ("MAX_QUERIES_PER_HOUR", a.max_queries_per_hour),
+        ("MAX_UPDATES_PER_HOUR", a.max_updates_per_hour),
+        ("MAX_CONNECTIONS_PER_HOUR", a.max_connections_per_hour),
+        ("MAX_USER_CONNECTIONS", a.max_user_connections),
+    ] {
+        if n != 0 {
+            limits.push(format!("{word} {n}"));
+        }
+    }
+    if !limits.is_empty() {
+        let _ = write!(sql, " WITH {}", limits.join(" "));
+    }
+    let clause = |word: &str, value: &Option<String>| -> String {
+        match value {
+            None => String::new(),
+            Some(v) if v.is_empty() => format!(" {word}"),
+            Some(v) => format!(" {word} {v}"),
+        }
+    };
+    sql.push_str(&clause("PASSWORD EXPIRE", &a.password_expire));
+    sql.push_str(&clause("PASSWORD HISTORY", &a.password_history));
+    sql.push_str(&clause("PASSWORD REUSE INTERVAL", &a.password_reuse_interval));
+    sql.push_str(&clause("PASSWORD REQUIRE CURRENT", &a.password_require_current));
+    if let Some(n) = a.failed_login_attempts {
+        let _ = write!(sql, " FAILED_LOGIN_ATTEMPTS {n}");
+    }
+    sql.push_str(&clause("PASSWORD_LOCK_TIME", &a.password_lock_time));
+    if a.locked {
+        sql.push_str(" ACCOUNT LOCK");
+    }
+    if let Some(attributes) = &a.attributes {
+        let _ = write!(sql, " ATTRIBUTE {}", quote::string(attributes));
+    }
+    sql
 }
 
 /// A column's default: a literal is quoted, but a BIT column's `b'..'` and a binary column's `0x..` hex are written as

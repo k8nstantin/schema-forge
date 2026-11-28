@@ -25,3 +25,8 @@ ALTER DATABASE frozen_ro READ ONLY = 1;
 CREATE USER 'auditor'@'%' IDENTIFIED BY 'Sample-only-4!' PASSWORD REQUIRE CURRENT;
 -- an account's attributes holding a backslash, written after programs of other sessions
 CREATE USER 'pathy'@'%' IDENTIFIED BY 'Sample-only-5!' ATTRIBUTE '{"home": "C:\\\\ops"}';
+
+-- a role altered after it was made: its attribute and its limit are the role's too (the review of PR #171 found roles
+-- written back as a bare CREATE ROLE, which drops both)
+CREATE ROLE 'auditing';
+ALTER USER 'auditing'@'%' WITH MAX_QUERIES_PER_HOUR 10 ATTRIBUTE '{"team": "audit"}';
