@@ -18,5 +18,9 @@ regex.workspace = true
 thiserror.workspace = true
 uuid.workspace = true
 
+[dev-dependencies]
+schema-forge-core.workspace = true
+tokio.workspace = true
+
 [lints]
 workspace = true

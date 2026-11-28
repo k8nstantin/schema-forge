@@ -24,6 +24,15 @@ pub(crate) struct Statement {
     pub rows: usize,
 }
 
+impl std::fmt::Debug for Statement {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Statement")
+            .field("table", &self.table)
+            .field("rows", &self.rows)
+            .finish_non_exhaustive()
+    }
+}
+
 macro_rules! tables {
     ($(
         $field:ident: $table:ident / $row:ident = $name:literal {

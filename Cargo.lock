@@ -1390,9 +1390,11 @@ dependencies = [
  "futures-util",
  "mysql_async",
  "regex",
+ "schema-forge-core",
  "schema-forge-engine",
  "schema-forge-store",
  "thiserror",
+ "tokio",
  "uuid",
 ]
 
