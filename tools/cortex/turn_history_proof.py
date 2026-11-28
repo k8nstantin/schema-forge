@@ -91,6 +91,18 @@ def main():
         check(rc != 0 and "outside an operation" in err, "a change outside an operation is refused")
         rc, _, err = store.sql(f"BEGIN; SET ROLE cortex_service; DELETE FROM cortex.row_changes; COMMIT;", check=False)
         check(rc != 0, "the app may not rewrite the log")
+        # undoing an older turn whose row a later turn changed since would overwrite that later change: refused, naming
+        # the later turn, and nothing changes (the outside review of 2026-11-28 found undo restoring whole-row images)
+        ta = turn_id(store.sql(in_turn(d, b, f"UPDATE cortex.namespaces SET position = 2 WHERE design = '{d}' AND name = 'shop';"))[1])
+        tb = turn_id(store.sql(in_turn(d, b, f"UPDATE cortex.namespaces SET position = 3 WHERE design = '{d}' AND name = 'shop';", parent=ta))[1])
+        held = model(store, d)
+        rc, _, err = store.sql(in_turn(d, b, f"SELECT cortex.undo('{ta}');", kind="undo", parent=ta), check=False)
+        check(rc != 0 and tb in err and model(store, d) == held,
+              "undoing an older turn whose row a later turn changed since is refused, naming that turn, and nothing changes")
+        store.sql(in_turn(d, b, f"SELECT cortex.undo('{tb}');", kind="undo", parent=tb))
+        store.sql(in_turn(d, b, f"SELECT cortex.undo('{ta}');", kind="undo", parent=ta))
+        check(store.value(f"SELECT position FROM cortex.namespaces WHERE design = '{d}' AND name = 'shop'") == "1",
+              "undone newest first, both come off: the row is as it was before either")
         # deleting a whole design: its rows in the cortex and in a plugin's tables, and its log, go with it
         plugin_turn(store, d, b, f"""
             INSERT INTO cortex.objects (design, engine, namespace, kind, name, position)
