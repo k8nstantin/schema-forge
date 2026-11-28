@@ -13,6 +13,12 @@ USE shop;
 CREATE VIEW labelled_customers AS
   SELECT c.id, c.email, s.label FROM customers c JOIN other.shop s ON s.id = c.id;
 
+-- a view reading a view of its own database, named to come before it: 5.7 has no VIEW_TABLE_USAGE, so what it reads is
+-- found in its definition, and without that dependency the writer would make it before the view it reads (the review of
+-- PR #171 found the 5.7 reader dropped every read of the view's own database)
+CREATE VIEW a_active_emails AS
+  SELECT email FROM active_customers;
+
 -- a binary column's literal default (8.0 gives it as hex)
 CREATE TABLE codes (
   id INT NOT NULL,
