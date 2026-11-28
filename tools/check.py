@@ -29,6 +29,45 @@ NAMED_BY_TOOLS = {"lib.rs", "main.rs", "mod.rs", "__init__.py", "owner.toml", "R
 NAMED_PATHS = {"tools/check.py", ".github/ISSUE_TEMPLATE/config.yml"}
 
 
+def brief_problems():
+    """The brief (site/agents.xml) lists, under ready, queued and ahead, exactly the sequence's tasks not done."""
+    sequence = ET.parse(os.path.join(ROOT, "specs", "spec_root.xml")).getroot().find("sequence").findall("task")
+    open_tasks = {t.get("id") for t in sequence if t.get("state") != "done"}
+    brief = ET.parse(os.path.join(ROOT, "site", "agents.xml")).getroot()
+    listed = {t.get("id") for part in ("ready", "queued", "ahead") for el in brief.iter(part) for t in el.findall("task")}
+    out = [f"the brief does not list {t}, which the sequence has not done" for t in sorted(open_tasks - listed)]
+    out += [f"the brief lists {t}, which the sequence says is done" for t in sorted(listed - open_tasks)]
+    return out
+
+
+def decision_paths():
+    """Every path a decision's where names exists, unless it is written as planned: (not built yet) or parked: (kept
+    off main, as the rules' lab is). A bare file name after a path is in that path's folder (schema/cortex/branches.sql;
+    turns.sql); a pattern (engines/<engine>, engines/*/README.xml) names no one path and is not checked."""
+    out = []
+    root = ET.parse(os.path.join(ROOT, "specs", "spec_root.xml")).getroot()
+    for d in root.iter("decision"):
+        folder = ""
+        for part in (d.get("where") or "").split(";"):
+            part = part.strip()
+            if part.startswith(("planned:", "parked:")):
+                continue
+            for word in part.split():
+                word = word.strip(",()")
+                if "<" in word or "*" in word:
+                    continue
+                if "/" in word:
+                    path = word.rstrip("/").replace("/**", "").replace("/*", "")
+                    folder = os.path.dirname(path) if "." in os.path.basename(path) else path
+                elif re.fullmatch(r"[\w-]+\.(sql|rs|py|xml|toml|json)", word) and folder:
+                    path = os.path.join(folder, word)
+                else:
+                    continue
+                if not os.path.exists(os.path.join(ROOT, path)):
+                    out.append(f"decision {d.get('id')}: {path} does not exist (write it as planned: if it is not built yet)")
+    return out
+
+
 def generic_names(files):
     """Tracked files named with a bare generic word. Kept: the names tools find (Cargo, Python, the installer's
     owner.toml, README), tools/check.py (the operator's hooks run it by path), GitHub's issue template config, the
@@ -129,6 +168,12 @@ def main():
         fail("\n".join(f"a generic name: {f}" for f in bad) + "\nname it for what it holds, with tools/rename_files.py")
     print("every file named for what it holds")
 
+    step("Every path a decision names exists, or is written as planned:")
+    missing = decision_paths()
+    if missing:
+        fail("\n".join(missing))
+    print("every decision's paths exist")
+
     step("Generated files: the pages, the site and the agent files are what their sources render")
     r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "build_site.py")], cwd=ROOT, capture_output=True, text=True)
     if r.returncode:
@@ -137,6 +182,12 @@ def main():
     if changed:
         fail(changed + "these differ from what specs/, the owners' folders and docs/pages render: run python3 tools/build_site.py and commit them")
     print("every generated file is current")
+
+    step("The brief tells agents what is open: it lists exactly the sequence's tasks not done")
+    wrong = brief_problems()
+    if wrong:
+        fail("\n".join(wrong) + "\nthe renderer (docs/pages/agent_brief_page.py) reads the sequence wrong")
+    print("the brief lists every open task and no done one")
 
     step("The site's pages: every id unique, every #anchor found on its page, no page of the site opened in a new tab")
     problems = site_problems()

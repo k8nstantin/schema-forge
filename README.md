@@ -14,15 +14,28 @@ design, and nothing lands unchecked. The agent designs through **MCP** (the prot
 work with tools); the architect watches every change land on a live canvas, steers it, or edits by hand. Every change,
 the agent's and the architect's, is checked against **rules**: the team's design standards, written down once.
 
-> **Status:** being built in the open, every database a plugin. The cortex and `engine_mysql` work today: every object
-> of MySQL 5.7 to 9.7 and Percona Server read from a live server, stored and written back identically; so do the app's
-> store and core in Rust. The rest of the app (the engine interface, server and MCP, canvas) is next, then PostgreSQL. A
-> working prototype proved the whole loop (tag [`prototype`](https://github.com/k8nstantin/schema-forge/tree/prototype));
-> the design is on [the site](https://k8nstantin.github.io/schema-forge/).
+> **Status:** being built in the open, every database a plugin. What works on main today is below under *What works
+> today*; everything else on this page is planned, and *Where it stands* gives the order. Next: the canvas, then the
+> server with the MCP, then editing, then PostgreSQL. A working prototype proved the whole loop (tag
+> [`prototype`](https://github.com/k8nstantin/schema-forge/tree/prototype)); the design is on
+> [the site](https://k8nstantin.github.io/schema-forge/).
 
 ![Home: start a schema, open one, or manage your rules](docs/screenshots/home_screen.jpg)
 
-## What it does
+## What works today
+
+- **MySQL read from a live server, exactly.** `schema-forge import` reads every object of MySQL 5.7, 8.0, 8.4 and 9.7
+  and Percona Server 5.7, 8.0 and 8.4 (tables, every column, key, index and partition, views, routines, triggers,
+  events, accounts, roles and grants), gently and version first, into a design.
+- **Stored in PostgreSQL with its history.** The design lands in the `schema_forge` database: one turn, every row
+  change logged, undoable; the database itself refuses a row that breaks a key or a check.
+- **Written back identically.** `schema-forge write` gives the SQL that makes it again. Proven on every pull request:
+  import from one server, write into a fresh one, import that, and the two designs and every object's `SHOW CREATE`
+  are identical, on all seven servers.
+
+## What it will do
+
+Planned, in the order *Where it stands* gives; the prototype proved each of these, and the product is rebuilding them.
 
 - **An agent and an architect on one live model.** Claude Code (or any MCP agent) changes the schema one checked
   operation at a time; every change lands at once on the canvas. Point at anything (`@orders.customer_id`), paste it
@@ -56,7 +69,7 @@ the agent's and the architect's, is checked against **rules**: the team's design
 
 ## See it
 
-From the prototype; the product keeps these screens, built from the same designs.
+From the prototype, not yet on main; the product will keep these screens, built from the same designs.
 
 **The agent designs; you watch, then accept or reject the turn.** The agent was asked to land a shop's orders and
 customers in Iceberg through Debezium. Its tables arrived through the MCP, partitioned by day, merge-on-read, keyed
@@ -230,9 +243,9 @@ The prototype's MCP tools, which the product keeps:
 [The build spec](https://k8nstantin.github.io/schema-forge/build-spec.html) (how coding agents build it). Every page is generated from the repository
 ([docs/pages/](docs/pages/)).
 
-- **Real PostgreSQL, bundled.** SchemaForge ships PostgreSQL 18 with **pgvector** inside the app: nothing to install,
-  nothing to configure. On a laptop, each workspace runs its own private cluster behind a Unix socket. For a team, point
-  it at a central PostgreSQL server: **the same code, the same schema, only the connection changes.**
+- **Real PostgreSQL.** The store is PostgreSQL 18, installed today by a DBA with `tools/local/schema_forge_install.py`
+  (a one-command bundled start is parked: decision `bundled-start`). On a laptop or for a team, point it at a
+  PostgreSQL server: **the same code, the same schema, only the connection changes.**
 - **The metadata and the vectors in one database.** Every object, column, relationship and rule sits beside its
   embedding. One SQL query can ask by meaning (*tables about billing*), by structure (*with a key to customers*) and by
   lineage (*and everything that reads them*) together, with no second store to sync and no index left out of date.
@@ -313,10 +326,10 @@ each with its own issue, ETA, branch and PR, merged before the next starts and d
 | 2 | The cortex from scratch: the plugs every engine fits into, history, the shared model, each tested by a tool | [#139](https://github.com/k8nstantin/schema-forge/issues/139) | 2026-11-28 06:00 | merged ([#148](https://github.com/k8nstantin/schema-forge/pull/148)) |
 | 3 | `engine_mysql`: MySQL 5.7, 8.0, 8.4, 9.7 and its subsets Percona Server, Cloud SQL, RDS and Aurora | [#140](https://github.com/k8nstantin/schema-forge/issues/140) | 2026-11-27 18:00 | merged ([#149](https://github.com/k8nstantin/schema-forge/pull/149), [#151](https://github.com/k8nstantin/schema-forge/pull/151), [#152](https://github.com/k8nstantin/schema-forge/pull/152)) |
 | 4 | The app's store and core in Rust: turns, undo, the turn bell, `schema-forge check` | [#155](https://github.com/k8nstantin/schema-forge/issues/155) | 2026-11-29 06:00 | merged ([#163](https://github.com/k8nstantin/schema-forge/pull/163)) |
-| 5 | The `Engine` trait, and `engine_mysql` in Rust (the Python kept as its oracle); import and write | [#156](https://github.com/k8nstantin/schema-forge/issues/156) | 2026-12-01 06:00 | next |
-| 6 | The server: HTTP API, MCP for agents, read-only SQL on Apache DataFusion | [#157](https://github.com/k8nstantin/schema-forge/issues/157) | 2026-12-03 06:00 | after #156 |
-| 7 | The `ui` schema and the React and TypeScript canvas | [#158](https://github.com/k8nstantin/schema-forge/issues/158) | 2026-12-05 06:00 | after #157 |
-| 8 | Editing on the canvas: a complete product on its first engine | [#159](https://github.com/k8nstantin/schema-forge/issues/159) | 2026-12-07 06:00 | after #158 |
+| 5 | The `Engine` trait, and `engine_mysql` in Rust (the Python kept as its oracle); import and write | [#156](https://github.com/k8nstantin/schema-forge/issues/156) | 2026-12-01 06:00 | merged ([#171](https://github.com/k8nstantin/schema-forge/pull/171), [#172](https://github.com/k8nstantin/schema-forge/pull/172), [#173](https://github.com/k8nstantin/schema-forge/pull/173)) |
+| 6 | The `ui` schema, `schema-forge serve` read-only, and the React and TypeScript canvas that draws a design, live | [#158](https://github.com/k8nstantin/schema-forge/issues/158) | 2026-12-03 06:00 | next |
+| 7 | The server whole: the write routes, the MCP for agents, read-only SQL on Apache DataFusion | [#157](https://github.com/k8nstantin/schema-forge/issues/157) | 2026-12-05 06:00 | after #158 |
+| 8 | Editing on the canvas: a complete product on its first engine | [#159](https://github.com/k8nstantin/schema-forge/issues/159) | 2026-12-07 06:00 | after #157 |
 | 9 | `engine_postgresql`: PostgreSQL 15 to 18 and its subsets Cloud SQL, RDS, Aurora and AlloyDB | [#141](https://github.com/k8nstantin/schema-forge/issues/141) | 2026-12-10 06:00 | after #159 |
 | 10 | Spanner, a subset of the PostgreSQL family | [#145](https://github.com/k8nstantin/schema-forge/issues/145) | 2026-12-11 18:00 | after #141 |
 | 11 | CockroachDB, a subset of the PostgreSQL family | [#146](https://github.com/k8nstantin/schema-forge/issues/146) | 2026-12-13 06:00 | after #145 |
@@ -374,11 +387,13 @@ spec, in order, and reports back before anything changes ([how it goes](https://
 ## Built with
 
 Today: the store is **PostgreSQL 18**, and the schema is its core: plain SQL files, one per table
-([schema/cortex](schema/cortex), [engines/mysql](engines/mysql)), every column commented in the database. Each engine's
-reader, writer and rows module, and every tool that proves them ([tools/](tools/)), are **Python**; every check runs in
-fresh **Docker** containers of each server (MySQL, Percona Server, PostgreSQL), in **GitHub Actions** on every pull
-request. Next: the app over this store (the server, the MCP, the canvas), with **pgvector** for the schema's intelligence.
-The prototype used Rust (**rmcp**, **axum**, **tokio**, **redb**) and a React and TypeScript canvas.
+([schema/cortex](schema/cortex), [engines/mysql](engines/mysql)), every column commented in the database. The app is
+**Rust** (edition 2024): the store and core, the `Engine` trait and `engine_mysql`, and the `schema-forge` command
+([crates/](crates/), [engines/mysql/src](engines/mysql/src)), on **tokio-postgres**, **mysql_async** and
+**arrow-schema**. The tools that build and prove it ([tools/](tools/)) are **Python**, and the first Python engine is
+kept as a frozen prototype; every check runs in fresh **Docker** containers of each server (MySQL, Percona Server,
+PostgreSQL), in **GitHub Actions** on every pull request. Next: the canvas (**Vite**, **React**, **TypeScript**), then
+the server (**axum**), the MCP (**rmcp**) and the query layer (**Apache DataFusion**).
 
 ## Licence
 
