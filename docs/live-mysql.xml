@@ -4,7 +4,7 @@
 
   <section title="The flow">
     <steps>
-      <item><b>The saved connection.</b> A profile in the workspace (host, port, user, database, TLS), its secret in the operating system's keychain, never in the workspace, never seen by the agent (<a href="connections.xml">connections.xml</a>). Tested in the five steps before anything is read.</item>
+      <item><b>The saved connection.</b> A profile in the workspace (host, port, user, database, TLS), its secret in the operating system's keychain, never in the workspace, never seen by the agent (<a href="live_database_connections.xml">live_database_connections.xml</a>). Tested in the five steps before anything is read.</item>
       <item><b>Which databases.</b> <c>information_schema.SCHEMATA</c>, the system ones (<c>mysql</c>, <c>information_schema</c>, <c>performance_schema</c>, <c>sys</c>) left out; the person picks.</item>
       <item><b>The structure</b>, per database: the catalog for names and attributes, <c>SHOW CREATE</c> for each object's exact DDL, read by the same reader as a dump, so a live read and a dump of the same database give the same schema (the engine does this today, <c>engines/mysql/src/live.rs</c>).</item>
       <item><b>The statistics</b> (2.0): rows, data and index size per table, as estimates, with their age.</item>

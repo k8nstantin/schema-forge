@@ -1017,7 +1017,7 @@ pub(crate) fn parse_account(create: &str) -> Parsed<AccountShow> {
 mod tests {
     use super::*;
 
-    // Every fixture is text a live server gave (tools/mysql/show.py, 2026-11-28), pasted as it came, with the server
+    // Every fixture is text a live server gave (tools/mysql/show_server_output.py, 2026-11-28), pasted as it came, with the server
     // beside it: rule no-invented-fixture. `mysql -B` prints a backslash as two, so a backslash here is the server's own.
 
     /// MySQL 5.7.44: SHOW CREATE USER 'app'@'%' (the hash is text, quoted).

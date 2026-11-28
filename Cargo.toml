@@ -1,4 +1,4 @@
-# The Rust workspace of the app (decision app-stack): one crate per job. tools/app/all.py builds, lints and tests it;
+# The Rust workspace of the app (decision app-stack): one crate per job. tools/app/app_proofs.py builds, lints and tests it;
 # CI runs that tool.
 [workspace]
 resolver = "3"

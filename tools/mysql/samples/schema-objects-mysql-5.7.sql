@@ -1,6 +1,6 @@
 -- The every-object sample every MySQL from 5.7 loads: databases, tables of every storage engine and every table
 -- option, every kind of column, key and index, partitioning of every method, views, procedures, functions, triggers
--- and events, each with the options its statement writes. tools/mysql/roundtrip.py reads it from a server, stores it,
+-- and events, each with the options its statement writes. tools/mysql/prototype_round_trip.py reads it from a server, stores it,
 -- writes it back into a fresh server of the same version, and reads it again: nothing may differ.
 SET NAMES utf8mb4;
 SET time_zone = '+00:00';

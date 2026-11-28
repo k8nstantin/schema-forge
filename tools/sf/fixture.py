@@ -5,7 +5,7 @@ import json
 
 from sf.plugin import plug
 from sf.schema import cortex_sql, script
-from sf.store import Store
+from sf.store_container import Store
 
 # test engines: a kind that arrives in a later version (since), and a flavor that refuses a kind (refuses.kinds)
 ENGINES = {

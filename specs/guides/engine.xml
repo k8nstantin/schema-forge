@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
   The guide for a new engine: an instruction for a coding agent whose human wants SchemaForge to support a database
-  it does not support yet. Read after the brief (specs/brief.xml, served as site/agents.xml). It leads the agent and
+  it does not support yet. Read after the brief (specs/agent_brief.xml, served as site/agents.xml). It leads the agent and
   its human through the method from the first reading to the merged engine; it never replaces a task file, and it
   never lets the agent decide what a design session decides.
   Parts: start, goal, boundaries, phases (study, profile, design session, builds, lessons), whole, stop, reference.
 -->
 <guide id="engine" for="a coding agent whose human wants SchemaForge to support a new database" version="1" date="2026-11-24">
 
-  <start>Your human wants SchemaForge to support a database it does not support yet, and pointed you here. If you have not read the brief (site/agents.xml, or specs/brief.xml with the root and the rules), read it first. Then read this guide whole, and work through its phases in order with your human. Each phase ends with something your human sees before the next begins.</start>
+  <start>Your human wants SchemaForge to support a database it does not support yet, and pointed you here. If you have not read the brief (site/agents.xml, or specs/agent_brief.xml with the root and the rules), read it first. Then read this guide whole, and work through its phases in order with your human. Each phase ends with something your human sees before the next begins.</start>
 
   <goal>A new engine, merged: one crate, engines/&lt;database&gt;, that tells SchemaForge everything about one database (its versions, types, kinds of object, options, how it is read from files and from a live server, how it is written back, and its own tables), passing the conformance kit and the architecture check, so that nothing else in SchemaForge changes when it arrives. It is reached the way everything here is: designed first, written as task files, built by agents, decided by review.</goal>
 
@@ -23,7 +23,7 @@
     <do>Read the engine interface as merged: crates/engine (the Engine trait and its parts, the section layout in src/sections.rs, kinds, options, types, the conformance kit in src/kit.rs) and crates/model.</do>
     <do>Read the MySQL engine, engines/mysql, as the worked example of a whole engine: its versions, types, kinds, options, readers, writer, its tables (engines/mysql/schema) and its tests and samples.</do>
     <do>Read the kit's example engine (crates/engine/tests/example): a made-up engine small enough to read in one go, implementing every part of the interface.</do>
-    <do>Read docs/engines.xml (why every database is a plugin), docs/writing-an-engine.xml (the how, section by section) and the owner template (docs/owner-template/README.xml: the five shapes of an engine's tables).</do>
+    <do>Read docs/engine_plugins.xml (why every database is a plugin), docs/writing-an-engine.xml (the how, section by section) and the owner template (docs/owner-template/README.xml: the five shapes of an engine's tables).</do>
     <do>Read the new database's own documentation: its versions and what each brought; its types and every spelling a dump uses; its DDL grammar; its dump formats; its catalog (the views or tables that describe a live schema); its kinds of object.</do>
     <ends>Nothing changed. Tell your human what you learned and what surprised you.</ends>
   </phase>
@@ -50,7 +50,7 @@
 
   <phase n="3" name="the design session">
     <do>With your human and the maintainer, go through the profile: the findings first, then the tables, the options and the order of the work.</do>
-    <do>The session writes, on a branch the maintainer merges: engines/&lt;database&gt;/owner.toml and engines/&lt;database&gt;/schema (its tables and rules, from the owner template); the engine's samples; its tasks in specs/root.xml's sequence, each with a title; and their task files, written as the task files there are. An engine is usually built in three tasks: the engine (identity, versions, types, kinds, options, reading files, writing), its tables (as task t04 is for MySQL), and its live part.</do>
+    <do>The session writes, on a branch the maintainer merges: engines/&lt;database&gt;/owner.toml and engines/&lt;database&gt;/schema (its tables and rules, from the owner template); the engine's samples; its tasks in specs/spec_root.xml's sequence, each with a title; and their task files, written as the task files there are. An engine is usually built in three tasks: the engine (identity, versions, types, kinds, options, reading files, writing), its tables (as task t04 is for MySQL), and its live part.</do>
     <do>You may draft what the session asks for, on the session's branch; what is merged is the maintainer's decision.</do>
     <ends>The engine's folder, samples and task files merged; its tasks listed as wanted.</ends>
   </phase>
@@ -63,7 +63,7 @@
 
   <phase n="5" name="lessons">
     <do>Tell the maintainer, in the discussion, what the work taught: what the profile missed, where a task file was read two ways, what the interface lacked. It becomes a lesson, and the next engine's guide is better for it.</do>
-    <ends>The lesson recorded in specs/lessons.xml by a design session.</ends>
+    <ends>The lesson recorded in specs/build_lessons.xml by a design session.</ends>
   </phase>
 
   <whole>

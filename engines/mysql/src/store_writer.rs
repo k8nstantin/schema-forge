@@ -73,7 +73,7 @@ mod tests {
     use crate::store_rows::*;
 
     fn env(name: &str) -> String {
-        std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set: run python3 tools/app/all.py"))
+        std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set: run python3 tools/app/app_proofs.py"))
     }
 
     /// One row of every table an import stores, with the keys between them, and a number of tables besides.

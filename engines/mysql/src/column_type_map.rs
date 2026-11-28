@@ -108,7 +108,7 @@ mod tests {
     use super::*;
 
     /// Every type of a column of the samples, as MySQL 5.7.44 and 8.0.46 wrote it in SHOW CREATE TABLE and
-    /// information_schema.COLUMNS.COLUMN_TYPE (tools/mysql/show.py, 2026-11-28): the integers with and without a display
+    /// information_schema.COLUMNS.COLUMN_TYPE (tools/mysql/show_server_output.py, 2026-11-28): the integers with and without a display
     /// width, ZEROFILL, decimals, floats, strings, enums and sets, dates and times, JSON, binary, bit and spatial types.
     const SAMPLE_TYPES: &[&str] = &[
         "int unsigned",

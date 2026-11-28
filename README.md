@@ -190,7 +190,7 @@ flowchart LR
 ```
 
 Every table, column and reference: [the Database page](https://k8nstantin.github.io/schema-forge/database.html).
-Every decision and why: [specs/root.xml](specs/root.xml) (decisions service-plugins, plugin-package, database-roles,
+Every decision and why: [specs/spec_root.xml](specs/spec_root.xml) (decisions service-plugins, plugin-package, database-roles,
 plugin-writes).
 
 ## How it works
@@ -250,7 +250,7 @@ its relationships (what reads and writes what, what a change would reach), its m
 by meaning) and its problems (each a finding with its evidence). Ask in plain words, on the canvas or through your agent.
 
 The database is **designed first and locked**, so coding agents fall into it instead of drifting from it
-([docs/store.xml](https://k8nstantin.github.io/schema-forge/doc-store.html)):
+([docs/postgres_store.xml](https://k8nstantin.github.io/schema-forge/doc-store.html)):
 
 - **Every owner in its own namespace.** `cortex` is thin: what every engine shares (objects, columns, keys, indexes,
   dependencies, the log), every id a UUIDv7; each engine and managed service brings `engine_<id>` (`engine_mysql.tables`); each future feature brings its own
@@ -352,10 +352,10 @@ claude mcp add --transport http schema-forge http://127.0.0.1:7410/mcp
 `schema-forge import <pg_dump or Iceberg folder> --schema <name>` or **Open a file or folder** on Home. Then ask
 your agent: *"Design `@orders_lake`: orders and customers landed from the shop's PostgreSQL by Debezium."*
 
-The design: [docs/engines.xml](https://k8nstantin.github.io/schema-forge/doc-engines.html) (engines), [docs/rules.xml](https://k8nstantin.github.io/schema-forge/doc-rules.html) (rules),
-[docs/perspectives.xml](https://k8nstantin.github.io/schema-forge/doc-perspectives.html) (the canvas), [docs/cdc.xml](https://k8nstantin.github.io/schema-forge/doc-cdc.html) (CDC to Iceberg),
-[docs/store.xml](https://k8nstantin.github.io/schema-forge/doc-store.html) (storage), [docs/versions.xml](https://k8nstantin.github.io/schema-forge/doc-versions.html) (versions),
-[docs/market.xml](https://k8nstantin.github.io/schema-forge/doc-market.html) (how it compares).
+The design: [docs/engine_plugins.xml](https://k8nstantin.github.io/schema-forge/doc-engines.html) (engines), [docs/design_rules.xml](https://k8nstantin.github.io/schema-forge/doc-rules.html) (rules),
+[docs/canvas_perspectives.xml](https://k8nstantin.github.io/schema-forge/doc-perspectives.html) (the canvas), [docs/cdc_to_iceberg.xml](https://k8nstantin.github.io/schema-forge/doc-cdc.html) (CDC to Iceberg),
+[docs/postgres_store.xml](https://k8nstantin.github.io/schema-forge/doc-store.html) (storage), [docs/engine_versions.xml](https://k8nstantin.github.io/schema-forge/doc-versions.html) (versions),
+[docs/market_scan.xml](https://k8nstantin.github.io/schema-forge/doc-market.html) (how it compares).
 
 ## Contributing
 

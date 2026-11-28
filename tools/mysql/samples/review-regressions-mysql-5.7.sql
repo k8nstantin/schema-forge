@@ -1,6 +1,6 @@
 -- What the review of PR #169 (SF-156, engine_mysql in Rust, first build) found no sample proved, for every MySQL from
 -- 5.7, loaded after schema-objects-mysql-5.7.sql and the version's own file: each case is a bug that passed green round trips because
--- nothing here used it. The Rust round trip (tools/app/mysql.py) loads it; the frozen Python prototype is not asked to.
+-- nothing here used it. The Rust round trip (tools/app/mysql_round_trip.py) loads it; the frozen Python prototype is not asked to.
 SET NAMES utf8mb4;
 SET sql_mode = 'STRICT_TRANS_TABLES,NO_ENGINE_SUBSTITUTION';
 

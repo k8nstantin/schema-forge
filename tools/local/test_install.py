@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Proves tools/local/install.py the way the DBA runs it, on a PostgreSQL 18 server in a container signed into with a
+"""Proves tools/local/schema_forge_install.py the way the DBA runs it, on a PostgreSQL 18 server in a container signed into with a
 password, holding an earlier install (the old schema_forge and its sf_ roles), as the DBA's server does:
 
   1. without --fresh it stops and changes nothing: no role made, the old database still there
   2. run by a user who is not a superuser, it stops and changes nothing
   3. with --fresh it drops the old install, installs the cortex and every engine, and locks in: 0 findings
   4. with --fresh again, the same: 0 findings
-  and the accounts file is mode 600, with a password for every service account; and tools/local/qa.py, run on the
+  and the accounts file is mode 600, with a password for every service account; and tools/local/installed_schema_qa.py, run on the
   installed database, passes every probe
 
   python3 tools/local/test_install.py
@@ -21,7 +21,7 @@ import tempfile
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from sf.store import IMAGE, docker  # noqa: E402
+from sf.store_container import IMAGE, docker  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -65,7 +65,7 @@ def main():
             def install(*extra, user="postgres", pw=password, answer=""):
                 # the confirmation is typed at the prompt, as the DBA types it; never given by SF_CONFIRM here
                 env = {k: v for k, v in os.environ.items() if k != "SF_CONFIRM"}
-                return subprocess.run([sys.executable, os.path.join(HERE, "install.py"), "--port", port, "--user", user, "--accounts-file", accounts, *extra],
+                return subprocess.run([sys.executable, os.path.join(HERE, "schema_forge_install.py"), "--port", port, "--user", user, "--accounts-file", accounts, *extra],
                                       input=answer, capture_output=True, text=True, env=dict(env, SF_ROOT_PASSWORD=pw))
             out = install()
             made = psql("SELECT count(*) FROM pg_roles WHERE rolname LIKE 'cortex%' OR rolname LIKE 'engine%';").stdout.strip()
@@ -93,10 +93,10 @@ def main():
             old_roles = psql("SELECT count(*) FROM pg_roles WHERE rolname LIKE 'sf\\_%';").stdout.strip()
             check(old_roles == "0", f"the earlier install's sf_ roles are gone ({old_roles} left)")
             # the QA the DBA runs on an install, run on this one: every role, grant and behavior, and the lock after it
-            out = subprocess.run([sys.executable, os.path.join(HERE, "qa.py"), "--port", port, "--accounts-file", accounts], capture_output=True, text=True)
+            out = subprocess.run([sys.executable, os.path.join(HERE, "installed_schema_qa.py"), "--port", port, "--accounts-file", accounts], capture_output=True, text=True)
             last = (out.stdout.strip().splitlines() or ["(nothing)"])[-1]
             passed = len(re.findall(r"^  pass ", out.stdout, re.M))
-            check(out.returncode == 0 and last.startswith("pass"), f"tools/local/qa.py on the installed database: {passed} probes passed; {last}", out.stdout[-3000:] + out.stderr[-1000:])
+            check(out.returncode == 0 and last.startswith("pass"), f"tools/local/installed_schema_qa.py on the installed database: {passed} probes passed; {last}", out.stdout[-3000:] + out.stderr[-1000:])
     finally:
         docker("rm", "-f", "-v", name)
     print(f"{'pass' if not bad else 'FAIL'}  install: {len(bad)} findings")
