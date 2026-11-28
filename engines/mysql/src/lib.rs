@@ -4,5 +4,6 @@
 #![expect(dead_code, reason = "the modules are built step by step; step 11 uses them all")]
 
 mod catalog;
+mod quote;
 mod read;
 mod show;

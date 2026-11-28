@@ -12,6 +12,7 @@ publish.workspace = true
 schema-forge-engine.workspace = true
 schema-forge-store.workspace = true
 async-trait.workspace = true
+futures-util.workspace = true
 mysql_async.workspace = true
 regex.workspace = true
 thiserror.workspace = true
