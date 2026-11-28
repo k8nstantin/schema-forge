@@ -10,4 +10,5 @@ mod quote;
 mod read;
 mod rows;
 mod show;
+mod sql;
 mod store;
