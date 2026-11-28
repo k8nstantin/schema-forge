@@ -88,6 +88,12 @@
     <breach>the PR body's statement of the session it ran in, the order the files were read and the account it acted as; review of the branch name, the PR title and every claim the PR makes against the files</breach>
   </rule>
 
+  <rule id="descriptive-names">
+    <from>the operator, 2026-11-28: sql.rs and found.sql were "not informative", with no keywords; "adopt a standard naming convention"</from>
+    <text>A file is named for what it holds, with the words someone searching for it would type. A Rust module is snake_case, subject then role, as the Rust API Guidelines name things: ddl_writer.rs, show_create_parser.rs, store_rows_builder.rs, column_type_map.rs; never a bare keyword or generic word (sql, show, build, read, load, rows, store, types, quote, utils), and never build.rs inside src/, which is Cargo's build-script name. Other files keep their descriptive names in the form their folder already uses (the MySQL samples: scope, purpose, engine, version, as schema-objects-mysql-8.0.sql). A rename changes names and nothing else: it is made with tools/rename.py, dry run first, then the names a program builds (format strings, use lines) are found and changed by hand, and every proof runs again.</text>
+    <breach>review of every new file's name; a rename PR whose diff holds anything but names</breach>
+  </rule>
+
   <rule id="every-rule-binds">
     <from>these rules</from>
     <text>Every rule here binds every task, whether or not a gate of the task names it.</text>

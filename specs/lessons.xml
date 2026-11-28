@@ -98,4 +98,28 @@
     <seen>PR #169, 2026-11-28; tools/local/containers.py and tools/app/mysql.py's --option and --source were written for it.</seen>
     <does>A task file names the tools its agent runs and what each does (its tools element); a tool a step needs and the repository lacks is part of the task's owns, written before the step that needs it.</does>
   </lesson>
+
+  <lesson id="merged-unreviewed" date="2026-11-28">
+    <found>PR #171 (SF-156 engine trait v2) was admin-merged on a "do it" said over a list of next steps, before any review; the review that followed found three bugs on main (5.7 view reads lost, a role's settings and plugin dropped, an empty LIST description written as IN ()).</found>
+    <seen>PR #171, merged as 0094b18; the fixes are PR #172.</seen>
+    <does>A PR is reviewed before it merges, and it merges only on the operator's explicit "merge" naming that PR; a general go-ahead is not one. The review's findings are fixed in the same PR, each first a sample that fails (lesson samples-decide-proof).</does>
+  </lesson>
+
+  <lesson id="experimented-on-documented" date="2026-11-28">
+    <found>Three live servers were started to learn that validate_password refuses an account with no password and that CREATE ROLE takes the default plugin, both stated plainly in the MySQL manual.</found>
+    <seen>The review fixes of PR #172, 2026-11-28 (the CREATE ROLE and validate-password pages of the 8.0 manual).</seen>
+    <does>The vendor's manual is read first and cited; a live server is asked only what the manual leaves open, or for the exact text a fixture needs (rule no-invented-fixture).</does>
+  </lesson>
+
+  <lesson id="parallel-proofs-overload" date="2026-11-28">
+    <found>All seven round trips started at once on one laptop: one import met MySQL's statement time limit (ERROR 3024) and one server's container stopped; run again one at a time, both were equal. The code was not at fault.</found>
+    <seen>PR #173 (SF-156 descriptive names), the local proof.</seen>
+    <does>Locally the round trips run at most two at a time; CI runs them side by side, each on its own runner. A failure under load is run again alone before it is called a bug or dismissed.</does>
+  </lesson>
+
+  <lesson id="names-built-in-code" date="2026-11-28">
+    <found>The rename of engine_mysql's modules rewrote every written name, yet missed the names a program builds: f"{v}.sql" in two tools, and use crate::quote; with no path after it. A name that is the last part of another path (src/live/catalog.rs, another crate's src/types.rs) was also rewritten when it should not have been.</found>
+    <seen>PR #173 (SF-156 descriptive names); tools/rename.py was corrected for both.</seen>
+    <does>A rename is a dry run of tools/rename.py read line by line, then a search for every name the code assembles, then the full build and every proof (rule descriptive-names).</does>
+  </lesson>
 </lessons>
