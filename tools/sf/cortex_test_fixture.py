@@ -1,10 +1,10 @@
 """What the cortex tools test on: the cortex installed in a fresh store, and two engines plugged in the way every plugin
-is (tools/sf/plugin.py: its owner and service account, its namespace, its seeds, plug_in and fit_plugin), each with no
+is (tools/sf/plugin_installer.py: its owner and service account, its namespace, its seeds, plug_in and fit_plugin), each with no
 tables of its own yet; and helpers to work as an account inside a turn, as the app and the agent do."""
 import json
 
-from sf.plugin import plug
-from sf.schema import cortex_sql, script
+from sf.plugin_installer import plug
+from sf.owner_install_sql import cortex_sql, script
 from sf.store_container import Store
 
 # test engines: a kind that arrives in a later version (since), and a flavor that refuses a kind (refuses.kinds)

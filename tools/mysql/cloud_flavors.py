@@ -27,9 +27,9 @@ sys.path.insert(0, HERE)
 import prototype_reader  # noqa: E402
 import prototype_round_trip  # noqa: E402
 import prototype_writer  # noqa: E402
-from sf.fixture import as_role, new_design, plugin_turn  # noqa: E402
-from sf.plugin import plug_folder  # noqa: E402
-from sf.schema import cortex_sql, script  # noqa: E402
+from sf.cortex_test_fixture import as_role, new_design, plugin_turn  # noqa: E402
+from sf.plugin_installer import plug_folder  # noqa: E402
+from sf.owner_install_sql import cortex_sql, script  # noqa: E402
 from sf.server_containers import MySQL  # noqa: E402
 from sf.store_container import Store  # noqa: E402
 from round_trip_store_step import round_trip_store  # noqa: E402

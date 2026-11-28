@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The lock: what PostgreSQL holds once the whole schema_forge is installed (the cortex and every engine package, with
 every grant and policy), kept beside the design in schema/dump/schema_forge.sql and compared. It is built in a fresh
-PostgreSQL 18 container exactly as tools/local/schema_forge_install.py builds it (tools/sf/plugin.py install_all), dumped with
+PostgreSQL 18 container exactly as tools/local/schema_forge_install.py builds it (tools/sf/plugin_installer.py install_all), dumped with
 pg_dump --schema-only, and must equal the kept dump; the installer then dumps the database it installed and must equal
 it too, so what is installed is what was tested. --write rewrites the kept dump after a change of the design (a design
 change, committed with it).
@@ -13,8 +13,8 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from sf.plugin import install_all  # noqa: E402
-from sf.schema import ROOT  # noqa: E402
+from sf.plugin_installer import install_all  # noqa: E402
+from sf.owner_install_sql import ROOT  # noqa: E402
 from sf.store_container import Store  # noqa: E402
 
 KEPT = os.path.join(ROOT, "schema", "dump", "schema_forge.sql")

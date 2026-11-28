@@ -9,7 +9,7 @@ belongs to: the same here, in the tests, and in tools/local/plug_in.py.
 import os
 import tomllib
 
-from sf.schema import ROOT, comments, script
+from sf.owner_install_sql import ROOT, comments, script
 
 
 def package(folder):
@@ -45,7 +45,7 @@ def install_all(store, passwords=None):
     """The whole schema_forge, as the installer makes it: the cortex, then every engine package plugged in. passwords
     maps a plugin's service account to its password (a real install); without, the accounts sign in with none (a test
     container). Returns the cards of the plugins plugged in."""
-    from sf.schema import cortex_sql
+    from sf.owner_install_sql import cortex_sql
     store.sql(script(cortex_sql()))
     cards = []
     for folder in engine_folders():

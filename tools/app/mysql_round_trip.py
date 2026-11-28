@@ -45,7 +45,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, os.path.dirname(HERE))
-from sf.plugin import engine_folders, install_all, package  # noqa: E402
+from sf.plugin_installer import engine_folders, install_all, package  # noqa: E402
 from sf.server_containers import MySQL  # noqa: E402
 from sf.store_container import Failed, Store, docker  # noqa: E402
 
