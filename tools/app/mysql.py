@@ -49,7 +49,10 @@ from sf.store import Failed, Store, docker  # noqa: E402
 
 ARGS = sys.argv[1:]
 SAMPLES = os.path.join(ROOT, "tools", "mysql", "samples")
-BINARY = os.path.join(ROOT, "target", "debug", "schema-forge")
+# the speed is the shipped build's: a release binary (a debug one takes two to three times as long, and on a shared CI
+# runner it came within seconds of the limit); the round trips of correctness run the debug one the tests run
+RELEASE = os.environ.get("SF_RELEASE") == "1" or "--generated" in sys.argv[1:]
+BINARY = os.path.join(ROOT, "target", "release" if RELEASE else "debug", "schema-forge")
 CORTEX_ACCOUNTS = ("cortex_service", "cortex_agent", "cortex_reader")
 CORTEX_TABLES = ("namespaces", "objects", "columns", "indexes", "index_parts", "constraints", "constraint_columns", "dependencies")
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -312,7 +315,7 @@ def main():
     private = bool(PRIVATE)
     print(f"== {SERVER}: " + (mask or (f"a generated schema of {GENERATED} objects" if GENERATED else
                                       ", ".join(os.path.relpath(f, ROOT) for f in samples()))), flush=True)
-    code, out, took = run("cargo build", ["cargo", "build", "--locked", "--bin", "schema-forge"])
+    code, out, took = run("cargo build", ["cargo", "build", "--locked", "--bin", "schema-forge"] + (["--release"] if RELEASE else []))
     if code:
         return 1
     plugins = [package(f)[0]["namespace"] for f in engine_folders()]
