@@ -60,11 +60,13 @@ start_steps = [fill(flat(s)) for s in brief.find("start").findall("step")]
 first_steps = [(s.get("name"), fill(flat(s))) for s in brief.find("first-steps").findall("step")]
 PROMPT = said("prompt")
 
-# what is wanted now: from the sequence (built, file, depends) and the open decisions
-built = {t.get("id") for t in sequence if t.get("built")}
-ready = [t for t in sequence if t.get("file") and not t.get("built") and all(d in built for d in (t.get("depends") or "").split())]
-queued = [t for t in sequence if t.get("file") and not t.get("built") and t not in ready]
-ahead = [t for t in sequence if not t.get("file")]
+# what is wanted now: from the sequence (state, file, depends) and the open decisions; a task is done when its state
+# says so (tools/objectives_state_check.py holds that state to GitHub's)
+built = {t.get("id") for t in sequence if t.get("state") == "done"}
+ready = [t for t in sequence if t.get("file") and t.get("id") not in built
+         and all(d in built for d in (t.get("depends") or "").split())]
+queued = [t for t in sequence if t.get("file") and t.get("id") not in built and t not in ready]
+ahead = [t for t in sequence if not t.get("file") and t.get("id") not in built]
 
 
 def issue(t):

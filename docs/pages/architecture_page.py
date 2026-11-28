@@ -154,7 +154,7 @@ LAYERS = [
       "<b>cortex</b> (21 tables): the plugs (plugins, engines, versions, flavors, object kinds), the history (designs, branches, turns, "
       "operations, row changes, locked versions) and the model every engine shares (namespaces, objects, columns, indexes, constraints, "
       "dependencies). <b>engine_mysql</b> (24 tables) holds only what MySQL has beyond the shared model, each row extending a cortex row "
-      "with the same id. <b>ui</b> (" + issue("o7") + ") holds the canvas's own state, versioned and undone with the design.",
+      "with the same id. <b>ui</b> (" + issue("o6") + ") holds the canvas's own state, versioned and undone with the design.",
       "The database, not the code, keeps it right: every id a UUIDv7, every reference a foreign key within its design, every value "
       "checked, row-level security fencing each plugin to its own engine's designs, one trigger logging every change, one open turn per "
       "design. A change the rules forbid is refused whoever makes it. <a href=\"database.html\">Every table, column and role</a>."]),
@@ -166,15 +166,15 @@ LAYERS = [
       "<b>engines</b> (" + issue("o5") + "): the <code>Engine</code> trait each plugin implements (read a live server into the model, its rows, "
       "write SQL back, its types as Apache Arrow's) and the registry of the engines the binary ships. <code>engine_mysql</code> is ported "
       "from the Python, which stays as the oracle the Rust must equal row for row.",
-      "<b>serve</b> and <b>mcp</b> (" + issue("o6") + "): the HTTP API and the websocket for the canvas; the MCP tools for coding agents, "
+      "<b>serve</b> (" + issue("o6") + ", read-only; " + issue("o7") + ", whole) and <b>mcp</b> (" + issue("o7") + "): the HTTP API and the websocket for the canvas; the MCP tools for coding agents, "
       "run as the agent's child process. <b>query</b>: Apache DataFusion over the store and live servers, signed in as "
       "<code>cortex_reader</code>, so no query can write.",
       "The rules that keep it clean: core, server and canvas never name an engine; an engine never depends on another, nor on "
       "DataFusion (Arrow types only); a new engine (" + issue("o9") + ") is a new schema and a new crate, with no change to core or UI."]),
     ("clients", "The clients: the canvas and coding agents",
-     ["<b>The canvas</b> (" + issue("o7") + ", " + issue("o8") + "): React and TypeScript in the browser, served from inside the binary; "
+     ["<b>The canvas</b> (" + issue("o6") + ", " + issue("o8") + "): React and TypeScript in the browser, served from inside the binary; "
       "diagrams drawn as plain SVG, laid out by rule; its API types generated from the server's own description, so the two cannot drift.",
-      "<b>Coding agents</b> (" + issue("o6") + "): Claude Code and others start <code>schema-forge mcp</code> and call its tools: list "
+      "<b>Coding agents</b> (" + issue("o7") + "): Claude Code and others start <code>schema-forge mcp</code> and call its tools: list "
       "designs, describe one, start a turn, change (operations, all or none), undo, query. Every change an agent makes is a turn like "
       "a person's: shown live, kept, or rejected by undoing it."]),
 ]
@@ -258,7 +258,7 @@ WHY = [
      "No network port to guard for the agent's tools.",
      "The MCP project's guidance: a stdio server shares the agent's trust domain, so give it only its own narrowly scoped "
      "credential. Changed by this research: <code>schema-forge mcp</code> reads only <code>cortex_agent</code>'s credential, "
-     "never the whole accounts file.", ("mcp-local",), "changed: to be built in o6"),
+     "never the whole accounts file.", ("mcp-local",), "changed: to be built in o7"),
     ("The canvas's API on 127.0.0.1",
      "The canvas talks to its own server on the same machine.",
      "Binding to 127.0.0.1 is not an authentication boundary: a web page can reach it through the browser (DNS rebinding). "
@@ -267,7 +267,7 @@ WHY = [
     ("Apache DataFusion for reading, signed in as cortex_reader",
      "SQL over designs and live servers (drift, impact) without writing a query engine.",
      "Custom table providers are DataFusion's supported way to expose another system's tables. Pinned to release 55, which the "
-     "community MySQL and PostgreSQL providers support; the newest, 56, is days old.", ("df-tp", "crates"), "to be built in o6"),
+     "community MySQL and PostgreSQL providers support; the newest, 56, is days old.", ("df-tp", "crates"), "to be built in o7"),
     ("One Rust workspace: crates with one job each, engines behind a trait",
      "An engine never breaks another; a new engine changes nothing in core or UI.",
      "Shared workspace lints, the toolchain pinned, clippy warnings failing the build, versions pinned exactly where a crate "
