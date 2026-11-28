@@ -25,9 +25,9 @@ use regex::Regex;
 use schema_forge_engine::EngineError;
 use uuid::Uuid;
 
-use crate::load::Design;
-use crate::quote;
-use crate::rows::{MysqlAccountRow, MysqlColumnRow, MysqlPartitionRow, ObjectRow};
+use crate::design_loader::Design;
+use crate::sql_quoting;
+use crate::store_rows::{MysqlAccountRow, MysqlColumnRow, MysqlPartitionRow, ObjectRow};
 
 /// The statement delimiter of the blocks that hold programs: a program's body holds `;`, and may hold `$$`.
 const END: &str = "$sf_end$";
@@ -54,9 +54,9 @@ fn no_backslash_escapes(sql_mode: &str) -> bool {
 /// A string literal as a session of this SQL mode reads it.
 fn literal_in(value: &str, sql_mode: &str) -> String {
     if no_backslash_escapes(sql_mode) {
-        quote::string_no_backslash(value)
+        sql_quoting::string_no_backslash(value)
     } else {
-        quote::string(value)
+        sql_quoting::string(value)
     }
 }
 
@@ -136,8 +136,8 @@ impl<'a> Writer<'a> {
     fn qualified(&self, o: &ObjectRow) -> Result<String, EngineError> {
         Ok(format!(
             "{}.{}",
-            quote::ident(self.database_of(o)?),
-            quote::ident(&o.name)
+            sql_quoting::ident(self.database_of(o)?),
+            sql_quoting::ident(&o.name)
         ))
     }
 
@@ -156,7 +156,7 @@ impl<'a> Writer<'a> {
             let _ = write!(
                 out,
                 "CREATE DATABASE {} CHARACTER SET {} COLLATE {}",
-                quote::ident(&ns.name),
+                sql_quoting::ident(&ns.name),
                 row.character_set,
                 row.collation
             );
@@ -180,8 +180,8 @@ impl<'a> Writer<'a> {
             let _ = write!(
                 out,
                 "CREATE TABLESPACE {} ADD DATAFILE {}",
-                quote::ident(&o.name),
-                quote::string(&t.file_name)
+                sql_quoting::ident(&o.name),
+                sql_quoting::string(&t.file_name)
             );
             if let Some(size) = &t.autoextend_size {
                 let _ = write!(out, " AUTOEXTEND_SIZE = {size}");
@@ -201,17 +201,17 @@ impl<'a> Writer<'a> {
                 out,
                 "CREATE SPATIAL REFERENCE SYSTEM {} NAME {}",
                 s.srs_id,
-                quote::string(&o.name)
+                sql_quoting::string(&o.name)
             );
             if let Some(organization) = &s.organization {
-                let _ = write!(out, " ORGANIZATION {}", quote::string(organization));
+                let _ = write!(out, " ORGANIZATION {}", sql_quoting::string(organization));
                 if let Some(id) = s.organization_coordsys_id {
                     let _ = write!(out, " IDENTIFIED BY {id}");
                 }
             }
-            let _ = write!(out, " DEFINITION {}", quote::string(&s.definition));
+            let _ = write!(out, " DEFINITION {}", sql_quoting::string(&s.definition));
             if let Some(description) = &s.description {
-                let _ = write!(out, " DESCRIPTION {}", quote::string(description));
+                let _ = write!(out, " DESCRIPTION {}", sql_quoting::string(description));
             }
             out.push_str(";\n");
         }
@@ -224,8 +224,8 @@ impl<'a> Writer<'a> {
             let _ = writeln!(
                 out,
                 "CREATE COMPRESSION_DICTIONARY {} ({});",
-                quote::ident(&o.name),
-                quote::string(&c.data)
+                sql_quoting::ident(&o.name),
+                sql_quoting::string(&c.data)
             );
         }
         for o in self.objects_of("server") {
@@ -236,22 +236,22 @@ impl<'a> Writer<'a> {
                 .ok_or_else(|| fail(format!("server {}: no row of its own", o.name)))?;
             let mut options = Vec::new();
             if let Some(host) = &s.host {
-                options.push(format!("HOST {}", quote::string(host)));
+                options.push(format!("HOST {}", sql_quoting::string(host)));
             }
             if let Some(database) = &s.database_name {
-                options.push(format!("DATABASE {}", quote::string(database)));
+                options.push(format!("DATABASE {}", sql_quoting::string(database)));
             }
             if let Some(user) = &s.user_name {
-                options.push(format!("USER {}", quote::string(user)));
+                options.push(format!("USER {}", sql_quoting::string(user)));
             }
             if let Some(port) = s.port {
                 options.push(format!("PORT {port}"));
             }
             if let Some(socket) = &s.socket {
-                options.push(format!("SOCKET {}", quote::string(socket)));
+                options.push(format!("SOCKET {}", sql_quoting::string(socket)));
             }
             if let Some(owner) = &s.owner {
-                options.push(format!("OWNER {}", quote::string(owner)));
+                options.push(format!("OWNER {}", sql_quoting::string(owner)));
             }
             if options.is_empty() {
                 return Err(fail(format!(
@@ -262,7 +262,7 @@ impl<'a> Writer<'a> {
             let _ = writeln!(
                 out,
                 "CREATE SERVER {} FOREIGN DATA WRAPPER {} OPTIONS ({});",
-                quote::ident(&o.name),
+                sql_quoting::ident(&o.name),
                 s.wrapper,
                 options.join(", ")
             );
@@ -277,9 +277,9 @@ impl<'a> Writer<'a> {
                 out,
                 "CREATE {}FUNCTION {} RETURNS {} SONAME {};",
                 if f.aggregate { "AGGREGATE " } else { "" },
-                quote::ident(&o.name),
+                sql_quoting::ident(&o.name),
                 f.returns,
-                quote::string(&f.library)
+                sql_quoting::string(&f.library)
             );
         }
         for o in self.objects_of("resource_group") {
@@ -291,7 +291,7 @@ impl<'a> Writer<'a> {
             let _ = write!(
                 out,
                 "CREATE RESOURCE GROUP {} TYPE = {}",
-                quote::ident(&o.name),
+                sql_quoting::ident(&o.name),
                 g.r#type
             );
             if let Some(vcpus) = &g.vcpus {
@@ -320,7 +320,7 @@ impl<'a> Writer<'a> {
                 .is_some_and(|l| l.iter().any(|&i| self.d.rows.dependencies[i].r#as == "union"))
         });
         for o in plain.into_iter().chain(merge) {
-            let _ = writeln!(out, "USE {};", quote::ident(self.database_of(o)?));
+            let _ = writeln!(out, "USE {};", sql_quoting::ident(self.database_of(o)?));
             out.push_str(&self.table(o)?);
             out.push_str(";\n");
         }
@@ -358,14 +358,18 @@ impl<'a> Writer<'a> {
                         .ok_or_else(|| fail(format!("{what}: the check {name} has no expression")))?;
                     items.push(format!(
                         "  CONSTRAINT {} CHECK ({expression}){}",
-                        quote::ident(name),
+                        sql_quoting::ident(name),
                         if c.enforced { "" } else { " NOT ENFORCED" }
                     ));
                 }
                 _ => {}
             }
         }
-        let mut sql = format!("CREATE TABLE {} (\n{}\n)", quote::ident(&o.name), items.join(",\n"));
+        let mut sql = format!(
+            "CREATE TABLE {} (\n{}\n)",
+            sql_quoting::ident(&o.name),
+            items.join(",\n")
+        );
         // the options
         let mut options: Vec<String> = vec![format!("ENGINE={}", t.engine)];
         if let Some(n) = t.auto_increment {
@@ -406,39 +410,39 @@ impl<'a> Writer<'a> {
             }
         }
         if let Some(v) = &t.compression {
-            options.push(format!("COMPRESSION={}", quote::string(v)));
+            options.push(format!("COMPRESSION={}", sql_quoting::string(v)));
         }
         if let Some(b) = t.encryption {
-            options.push(format!("ENCRYPTION={}", quote::string(if b { "Y" } else { "N" })));
+            options.push(format!("ENCRYPTION={}", sql_quoting::string(if b { "Y" } else { "N" })));
         }
         if let Some(v) = &t.tablespace {
-            options.push(format!("TABLESPACE {}", quote::ident(v)));
+            options.push(format!("TABLESPACE {}", sql_quoting::ident(v)));
         }
         if let Some(v) = &t.storage {
             options.push(format!("STORAGE {v}"));
         }
         if let Some(v) = &t.data_directory {
-            options.push(format!("DATA DIRECTORY={}", quote::string(v)));
+            options.push(format!("DATA DIRECTORY={}", sql_quoting::string(v)));
         }
         if let Some(v) = &t.index_directory {
-            options.push(format!("INDEX DIRECTORY={}", quote::string(v)));
+            options.push(format!("INDEX DIRECTORY={}", sql_quoting::string(v)));
         }
         if let Some(v) = &t.autoextend_size {
             options.push(format!("AUTOEXTEND_SIZE={v}"));
         }
         if let Some(v) = &t.engine_attribute {
-            options.push(format!("ENGINE_ATTRIBUTE={}", quote::string(v)));
+            options.push(format!("ENGINE_ATTRIBUTE={}", sql_quoting::string(v)));
         }
         if let Some(v) = &t.secondary_engine {
             options.push(format!("SECONDARY_ENGINE={v}"));
         }
         if let Some(v) = &t.secondary_engine_attribute {
-            options.push(format!("SECONDARY_ENGINE_ATTRIBUTE={}", quote::string(v)));
+            options.push(format!("SECONDARY_ENGINE_ATTRIBUTE={}", sql_quoting::string(v)));
         }
         if let Some(v) = &t.insert_method {
             options.push(format!("INSERT_METHOD={v}"));
         }
-        let union: Vec<&crate::rows::DependencyRow> = m
+        let union: Vec<&crate::store_rows::DependencyRow> = m
             .dependencies_of
             .get(&o.id)
             .map_or(&[][..], Vec::as_slice)
@@ -454,7 +458,7 @@ impl<'a> Writer<'a> {
                     .ok_or_else(|| fail(format!("{what}: a UNION names a table the design lacks")))?;
                 // a table of the MERGE table's own database is named bare: the table is made after USE of its database
                 names.push(if target.namespace == o.namespace {
-                    quote::ident(&target.name)
+                    sql_quoting::ident(&target.name)
                 } else {
                     self.qualified(target)?
                 });
@@ -462,10 +466,10 @@ impl<'a> Writer<'a> {
             options.push(format!("UNION=({})", names.join(",")));
         }
         if let Some(v) = &t.connection {
-            options.push(format!("CONNECTION={}", quote::string(v)));
+            options.push(format!("CONNECTION={}", sql_quoting::string(v)));
         }
         if let Some(v) = &o.comment {
-            options.push(format!("COMMENT={}", quote::string(v)));
+            options.push(format!("COMMENT={}", sql_quoting::string(v)));
         }
         sql.push(' ');
         sql.push_str(&options.join(" "));
@@ -476,7 +480,7 @@ impl<'a> Writer<'a> {
         Ok(sql)
     }
 
-    fn column(&self, what: &str, c: &crate::rows::ColumnRow) -> Result<String, EngineError> {
+    fn column(&self, what: &str, c: &crate::store_rows::ColumnRow) -> Result<String, EngineError> {
         let m = self
             .d
             .maps
@@ -484,7 +488,7 @@ impl<'a> Writer<'a> {
             .get(&c.id)
             .map(|&j| &self.d.rows.mysql_columns[j])
             .ok_or_else(|| fail(format!("{what}: the column {} has no engine_mysql.columns row", c.name)))?;
-        let mut sql = format!("  {} {}", quote::ident(&c.name), c.r#type);
+        let mut sql = format!("  {} {}", sql_quoting::ident(&c.name), c.r#type);
         if let Some(collation) = &c.collation {
             let character_set = m
                 .character_set
@@ -518,7 +522,7 @@ impl<'a> Writer<'a> {
             let _ = write!(sql, " ON UPDATE {on_update}");
         }
         if let Some(comment) = &c.comment {
-            let _ = write!(sql, " COMMENT {}", quote::string(comment));
+            let _ = write!(sql, " COMMENT {}", sql_quoting::string(comment));
         }
         if m.invisible {
             sql.push_str(" INVISIBLE");
@@ -535,17 +539,17 @@ impl<'a> Writer<'a> {
                         c.name
                     ))
                 })?;
-                let _ = write!(sql, " WITH COMPRESSION_DICTIONARY {}", quote::ident(name));
+                let _ = write!(sql, " WITH COMPRESSION_DICTIONARY {}", sql_quoting::ident(name));
             }
         }
         if let Some(storage) = &m.storage {
             let _ = write!(sql, " STORAGE {storage}");
         }
         if let Some(v) = &m.engine_attribute {
-            let _ = write!(sql, " ENGINE_ATTRIBUTE={}", quote::string(v));
+            let _ = write!(sql, " ENGINE_ATTRIBUTE={}", sql_quoting::string(v));
         }
         if let Some(v) = &m.secondary_engine_attribute {
-            let _ = write!(sql, " SECONDARY_ENGINE_ATTRIBUTE={}", quote::string(v));
+            let _ = write!(sql, " SECONDARY_ENGINE_ATTRIBUTE={}", sql_quoting::string(v));
         }
         Ok(sql)
     }
@@ -574,7 +578,7 @@ impl<'a> Writer<'a> {
                 _ if index.unique => "UNIQUE KEY",
                 _ => "KEY",
             };
-            format!("{kind} {}", quote::ident(&index.name))
+            format!("{kind} {}", sql_quoting::ident(&index.name))
         };
         let mut parts = Vec::new();
         for &p in self.d.maps.parts_of.get(&index.id).map_or(&[][..], Vec::as_slice) {
@@ -593,7 +597,7 @@ impl<'a> Writer<'a> {
                                 index.name
                             ))
                         })?;
-                    quote::ident(name)
+                    sql_quoting::ident(name)
                 }
                 (None, Some(expression)) => format!("({expression})"),
                 (None, None) => {
@@ -619,19 +623,19 @@ impl<'a> Writer<'a> {
             let _ = write!(sql, " KEY_BLOCK_SIZE={n}");
         }
         if let Some(parser) = &m.parser {
-            let _ = write!(sql, " WITH PARSER {}", quote::ident(parser));
+            let _ = write!(sql, " WITH PARSER {}", sql_quoting::ident(parser));
         }
         if let Some(comment) = &index.comment {
-            let _ = write!(sql, " COMMENT {}", quote::string(comment));
+            let _ = write!(sql, " COMMENT {}", sql_quoting::string(comment));
         }
         if m.invisible {
             sql.push_str(" INVISIBLE");
         }
         if let Some(v) = &m.engine_attribute {
-            let _ = write!(sql, " ENGINE_ATTRIBUTE={}", quote::string(v));
+            let _ = write!(sql, " ENGINE_ATTRIBUTE={}", sql_quoting::string(v));
         }
         if let Some(v) = &m.secondary_engine_attribute {
-            let _ = write!(sql, " SECONDARY_ENGINE_ATTRIBUTE={}", quote::string(v));
+            let _ = write!(sql, " SECONDARY_ENGINE_ATTRIBUTE={}", sql_quoting::string(v));
         }
         Ok(sql)
     }
@@ -662,7 +666,7 @@ impl<'a> Writer<'a> {
                     .maps
                     .column
                     .get(&id)
-                    .map(|&j| quote::ident(&r.columns[j].name))
+                    .map(|&j| sql_quoting::ident(&r.columns[j].name))
                     .ok_or_else(|| {
                         fail(format!(
                             "{what}: the foreign key {name} names a column the design lacks"
@@ -678,7 +682,7 @@ impl<'a> Writer<'a> {
         }
         let mut sql = format!(
             "  CONSTRAINT {} FOREIGN KEY ({}) REFERENCES {} ({})",
-            quote::ident(name),
+            sql_quoting::ident(name),
             columns.join(","),
             self.qualified(target)?,
             referenced.join(",")
@@ -731,7 +735,7 @@ impl<'a> Writer<'a> {
             let mut listed = Vec::new();
             for &i in top {
                 let part = &r.mysql_partitions[i];
-                let mut text = format!("PARTITION {}", quote::ident(&part.name));
+                let mut text = format!("PARTITION {}", sql_quoting::ident(&part.name));
                 if let Some(values) = &part.values {
                     let _ = write!(text, " VALUES {values}");
                 }
@@ -747,7 +751,11 @@ impl<'a> Writer<'a> {
                         .iter()
                         .map(|&j| {
                             let sub = &r.mysql_partitions[j];
-                            format!("SUBPARTITION {}{}", quote::ident(&sub.name), partition_options(sub))
+                            format!(
+                                "SUBPARTITION {}{}",
+                                sql_quoting::ident(&sub.name),
+                                partition_options(sub)
+                            )
                         })
                         .collect();
                     let _ = write!(text, " ({})", items.join(", "));
@@ -782,15 +790,15 @@ impl<'a> Writer<'a> {
                 .map(|&j| &r.mysql_libraries[j])
                 .ok_or_else(|| fail(format!("library {}: no row of its own", o.name)))?;
             let db = self.database_of(o)?;
-            let _ = writeln!(out, "USE {}{END}", quote::ident(db));
-            let _ = writeln!(out, "SET sql_mode = {}{END}", quote::string(&l.sql_mode));
+            let _ = writeln!(out, "USE {}{END}", sql_quoting::ident(db));
+            let _ = writeln!(out, "SET sql_mode = {}{END}", sql_quoting::string(&l.sql_mode));
             let comment = o.comment.as_ref().map_or(String::new(), |c| {
                 format!("\n    COMMENT {}", literal_in(c, &l.sql_mode))
             });
             let _ = writeln!(
                 out,
                 "CREATE LIBRARY {}\n    LANGUAGE {}{comment}\nAS $${}$${END}",
-                quote::ident(&o.name),
+                sql_quoting::ident(&o.name),
                 l.language,
                 l.source
             );
@@ -804,11 +812,11 @@ impl<'a> Writer<'a> {
                     .ok_or_else(|| fail(format!("{} {}: no row of its own", kind.to_lowercase(), o.name)))?;
                 let db = self.database_of(o)?;
                 let what = format!("{} {db}.{}", kind.to_lowercase(), o.name);
-                let _ = writeln!(out, "USE {}{END}", quote::ident(db));
+                let _ = writeln!(out, "USE {}{END}", sql_quoting::ident(db));
                 let _ = writeln!(
                     out,
                     "SET sql_mode = {}, character_set_client = {}, collation_connection = {}{END}",
-                    quote::string(&rt.sql_mode),
+                    sql_quoting::string(&rt.sql_mode),
                     rt.character_set_client,
                     rt.collation_connection
                 );
@@ -816,7 +824,7 @@ impl<'a> Writer<'a> {
                     out,
                     "CREATE DEFINER={} {kind} {}({})",
                     rt.definer,
-                    quote::ident(&o.name),
+                    sql_quoting::ident(&o.name),
                     rt.parameter_list
                 );
                 if kind == "FUNCTION" {
@@ -907,7 +915,7 @@ impl<'a> Writer<'a> {
                 .get(&o.id)
                 .map(|&j| &r.mysql_views[j])
                 .ok_or_else(|| fail(format!("view {}: no row of its own", o.name)))?;
-            let _ = writeln!(out, "USE {};", quote::ident(self.database_of(o)?));
+            let _ = writeln!(out, "USE {};", sql_quoting::ident(self.database_of(o)?));
             let _ = writeln!(
                 out,
                 "SET character_set_client = {}, collation_connection = {};",
@@ -919,7 +927,7 @@ impl<'a> Writer<'a> {
                 v.algorithm,
                 v.definer,
                 v.security,
-                quote::ident(&o.name),
+                sql_quoting::ident(&o.name),
                 v.definition
             );
             if let Some(option) = &v.check_option {
@@ -942,7 +950,7 @@ impl<'a> Writer<'a> {
             return Ok(());
         }
         // ordered by table, timing, event and action order; each follows the one before it in its group
-        let mut ordered: Vec<(String, &ObjectRow, &crate::rows::MysqlTriggerRow)> = Vec::new();
+        let mut ordered: Vec<(String, &ObjectRow, &crate::store_rows::MysqlTriggerRow)> = Vec::new();
         for o in &triggers {
             let t = m
                 .mysql_trigger
@@ -966,11 +974,11 @@ impl<'a> Writer<'a> {
                 .and_then(|p| self.object(p))
                 .ok_or_else(|| fail(format!("trigger {}: no table", o.name)))?;
             let db = self.database_of(o)?;
-            let _ = writeln!(out, "USE {}{END}", quote::ident(db));
+            let _ = writeln!(out, "USE {}{END}", sql_quoting::ident(db));
             let _ = writeln!(
                 out,
                 "SET sql_mode = {}, character_set_client = {}, collation_connection = {}{END}",
-                quote::string(&t.sql_mode),
+                sql_quoting::string(&t.sql_mode),
                 t.character_set_client,
                 t.collation_connection
             );
@@ -978,7 +986,7 @@ impl<'a> Writer<'a> {
                 Some((table_of, timing, event, name))
                     if table_of == table_name && timing == t.timing && event == t.event =>
                 {
-                    format!(" FOLLOWS {}", quote::ident(name))
+                    format!(" FOLLOWS {}", sql_quoting::ident(name))
                 }
                 _ => String::new(),
             };
@@ -986,10 +994,10 @@ impl<'a> Writer<'a> {
                 out,
                 "CREATE DEFINER={} TRIGGER {} {} {} ON {} FOR EACH ROW{follows} {}{END}",
                 t.definer,
-                quote::ident(&o.name),
+                sql_quoting::ident(&o.name),
                 t.timing,
                 t.event,
-                quote::ident(&table.name),
+                sql_quoting::ident(&table.name),
                 t.body
             );
             previous = Some((
@@ -1007,24 +1015,24 @@ impl<'a> Writer<'a> {
                 .ok_or_else(|| fail(format!("event {}: no row of its own", o.name)))?;
             let db = self.database_of(o)?;
             let what = format!("event {db}.{}", o.name);
-            let _ = writeln!(out, "USE {}{END}", quote::ident(db));
+            let _ = writeln!(out, "USE {}{END}", sql_quoting::ident(db));
             let _ = writeln!(
                 out,
                 "SET sql_mode = {}, character_set_client = {}, collation_connection = {}, time_zone = {}{END}",
-                quote::string(&e.sql_mode),
+                sql_quoting::string(&e.sql_mode),
                 e.character_set_client,
                 e.collation_connection,
-                quote::string(&e.time_zone)
+                sql_quoting::string(&e.time_zone)
             );
             let schedule = match (&e.execute_at, &e.interval_value, &e.interval_field) {
-                (Some(at), _, _) => format!("AT {}", quote::string(at)),
+                (Some(at), _, _) => format!("AT {}", sql_quoting::string(at)),
                 (None, Some(value), Some(field)) => {
                     let mut s = format!("EVERY {value} {field}");
                     if let Some(starts) = &e.starts {
-                        let _ = write!(s, " STARTS {}", quote::string(starts));
+                        let _ = write!(s, " STARTS {}", sql_quoting::string(starts));
                     }
                     if let Some(ends) = &e.ends {
-                        let _ = write!(s, " ENDS {}", quote::string(ends));
+                        let _ = write!(s, " ENDS {}", sql_quoting::string(ends));
                     }
                     s
                 }
@@ -1038,7 +1046,7 @@ impl<'a> Writer<'a> {
                 out,
                 "CREATE DEFINER={} EVENT {} ON SCHEDULE {schedule} ON COMPLETION {} {}{comment} DO {}{END}",
                 e.definer,
-                quote::ident(&o.name),
+                sql_quoting::ident(&o.name),
                 e.on_completion,
                 e.status,
                 e.body
@@ -1059,7 +1067,7 @@ impl<'a> Writer<'a> {
         let who = |id: Uuid| -> Result<String, EngineError> {
             m.mysql_account
                 .get(&id)
-                .map(|&j| quote::account(&r.mysql_accounts[j].user_name, &r.mysql_accounts[j].host))
+                .map(|&j| sql_quoting::account(&r.mysql_accounts[j].user_name, &r.mysql_accounts[j].host))
                 .ok_or_else(|| fail("a grant names an account or role the design lacks"))
         };
         // roles first, so a grant of one to an account finds it
@@ -1073,11 +1081,10 @@ impl<'a> Writer<'a> {
             // account to the server, locked and expired, and holds an account's settings
             // the plugin too: CREATE ROLE takes the server's default, and the role may hold another; no password policy
             // refuses it here, since components (validate_password among them) are installed after the accounts
-            let name = quote::account(&a.user_name, &a.host);
-            let plugin = a
-                .auth_plugin
-                .as_ref()
-                .map_or(String::new(), |p| format!(" IDENTIFIED WITH {}", quote::string(p)));
+            let name = sql_quoting::account(&a.user_name, &a.host);
+            let plugin = a.auth_plugin.as_ref().map_or(String::new(), |p| {
+                format!(" IDENTIFIED WITH {}", sql_quoting::string(p))
+            });
             let _ = writeln!(out, "CREATE ROLE {name};");
             let _ = writeln!(out, "ALTER USER {name}{plugin}{};", settings(a));
         }
@@ -1087,15 +1094,15 @@ impl<'a> Writer<'a> {
                 .get(&o.id)
                 .map(|&j| &r.mysql_accounts[j])
                 .ok_or_else(|| fail(format!("account {}: no row of its own", o.name)))?;
-            let mut sql = format!("CREATE USER {}", quote::account(&a.user_name, &a.host));
+            let mut sql = format!("CREATE USER {}", sql_quoting::account(&a.user_name, &a.host));
             if let Some(plugin) = &a.auth_plugin {
-                let _ = write!(sql, " IDENTIFIED WITH {}", quote::string(plugin));
+                let _ = write!(sql, " IDENTIFIED WITH {}", sql_quoting::string(plugin));
                 // the hash exactly as the server held it: a 0x hex literal is unquoted, a text hash is a string
                 if let Some(hash) = &a.auth_string {
                     if is_hex_literal(hash) {
                         let _ = write!(sql, " AS {hash}");
                     } else {
-                        let _ = write!(sql, " AS {}", quote::string(hash));
+                        let _ = write!(sql, " AS {}", sql_quoting::string(hash));
                     }
                 }
             } else if a.auth_string.is_some() {
@@ -1132,14 +1139,14 @@ impl<'a> Writer<'a> {
                     .object_name
                     .as_deref()
                     .ok_or_else(|| fail(format!("{what}: no table")))?;
-                Ok(format!("{}.{}", quote::ident(database), quote::ident(name)))
+                Ok(format!("{}.{}", sql_quoting::ident(database), sql_quoting::ident(name)))
             };
             let (target, privilege) = match p.level.as_str() {
                 "global" => ("*.*".to_string(), p.privilege.clone()),
                 "database" => (
                     format!(
                         "{}.*",
-                        quote::ident(
+                        sql_quoting::ident(
                             p.database_name
                                 .as_deref()
                                 .ok_or_else(|| fail(format!("{what}: no database")))?
@@ -1153,7 +1160,7 @@ impl<'a> Writer<'a> {
                     format!(
                         "{} ({})",
                         p.privilege,
-                        quote::ident(
+                        sql_quoting::ident(
                             p.column_name
                                 .as_deref()
                                 .ok_or_else(|| fail(format!("{what}: no column")))?
@@ -1166,12 +1173,12 @@ impl<'a> Writer<'a> {
                         p.routine_kind
                             .as_deref()
                             .ok_or_else(|| fail(format!("{what}: no routine kind")))?,
-                        quote::ident(
+                        sql_quoting::ident(
                             p.database_name
                                 .as_deref()
                                 .ok_or_else(|| fail(format!("{what}: no database")))?
                         ),
-                        quote::ident(
+                        sql_quoting::ident(
                             p.object_name
                                 .as_deref()
                                 .ok_or_else(|| fail(format!("{what}: no routine")))?
@@ -1229,7 +1236,7 @@ impl<'a> Writer<'a> {
                 .get(&o.id)
                 .map(|&j| &self.d.rows.mysql_components[j])
                 .ok_or_else(|| fail(format!("component {}: no row of its own", o.name)))?;
-            let _ = writeln!(out, "INSTALL COMPONENT {};", quote::string(&c.urn));
+            let _ = writeln!(out, "INSTALL COMPONENT {};", sql_quoting::string(&c.urn));
         }
         Ok(())
     }
@@ -1245,7 +1252,7 @@ impl<'a> Writer<'a> {
                 .get(&ns.id)
                 .is_some_and(|&j| self.d.rows.mysql_databases[j].read_only == Some(true));
             if read_only {
-                let _ = writeln!(out, "ALTER DATABASE {} READ ONLY = 1;", quote::ident(&ns.name));
+                let _ = writeln!(out, "ALTER DATABASE {} READ ONLY = 1;", sql_quoting::ident(&ns.name));
             }
         }
     }
@@ -1265,7 +1272,7 @@ fn settings(a: &MysqlAccountRow) -> String {
                 ("CIPHER", &a.ssl_cipher),
             ] {
                 if let Some(v) = value {
-                    parts.push(format!("{word} {}", quote::string(v)));
+                    parts.push(format!("{word} {}", sql_quoting::string(v)));
                 }
             }
             let _ = write!(sql, " REQUIRE {}", parts.join(" AND "));
@@ -1308,7 +1315,7 @@ fn settings(a: &MysqlAccountRow) -> String {
         sql.push_str(" ACCOUNT LOCK");
     }
     if let Some(attributes) = &a.attributes {
-        let _ = write!(sql, " ATTRIBUTE {}", quote::string(attributes));
+        let _ = write!(sql, " ATTRIBUTE {}", sql_quoting::string(attributes));
     }
     sql
 }
@@ -1331,7 +1338,7 @@ fn default_clause(default: &str, column: &MysqlColumnRow, column_type: &str) -> 
     {
         format!(" DEFAULT {default}")
     } else {
-        format!(" DEFAULT {}", quote::string(default))
+        format!(" DEFAULT {}", sql_quoting::string(default))
     }
 }
 
@@ -1339,16 +1346,16 @@ fn default_clause(default: &str, column: &MysqlColumnRow, column_type: &str) -> 
 fn partition_options(p: &MysqlPartitionRow) -> String {
     let mut out = String::new();
     if let Some(comment) = &p.comment {
-        let _ = write!(out, " COMMENT = {}", quote::string(comment));
+        let _ = write!(out, " COMMENT = {}", sql_quoting::string(comment));
     }
     if let Some(engine) = &p.engine {
         let _ = write!(out, " ENGINE = {engine}");
     }
     if let Some(v) = &p.data_directory {
-        let _ = write!(out, " DATA DIRECTORY = {}", quote::string(v));
+        let _ = write!(out, " DATA DIRECTORY = {}", sql_quoting::string(v));
     }
     if let Some(v) = &p.index_directory {
-        let _ = write!(out, " INDEX DIRECTORY = {}", quote::string(v));
+        let _ = write!(out, " INDEX DIRECTORY = {}", sql_quoting::string(v));
     }
     if let Some(n) = p.max_rows {
         let _ = write!(out, " MAX_ROWS = {n}");
@@ -1357,7 +1364,7 @@ fn partition_options(p: &MysqlPartitionRow) -> String {
         let _ = write!(out, " MIN_ROWS = {n}");
     }
     if let Some(v) = &p.tablespace {
-        let _ = write!(out, " TABLESPACE = {}", quote::ident(v));
+        let _ = write!(out, " TABLESPACE = {}", sql_quoting::ident(v));
     }
     out
 }
@@ -1365,8 +1372,8 @@ fn partition_options(p: &MysqlPartitionRow) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::load::Maps;
-    use crate::rows::{
+    use crate::design_loader::Maps;
+    use crate::store_rows::{
         ColumnRow, DependencyRow, Loaded, MysqlAccountRow, MysqlDatabaseRow, MysqlRoutineRow, MysqlTableRow,
         MysqlTriggerRow, MysqlViewRow, NamespaceRow,
     };
@@ -1551,7 +1558,7 @@ mod tests {
                 collation: None,
                 comment: None,
             });
-            self.l.mysql_columns.push(crate::rows::MysqlColumnRow {
+            self.l.mysql_columns.push(crate::store_rows::MysqlColumnRow {
                 id,
                 design: self.design,
                 character_set: None,

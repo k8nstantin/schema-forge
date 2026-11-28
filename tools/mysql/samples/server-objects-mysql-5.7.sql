@@ -1,4 +1,4 @@
--- The server's own objects, for every MySQL from 5.7 (loaded after common.sql): accounts with their limits and
+-- The server's own objects, for every MySQL from 5.7 (loaded after schema-objects-mysql-5.7.sql): accounts with their limits and
 -- policies (their passwords are never read: the reader keeps the plugin alone), grants at every level, a general
 -- tablespace holding a table, a FEDERATED server (its password never kept), and a loadable function from a library
 -- every server image ships.

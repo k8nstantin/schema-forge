@@ -4,8 +4,10 @@ server image:
 
   1. a store: PostgreSQL 18 in a container, schema_forge installed as the installer makes it, every account with a password
   2. server A: a container of the image that also publishes its port on 127.0.0.1, the samples of tools/mysql/samples
-     loaded in this order: common.sql, the version's own files, found.sql, server.sql, server-8.0.sql and found-8.0.sql
-     from 8.0, percona-<version>.sql for Percona
+     loaded in this order: schema-objects-mysql-5.7.sql, schema-objects-mysql-<version>.sql for each version up to
+     the server's, review-regressions-mysql-5.7.sql, server-objects-mysql-5.7.sql, then from 8.0
+     server-objects-mysql-8.0.sql and review-regressions-mysql-8.0.sql, and schema-objects-percona-<version>.sql for
+     Percona
   3. schema-forge import from A, then schema-forge write of that design
   4. server B: a fresh container of the same image, the written SQL loaded into it
   5. schema-forge import from B
@@ -108,18 +110,18 @@ class Published(MySQL):
 def samples():
     """The files loaded into A, in order."""
     version = tuple(int(x) for x in VERSION.split("."))
-    files = [os.path.join(SAMPLES, "common.sql")]
+    files = [os.path.join(SAMPLES, "schema-objects-mysql-5.7.sql")]
     for v in ("8.0", "8.4", "9.7"):
-        path = os.path.join(SAMPLES, f"{v}.sql")
+        path = os.path.join(SAMPLES, f"schema-objects-mysql-{v}.sql")
         if tuple(int(x) for x in v.split(".")) <= version and os.path.exists(path):
             files.append(path)
-    files.append(os.path.join(SAMPLES, "found.sql"))
-    files.append(os.path.join(SAMPLES, "server.sql"))
+    files.append(os.path.join(SAMPLES, "review-regressions-mysql-5.7.sql"))
+    files.append(os.path.join(SAMPLES, "server-objects-mysql-5.7.sql"))
     if version >= (8, 0):
-        files.append(os.path.join(SAMPLES, "server-8.0.sql"))
-        files.append(os.path.join(SAMPLES, "found-8.0.sql"))
-    if FLAVOR == "percona" and os.path.exists(os.path.join(SAMPLES, f"percona-{VERSION}.sql")):
-        files.append(os.path.join(SAMPLES, f"percona-{VERSION}.sql"))
+        files.append(os.path.join(SAMPLES, "server-objects-mysql-8.0.sql"))
+        files.append(os.path.join(SAMPLES, "review-regressions-mysql-8.0.sql"))
+    if FLAVOR == "percona" and os.path.exists(os.path.join(SAMPLES, f"schema-objects-percona-{VERSION}.sql")):
+        files.append(os.path.join(SAMPLES, f"schema-objects-percona-{VERSION}.sql"))
     return files
 
 

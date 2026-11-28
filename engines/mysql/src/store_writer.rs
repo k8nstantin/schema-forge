@@ -13,7 +13,7 @@ use schema_forge_engine::EngineError;
 use schema_forge_store::{Account, Store, StoreError, begin_operation};
 use uuid::Uuid;
 
-use crate::rows::Rows;
+use crate::store_rows::Rows;
 
 /// A refusal of the store, with the table that was being stored named in its message.
 fn naming(table: &str, error: StoreError) -> StoreError {
@@ -70,7 +70,7 @@ mod tests {
     use schema_forge_store::{Accounts, Endpoint};
 
     use super::*;
-    use crate::rows::*;
+    use crate::store_rows::*;
 
     fn env(name: &str) -> String {
         std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set: run python3 tools/app/all.py"))

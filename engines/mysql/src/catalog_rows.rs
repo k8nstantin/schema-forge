@@ -9,7 +9,7 @@ use mysql_async::prelude::{FromRow, Queryable};
 use mysql_async::{Conn, Pool};
 use schema_forge_engine::EngineError;
 
-use crate::show::Shows;
+use crate::show_create_parser::Shows;
 
 /// The databases of the server itself, never a design's.
 const SYSTEM: &str = "('mysql', 'information_schema', 'performance_schema', 'sys')";
@@ -78,7 +78,7 @@ impl Sources {
              WHERE (TABLE_SCHEMA = 'information_schema' AND TABLE_NAME IN ({INFORMATION_SCHEMA})) \
                 OR (TABLE_SCHEMA = 'mysql' AND TABLE_NAME IN ({MYSQL}))"
         );
-        let seen: Vec<Seen> = conn.query(sql).await.map_err(crate::read::source)?;
+        let seen: Vec<Seen> = conn.query(sql).await.map_err(crate::server_reader::source)?;
         Ok(Sources {
             seen: seen
                 .into_iter()
@@ -888,6 +888,6 @@ pub(crate) async fn fetch<T: FromRow + Send + 'static>(
     let Some(sql) = sql else {
         return Ok(Vec::new());
     };
-    let mut conn = pool.get_conn().await.map_err(crate::read::source)?;
-    conn.query(sql.as_str()).await.map_err(crate::read::source)
+    let mut conn = pool.get_conn().await.map_err(crate::server_reader::source)?;
+    conn.query(sql.as_str()).await.map_err(crate::server_reader::source)
 }

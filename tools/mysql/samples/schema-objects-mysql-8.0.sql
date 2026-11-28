@@ -1,4 +1,4 @@
--- What MySQL 8.0 and later add to the every-object sample (loaded after common.sql): CHECK constraints enforced and
+-- What MySQL 8.0 and later add to the every-object sample (loaded after schema-objects-mysql-5.7.sql): CHECK constraints enforced and
 -- not, invisible columns and indexes, functional index parts, expression defaults, a spatial column with its SRID,
 -- descending index parts, a database's default encryption and read only.
 USE shop;

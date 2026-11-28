@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The round trip that vets engine_mysql, on one server image (a MySQL or Percona version):
 
-  1. the every-object sample (tools/mysql/samples: common.sql, then the version's own file) is loaded into server A
+  1. the every-object sample (tools/mysql/samples: schema-objects-mysql-5.7.sql, then the version's own file) is loaded into server A
   2. A is read (engines/mysql/reader.py)
   3. with --store: the model is stored in the cortex and engine_mysql by engine_mysql_service in an app's turn, and
      read back from the store: it must equal what was read
@@ -44,15 +44,15 @@ def say(line):
 
 def samples(image):
     version = image.split(":")[1]
-    files = [os.path.join(HERE, "samples", "common.sql")]
+    files = [os.path.join(HERE, "samples", "schema-objects-mysql-5.7.sql")]
     for v in ("8.0", "8.4", "9.7"):
-        if v <= version and os.path.exists(os.path.join(HERE, "samples", f"{v}.sql")):
-            files.append(os.path.join(HERE, "samples", f"{v}.sql"))
-    files.append(os.path.join(HERE, "samples", "server.sql"))
+        if v <= version and os.path.exists(os.path.join(HERE, "samples", f"schema-objects-mysql-{v}.sql")):
+            files.append(os.path.join(HERE, "samples", f"schema-objects-mysql-{v}.sql"))
+    files.append(os.path.join(HERE, "samples", "server-objects-mysql-5.7.sql"))
     if version >= "8.0":
-        files.append(os.path.join(HERE, "samples", "server-8.0.sql"))
-    if "percona" in image and os.path.exists(os.path.join(HERE, "samples", f"percona-{version}.sql")):
-        files.append(os.path.join(HERE, "samples", f"percona-{version}.sql"))
+        files.append(os.path.join(HERE, "samples", "server-objects-mysql-8.0.sql"))
+    if "percona" in image and os.path.exists(os.path.join(HERE, "samples", f"schema-objects-percona-{version}.sql")):
+        files.append(os.path.join(HERE, "samples", f"schema-objects-percona-{version}.sql"))
     if "--sample" in ARGS:
         files = [ARGS[ARGS.index("--sample") + 1]]
     return files

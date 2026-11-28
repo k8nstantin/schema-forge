@@ -1,5 +1,5 @@
 -- What the review of PR #169 (SF-156, engine_mysql in Rust, first build) found no sample proved, for every MySQL from
--- 5.7, loaded after common.sql and the version's own file: each case is a bug that passed green round trips because
+-- 5.7, loaded after schema-objects-mysql-5.7.sql and the version's own file: each case is a bug that passed green round trips because
 -- nothing here used it. The Rust round trip (tools/app/mysql.py) loads it; the frozen Python prototype is not asked to.
 SET NAMES utf8mb4;
 SET sql_mode = 'STRICT_TRANS_TABLES,NO_ENGINE_SUBSTITUTION';
@@ -21,7 +21,7 @@ CREATE VIEW a_active_emails AS
 
 -- an account made locked and expired with no password and a plugin other than the default: on 8.0 and later it is read
 -- as a role (what CREATE ROLE makes), and its plugin must come back with it (the review of PR #172 found a role written
--- as CREATE ROLE takes the server's default plugin); made here, before server-8.0.sql installs validate_password, which
+-- as CREATE ROLE takes the server's default plugin); made here, before server-objects-mysql-8.0.sql installs validate_password, which
 -- refuses such an account (live, 8.0.46, 8.4.13 and 9.7.4, 2026-11-28: ERROR 1819)
 CREATE USER 'legacy_role'@'%' IDENTIFIED WITH sha256_password ACCOUNT LOCK PASSWORD EXPIRE;
 

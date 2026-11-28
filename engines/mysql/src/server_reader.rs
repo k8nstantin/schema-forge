@@ -11,12 +11,12 @@ use mysql_async::prelude::{FromRow, Queryable};
 use mysql_async::{Opts, OptsBuilder, Pool, PoolConstraints, PoolOpts, SslOpts};
 use schema_forge_engine::{EngineError, Source};
 
-use crate::catalog::{Catalog, Queries, Sources, Version, fetch};
-use crate::quote;
-use crate::show::{
+use crate::catalog_rows::{Catalog, Queries, Sources, Version, fetch};
+use crate::show_create_parser::{
     AccountShow, Name, RoutineKind, RoutineName, RoutineShow, TableShow, UserName, ViewShow, parse_account,
     parse_routine, parse_table, parse_view,
 };
+use crate::sql_quoting;
 
 /// A failure of the server's driver, as the engine's error.
 pub(crate) fn source(e: mysql_async::Error) -> EngineError {
@@ -236,7 +236,7 @@ async fn read_with(pool: &Pool, connections: usize) -> Result<Read, EngineError>
         servers,
         loadable_functions,
         components,
-        shows: crate::show::Shows::default(),
+        shows: crate::show_create_parser::Shows::default(),
     };
     show_all(pool, connections, &mut catalog).await?;
     Ok(Read { identity, catalog })
@@ -320,8 +320,8 @@ async fn show_one(pool: &Pool, job: Job) -> Result<Shown, EngineError> {
         Job::Table(name) => {
             let sql = format!(
                 "SHOW CREATE TABLE {}.{}",
-                quote::ident(&name.database),
-                quote::ident(&name.name)
+                sql_quoting::ident(&name.database),
+                sql_quoting::ident(&name.name)
             );
             let row: Option<(String, String)> = conn.query_first(&sql).await.map_err(source)?;
             let (_, create) = row.ok_or_else(|| gone(&sql))?;
@@ -331,8 +331,8 @@ async fn show_one(pool: &Pool, job: Job) -> Result<Shown, EngineError> {
         Job::View(name) => {
             let sql = format!(
                 "SHOW CREATE VIEW {}.{}",
-                quote::ident(&name.database),
-                quote::ident(&name.name)
+                sql_quoting::ident(&name.database),
+                sql_quoting::ident(&name.name)
             );
             let row: Option<(String, String, String, String)> = conn.query_first(&sql).await.map_err(source)?;
             let (_, create, _, _) = row.ok_or_else(|| gone(&sql))?;
@@ -343,8 +343,8 @@ async fn show_one(pool: &Pool, job: Job) -> Result<Shown, EngineError> {
             let sql = format!(
                 "SHOW CREATE {} {}.{}",
                 name.kind.keyword(),
-                quote::ident(&name.database),
-                quote::ident(&name.name)
+                sql_quoting::ident(&name.database),
+                sql_quoting::ident(&name.name)
             );
             let row: Option<(String, String, Option<String>, String, String, String)> =
                 conn.query_first(&sql).await.map_err(source)?;
@@ -358,7 +358,7 @@ async fn show_one(pool: &Pool, job: Job) -> Result<Shown, EngineError> {
             Ok(Shown::Routine(name, show))
         }
         Job::Account(name) => {
-            let sql = format!("SHOW CREATE USER {}", quote::account(&name.user, &name.host));
+            let sql = format!("SHOW CREATE USER {}", sql_quoting::account(&name.user, &name.host));
             let row: Option<String> = conn.query_first(&sql).await.map_err(source)?;
             let create = row.ok_or_else(|| gone(&sql))?;
             let show = parse_account(&create).map_err(|e| failed(&sql, &e))?;

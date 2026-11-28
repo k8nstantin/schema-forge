@@ -1,4 +1,4 @@
--- What the review of PR #169 found no sample proved, for MySQL 8.0 and later, loaded after server-8.0.sql. The Rust
+-- What the review of PR #169 found no sample proved, for MySQL 8.0 and later, loaded after server-objects-mysql-8.0.sql. The Rust
 -- round trip (tools/app/mysql.py) loads it; the frozen Python prototype is not asked to.
 SET NAMES utf8mb4;
 SET sql_mode = 'STRICT_TRANS_TABLES,NO_ENGINE_SUBSTITUTION';
@@ -20,7 +20,7 @@ CREATE VIEW frozen_ro.item_ids AS SELECT id FROM frozen_ro.items;
 CREATE PROCEDURE frozen_ro.count_items() SELECT COUNT(*) FROM frozen_ro.items;
 ALTER DATABASE frozen_ro READ ONLY = 1;
 
--- (sample-only passwords, strong enough for the validate_password component server-8.0.sql installs)
+-- (sample-only passwords, strong enough for the validate_password component server-objects-mysql-8.0.sql installs)
 -- an account that must give its current password to change it, written bare
 CREATE USER 'auditor'@'%' IDENTIFIED BY 'Sample-only-4!' PASSWORD REQUIRE CURRENT;
 -- an account's attributes holding a backslash, written after programs of other sessions

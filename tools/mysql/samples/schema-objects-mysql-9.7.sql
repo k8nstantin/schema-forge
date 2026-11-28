@@ -1,4 +1,4 @@
--- What MySQL 9.7 adds to the every-object sample (loaded after common.sql and 8.0.sql): a JavaScript library and a
+-- What MySQL 9.7 adds to the every-object sample (loaded after schema-objects-mysql-5.7.sql and schema-objects-mysql-8.0.sql): a JavaScript library and a
 -- JavaScript function that uses it.
 USE shop;
 
