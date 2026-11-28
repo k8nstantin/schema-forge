@@ -6,10 +6,10 @@
 //! names itself to the history trigger with `set_config(..., true)`, for its transaction alone, so a pooled connection
 //! never carries it into another caller's work. The bell ([`Bell`]) hears every committed turn.
 
-mod accounts;
-mod bell;
-mod endpoint;
-mod error;
+mod service_accounts;
+mod store_endpoint;
+mod store_error;
+mod turn_bell;
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -20,12 +20,12 @@ use deadpool_postgres::{Manager, ManagerConfig, Pool, RecyclingMethod};
 use tokio_postgres::IsolationLevel;
 use uuid::Uuid;
 
-pub use accounts::{Account, Accounts};
-pub use bell::{Bell, BellOptions, Ring};
-pub use endpoint::{Endpoint, Tls};
-pub use error::{DEADLOCK, INSUFFICIENT_PRIVILEGE, SERIALIZATION_FAILURE, StoreError};
+pub use service_accounts::{Account, Accounts};
+pub use store_endpoint::{Endpoint, Tls};
+pub use store_error::{DEADLOCK, INSUFFICIENT_PRIVILEGE, SERIALIZATION_FAILURE, StoreError};
 pub use tokio_postgres::types::ToSql;
 pub use tokio_postgres::{Row, Transaction};
+pub use turn_bell::{Bell, BellOptions, Ring};
 
 /// How a write that collided with other writers is tried again.
 #[derive(Clone, Copy, Debug)]

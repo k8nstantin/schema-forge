@@ -6,8 +6,8 @@ Start with the brief for coding agents: https://k8nstantin.github.io/schema-forg
 
 ## Spec
 
-- [specs/root.xml](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/specs/root.xml): identity and purpose, authority (which files decide), method (how every task is built), the sequence of tasks and every decision with its date
-- [specs/rules.xml](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/specs/rules.xml): every rule, where it comes from, and what catches a breach
+- [specs/spec_root.xml](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/specs/spec_root.xml): identity and purpose, authority (which files decide), method (how every task is built), the sequence of tasks and every decision with its date
+- [specs/build_rules.xml](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/specs/build_rules.xml): every rule, where it comes from, and what catches a breach
 - [o5 · engine trait: the Engine trait and registry; engine_mysql in Rust, designed from MySQL's catalog, proven by round trips on seven servers; import and write](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/specs/tasks/SF-156-engine-mysql.xml)
 
 ## Authority
@@ -15,21 +15,21 @@ Start with the brief for coding agents: https://k8nstantin.github.io/schema-forg
 - [schema/cortex/](https://github.com/k8nstantin/schema-forge/tree/main/schema/cortex): every table of the namespace cortex, in the one database schema_forge, in owner.toml's order: the plugs (plugins, plugin_tables, engines, engine_versions, engine_flavors, object_kinds, schema_migrations), designs and their history (designs, branches, turns, operations, row_changes, locked_versions), and the model every engine shares (namespaces, objects, columns, indexes, index_parts, constraints, constraint_columns, dependencies); one CREATE TABLE statement per file, named after its table, every column commented on its line (the installer makes those its comments in the database); functions/, the log's writer, the turn bell, the checks every engine shares, plugging in, and undo
 - [engines/<engine>/schema/](https://github.com/k8nstantin/schema-forge/tree/main/engines): an engine plugin's own tables, in the namespace engine_<engine> (engine_mysql.tables), each a plug: its design, UNIQUE (design, id), and the foreign key to the cortex row it extends; functions/, its own checks (engine_mysql.check_flavor)
 - [engines/<engine>/seeds/](https://github.com/k8nstantin/schema-forge/tree/main/engines): what an engine plugin declares to the cortex when it is plugged in: the engine, its versions, its flavors with what each refuses and the documentation each fact is from, its kinds of object with their versions and tables, and its tables as plugs
-- [schema/dump/schema_forge.sql](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/schema/dump/schema_forge.sql): the whole database as CI builds and tests it, every grant and policy among it: what the installer must install, exactly (tools/local/lock.py)
+- [schema/dump/schema_forge.sql](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/schema/dump/schema_forge.sql): the whole database as CI builds and tests it, every grant and policy among it: what the installer must install, exactly (tools/local/installed_schema_lock.py)
 - [docs/owner-template/](https://github.com/k8nstantin/schema-forge/tree/main/docs/owner-template): the shape of every owner's folder (an engine's, a feature's, and the cortex's alike): its owner.toml card, the shapes of a table, its seeds/ and migrations/, a rename in two versions
 - [engines/mysql/](https://github.com/k8nstantin/schema-forge/tree/main/engines/mysql): engine_mysql: its reader (a live server into the model), rows module (the model as the cortex's and engine_mysql's rows, and back) and writer (the model as SQL)
-- [tools/](https://github.com/k8nstantin/schema-forge/tree/main/tools): every check, each a tool: tools/check.py, tools/cortex/all.py, tools/mysql/all.py, tools/local/install.py and its test, tools/local/lock.py, tools/objectives.py
-- [docs/engines.xml](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/engines.xml): the earlier plugin design; where it and decision service-plugins differ, the decision decides
-- [docs/connections.xml](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/connections.xml): connections: what an engine declares, profiles without secrets, the five test steps
+- [tools/](https://github.com/k8nstantin/schema-forge/tree/main/tools): every check, each a tool: tools/check.py, tools/cortex/cortex_proofs.py, tools/mysql/mysql_proofs.py, tools/local/schema_forge_install.py and its test, tools/local/installed_schema_lock.py, tools/objectives_state_check.py
+- [docs/engine_plugins.xml](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/engine_plugins.xml): the earlier plugin design; where it and decision service-plugins differ, the decision decides
+- [docs/live_database_connections.xml](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/live_database_connections.xml): connections: what an engine declares, profiles without secrets, the five test steps
 
 ## Docs
 
-- [docs/cdc.xml](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/cdc.xml)
+- [docs/canvas_perspectives.xml](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/canvas_perspectives.xml)
+- [docs/cdc_to_iceberg.xml](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/cdc_to_iceberg.xml)
+- [docs/design_rules.xml](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/design_rules.xml)
+- [docs/engine_versions.xml](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/engine_versions.xml)
 - [docs/live-mysql.xml](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/live-mysql.xml)
-- [docs/market.xml](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/market.xml)
-- [docs/mysql.xml](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/mysql.xml)
-- [docs/perspectives.xml](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/perspectives.xml)
-- [docs/rules.xml](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/rules.xml)
-- [docs/store.xml](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/store.xml)
-- [docs/versions.xml](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/versions.xml)
+- [docs/market_scan.xml](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/market_scan.xml)
+- [docs/mysql_engine.xml](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/mysql_engine.xml)
+- [docs/postgres_store.xml](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/postgres_store.xml)
 - [docs/writing-an-engine.xml](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/writing-an-engine.xml)

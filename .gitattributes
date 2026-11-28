@@ -1,4 +1,4 @@
-# The design is locked by the SHA-256 of its bytes (specs/lock.xml): keep its files LF on every platform.
+# The design is locked by the SHA-256 of its bytes (specs/schema_lock.xml): keep its files LF on every platform.
 schema/** text eol=lf
 engines/*/schema/** text eol=lf
 engines/*/owner.toml text eol=lf

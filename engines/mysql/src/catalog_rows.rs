@@ -1,6 +1,6 @@
 //! What MySQL holds, as MySQL lists it: one typed struct per catalog source, its fields the source's columns by their
 //! MySQL names in snake case, read as typed rows and never as JSON. Every column was seen on live servers of 5.7, 8.0,
-//! 8.4 and 9.7 and of Percona Server (`tools/mysql/show.py`, 2026-11-28) before it was written here.
+//! 8.4 and 9.7 and of Percona Server (`tools/mysql/show_server_output.py`, 2026-11-28) before it was written here.
 //!
 //! Which sources a server has is decided once, from its version and a probe of `information_schema.COLUMNS` ([`Sources`]),
 //! never by trying a query and failing. Every source is asked with the system databases left out.

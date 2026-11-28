@@ -1,5 +1,5 @@
 -- What the review of PR #169 found no sample proved, for MySQL 8.0 and later, loaded after server-objects-mysql-8.0.sql. The Rust
--- round trip (tools/app/mysql.py) loads it; the frozen Python prototype is not asked to.
+-- round trip (tools/app/mysql_round_trip.py) loads it; the frozen Python prototype is not asked to.
 SET NAMES utf8mb4;
 SET sql_mode = 'STRICT_TRANS_TABLES,NO_ENGINE_SUBSTITUTION';
 USE shop;

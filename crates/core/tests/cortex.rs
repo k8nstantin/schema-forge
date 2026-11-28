@@ -1,6 +1,6 @@
 //! The store and the core against a real `schema_forge`: PostgreSQL 18 in a container with the cortex and
 //! `engine_mysql` installed as the installer makes them, every account signing in with its own password. Run by
-//! `python3 tools/app/all.py`, which makes the store and names it in `SF_TEST_*`. Each test works in a design of its
+//! `python3 tools/app/app_proofs.py`, which makes the store and names it in `SF_TEST_*`. Each test works in a design of its
 //! own, so the tests run side by side.
 
 use std::path::Path;
@@ -14,7 +14,7 @@ use schema_forge_store::{
 use uuid::Uuid;
 
 fn env(name: &str) -> String {
-    std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set: run python3 tools/app/all.py"))
+    std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set: run python3 tools/app/app_proofs.py"))
 }
 
 fn endpoint() -> Endpoint {

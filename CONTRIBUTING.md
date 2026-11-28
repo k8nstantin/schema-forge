@@ -38,14 +38,14 @@ We follow a [code of conduct](CODE_OF_CONDUCT.md): be kind, be patient, assume g
 
 1. **A design session**: a person and an agent, with the maintainer, design or change the database in the owners'
    folders and write the work down as a task file under [specs/tasks](specs/tasks), every decision dated in
-   [specs/root.xml](specs/root.xml).
+   [specs/spec_root.xml](specs/spec_root.xml).
 2. **A build session**: one agent, in any session, on a checkout of `main`, pointed at the task file's path and
    working from the files alone, under your own GitHub account. It reads in the order the root gives, builds only what the file says, decides only what it lists, and
    stops when anything is missing or two files disagree.
 3. **The gates**: every gate the task file names runs (local, Docker, CI); their results go into the pull request.
 4. **The review**: a person reviews and merges. The agent never merges.
-5. **The lesson**: what a build taught goes into [specs/lessons.xml](specs/lessons.xml), and a design session changes
-   the method or [the rules](specs/rules.xml) because of it.
+5. **The lesson**: what a build taught goes into [specs/build_lessons.xml](specs/build_lessons.xml), and a design session changes
+   the method or [the rules](specs/build_rules.xml) because of it.
 
 ## Where to start
 
@@ -60,8 +60,8 @@ We follow a [code of conduct](CODE_OF_CONDUCT.md): be kind, be patient, assume g
   [the owner template](https://k8nstantin.github.io/schema-forge/template.html) ·
   [the build spec](https://k8nstantin.github.io/schema-forge/build-spec.html). The same pages are in
   [docs/pages/](docs/pages/).
-- **Read why it is built this way:** [docs/engines.xml](https://k8nstantin.github.io/schema-forge/doc-engines.html) (every database a plugin),
-  [docs/store.xml](https://k8nstantin.github.io/schema-forge/doc-store.html) (the database at the core).
+- **Read why it is built this way:** [docs/engine_plugins.xml](https://k8nstantin.github.io/schema-forge/doc-engines.html) (every database a plugin),
+  [docs/postgres_store.xml](https://k8nstantin.github.io/schema-forge/doc-store.html) (the database at the core).
 - **Ask.** Start a [discussion](https://github.com/k8nstantin/schema-forge/discussions) with your question; there are no silly ones. Saying what confused you is a
   contribution too: it shows where the docs are thin.
 
@@ -85,7 +85,7 @@ We follow a [code of conduct](CODE_OF_CONDUCT.md): be kind, be patient, assume g
 | **Add a feature's tables** (insight, a semantic layer, rules, pipelines) | relational design, foreign keys, rules as triggers, versioned migrations | [the owner template](https://k8nstantin.github.io/schema-forge/doc-owner-template.html) |
 | **Extend a database** (PostGIS, pgvector, a company's conventions): an add-on | how extensions change types and DDL | [docs/writing-an-engine.xml](https://k8nstantin.github.io/schema-forge/doc-writing-an-engine.html), section 12 |
 | **Bring real DDL**: a dump or schema that breaks a reader | the corners of SQL nobody documents | the samples under `engines/<engine>/tests/samples` |
-| **Review the spec**: a task file under [specs/tasks](specs/tasks) | how a system is designed before it is built | [specs/root.xml](specs/root.xml) |
+| **Review the spec**: a task file under [specs/tasks](specs/tasks) | how a system is designed before it is built | [specs/spec_root.xml](specs/spec_root.xml) |
 | **Fix, test or explain**: an issue, a missing test, a clearer page | the code around it | the issues labelled *good first issue* |
 
 ## How work is done
@@ -97,7 +97,7 @@ We follow a [code of conduct](CODE_OF_CONDUCT.md): be kind, be patient, assume g
   change only through a design session with the maintainer, as a new version that adds
   ([the owner template](https://k8nstantin.github.io/schema-forge/doc-owner-template.html) shows how). A pull request that needs a table changed says so,
   and the design is settled first.
-- **Every pull request passes `python3 tools/check.py`** and its objective's own tools (`python3 tools/cortex/all.py`): format, clippy and every test, including the **architecture check**
+- **Every pull request passes `python3 tools/check.py`** and its objective's own tools (`python3 tools/cortex/cortex_proofs.py`): format, clippy and every test, including the **architecture check**
   (`tools/architecture`), which fails the build when a crate depends the wrong way, a database is named outside its
   engine, or engines share code. CI runs it, and `main` accepts a merge only when it passes and the maintainer has
   approved.

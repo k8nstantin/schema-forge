@@ -1,4 +1,4 @@
-# The design is locked (specs/root.xml, decision schema-lock): a change here needs the operator's review.
+# The design is locked (specs/spec_root.xml, decision schema-lock): a change here needs the operator's review.
 /specs/ @k8nstantin
 /schema/ @k8nstantin
 /engines/*/schema/ @k8nstantin

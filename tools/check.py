@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Everything that must pass before a change is called done, in one command: the same here and in CI (specs/rules.xml
+"""Everything that must pass before a change is called done, in one command: the same here and in CI (specs/build_rules.xml
 one-check). Each part runs when what it checks exists, so a part an objective adds joins on its own. The container
-proofs of each objective are their own tool (tools/cortex/all.py), run by CI beside this one.
+proofs of each objective are their own tool (tools/cortex/cortex_proofs.py), run by CI beside this one.
 
   python3 tools/check.py
 """
@@ -69,10 +69,10 @@ def site_problems():
 
 def main():
     if os.path.exists(os.path.join(ROOT, "Cargo.toml")):
-        # the app's format, lint and build; its tests need a store in a container, so tools/app/all.py runs them (CI's app job)
-        step("Rust: format, lint, build (tools/app/all.py --lint)")
-        if subprocess.run([sys.executable, os.path.join(ROOT, "tools", "app", "all.py"), "--lint"], cwd=ROOT).returncode:
-            fail("tools/app/all.py --lint failed")
+        # the app's format, lint and build; its tests need a store in a container, so tools/app/app_proofs.py runs them (CI's app job)
+        step("Rust: format, lint, build (tools/app/app_proofs.py --lint)")
+        if subprocess.run([sys.executable, os.path.join(ROOT, "tools", "app", "app_proofs.py"), "--lint"], cwd=ROOT).returncode:
+            fail("tools/app/app_proofs.py --lint failed")
 
     step("No private name in any tracked file")
     hits = git("grep", "-nIiE", PRIVATE, "--", ".", ":!site", ":!tools/check.py")
@@ -80,14 +80,14 @@ def main():
         fail(hits + "a private name is in a tracked file")
     print("none")
 
-    step("XML for everything: Markdown only where a tool looks for it by name (specs/root.xml, decision xml-for-agents)")
+    step("XML for everything: Markdown only where a tool looks for it by name (specs/spec_root.xml, decision xml-for-agents)")
     files = git("ls-files", "--cached", "--others", "--exclude-standard").split("\n")
     stray = [f for f in files if f.endswith(".md") and f not in NAMED_MD]
     mentions = [m for m in git("grep", "-nIoE", r"[A-Za-z0-9_./-]+\.md([^A-Za-z0-9_]|$)", "--", ".", ":!site", ":!specs/reviews").splitlines()
                 if not re.search(r":([A-Za-z0-9_./-]*/)?(README|CONTRIBUTING|CODE_OF_CONDUCT|CHANGELOG|AGENTS|CLAUDE|copilot-instructions)\.md([^A-Za-z0-9_]|$)", m)]
     if stray or mentions:
         fail("\n".join([f"a Markdown file a tool does not look for: {s}" for s in stray] + [f"names a Markdown file: {m}" for m in mentions])
-             + "\nwrite it as XML (docs/*.xml, rendered for people by docs/pages/docs.py) and name that")
+             + "\nwrite it as XML (docs/*.xml, rendered for people by docs/pages/doc_pages.py) and name that")
     for f in files:
         if f.endswith(".xml") and os.path.exists(os.path.join(ROOT, f)):
             try:

@@ -405,7 +405,7 @@ mod tests {
     use super::*;
 
     fn env(name: &str) -> String {
-        std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set: run python3 tools/app/all.py"))
+        std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set: run python3 tools/app/app_proofs.py"))
     }
 
     fn cortex() -> Cortex {

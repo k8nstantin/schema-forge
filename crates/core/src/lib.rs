@@ -7,13 +7,13 @@
 //! all, and every row it changes is logged by the cortex, so any committed turn can be undone exactly. Undo, restore
 //! and branch switch are turns too, each a single transaction.
 
-mod ids;
-mod model;
+mod design_model;
+mod typed_ids;
 
 use schema_forge_store::{Account, Row, Store, StoreError, Transaction, begin_operation};
 
-pub use ids::{BranchId, DesignId, LockedVersionId, OperationId, TurnId};
-pub use model::{MODEL_TABLES, Model};
+pub use design_model::{MODEL_TABLES, Model};
+pub use typed_ids::{BranchId, DesignId, LockedVersionId, OperationId, TurnId};
 
 /// What can go wrong in the core.
 #[derive(Debug, thiserror::Error)]
@@ -401,7 +401,7 @@ impl Cortex {
                     return Ok(None);
                 };
                 let turn: TurnId = head.get(0);
-                let hash = model::read(tx, design).await?.hash();
+                let hash = design_model::read(tx, design).await?.hash();
                 let row = tx
                     .query_one(
                         "INSERT INTO cortex.locked_versions (design, turn, number, hash, locked_by) \
@@ -420,7 +420,7 @@ impl Cortex {
     pub async fn model(&self, design: DesignId) -> Result<Model, CoreError> {
         Ok(self
             .store
-            .read(&Account::Reader, async |tx| model::read(tx, design).await)
+            .read(&Account::Reader, async |tx| design_model::read(tx, design).await)
             .await?)
     }
 
