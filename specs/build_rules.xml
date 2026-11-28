@@ -18,7 +18,7 @@
 
   <rule id="the-database-enforces">
     <from>the operator, 2026-11-24: "its both referential integrity and data consistency preventing drift"</from>
-    <text>Every reference between rows is a foreign key, every value is constrained by its type and its checks, and every rule a foreign key cannot state is a rule view of its owner's rules folder (broken_&lt;rule&gt;, the rows breaking it), which cortex.enforce_rules turns into deferred constraint triggers: the database itself refuses any commit that breaks one, whatever code or tool wrote it. Nothing is checked by convention alone, and no code turns a check off, disables a trigger or sets session_replication_role.</text>
+    <text>Every reference between rows is a foreign key, every value is constrained by its type and its checks, and every rule a foreign key cannot state is a rule view of its owner's rules folder (broken_&lt;rule&gt;, the rows breaking it), which cortex.enforce_rules turns into deferred constraint triggers: the database itself refuses any commit that breaks one, whatever code or tool wrote it. cortex.enforce_rules comes with the rules, after objective 11 (decision rules-as-triggers); until then the foreign keys, types and checks are the guard, and a rule they cannot state waits for it. Nothing is checked by convention alone, and no code turns a check off, disables a trigger or sets session_replication_role.</text>
     <breach>the store's tests, which plant a row breaking a foreign key and a check, and, for every rule view of every rules folder, the row its fixtures name, and prove each commit is refused; review</breach>
   </rule>
 
@@ -36,7 +36,7 @@
 
   <rule id="nothing-hardcoded">
     <from>the operator, 2026-11-24: "never hardcode anything, store as params in the database"; "the more params the easier the mods, key value will do in the database"</from>
-    <text>A value a person may want changed (a name, a label, a limit, a default, a link) is a row of cortex.workspace_parameters, read at run time; code holds only the key. A new value ships as a seed of a new version, inserted where its key is missing and never over a changed one.</text>
+    <text>A value a person may want changed (a name, a label, a limit, a default, a link) is a row of cortex.workspace_parameters, read at run time; code holds only the key. A new value ships as a seed of a new version, inserted where its key is missing and never over a changed one. cortex.workspace_parameters is not built yet (decision parameters-not-code); until it is, a value a person may want changed is named in its task file, never decided in code alone.</text>
     <breach>the architecture check, from the store task, refusing the product's name written in code; the conformance kit's round trip under a renamed product; review</breach>
   </rule>
 
@@ -78,7 +78,7 @@
 
   <rule id="one-check">
     <from>the operator, 2026-11-23</from>
-    <text>python3 tools/check.py is the one command every change passes, the same locally and in CI: no private name, XML for everything, the site as its sources render it, and, where a crate exists, formatting, lint and every test. Each objective's container proofs are its own tool (tools/cortex/cortex_proofs.py), run by CI beside it. Every check is a tool in the repository, never an ad-hoc command or a shell script. Nothing is done until they pass; their last lines are in the PR.</text>
+    <text>python3 tools/check.py is the one command every change passes, the same locally and in CI: no private name, XML for everything, descriptive names, every decision's paths, the site and the brief as their sources render them, and, where a crate exists, formatting, lint and build. The tests need a store in a container, so they run in tools/app/app_proofs.py, as each objective's container proofs run in their own tool (tools/cortex/cortex_proofs.py); CI runs every one of them beside it. Every check is a tool in the repository, never an ad-hoc command or a shell script. Nothing is done until they pass; their last lines are in the PR.</text>
     <breach>CI; the gates of every task</breach>
   </rule>
 
