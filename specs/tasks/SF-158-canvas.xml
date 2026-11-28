@@ -1,0 +1,181 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  SchemaForge task o6, SF-158, GitHub issue #158: the ui schema, schema-forge serve read-only, and the canvas. Version 1
+  (2026-11-28), written in the design session that moved the canvas before the server (decision order-after-store):
+  drawing real designs is what finds the cortex's faults, and each one found is first a proof that fails (lesson
+  samples-decide-proof). It closes the read-only half of decision api-contract: the routes and their types are here.
+  An agent reads this file in the order its start element gives. Its history is its git log.
+-->
+<task id="o6" key="SF-158" name="the canvas" version="1" date="2026-11-28" depends="o5"
+      builds="schema/ui schema/cortex schema/dump crates/core crates/engine crates/server crates/cli engines/mysql/src canvas tools/ui tools/sf tools/local tools/app .github/workflows Cargo.toml Cargo.lock deny.toml">
+
+  <start>Pointed at this file, in any session, you build from the files alone: on a checkout of the head of main updated from origin, read them whole before you write anything, and take nothing said earlier in the session, or remembered from other work, as authority. Read whole, in this order: specs/spec_root.xml; specs/build_rules.xml; specs/build_lessons.xml; this file; then every file under reads. Cut the branch SF-158-canvas-&lt;model&gt;-&lt;effort&gt; from the head of main (root method branch). Every commit message starts with SF-158 and carries no attribution of any kind. Build the steps in their order; after each, run its gate and show the output, its exit code read on its own, never through a pipe, before anything is committed (lesson exit-code-hidden). Push the branch and open the PR into main titled "SF-158 canvas · &lt;model&gt;-&lt;effort&gt;" (root method pr), its body as root method pr gives it: the gate table with each gate's output, then the hand-off notes, with every cortex fault the canvas found and the proof that caught it; every issue and PR it names, named with its short description beside its number (lesson silent-and-unasked). Before every step, say in one line what it is and how long it takes; after it, its result. What these files do not say about what this task builds is a stop: ask, never guess.</start>
+
+  <piece>A person opens a design in a browser and sees it: every namespace and table, its columns, keys and references, its views, routines, triggers and events, grouped into families and drawn as link diagrams, live as turns land. The canvas reads from schema-forge serve, which holds each open design in memory and answers every screen from it (decision work-from-memory); the only thing it writes is what a person chooses on the canvas (a pin, a subject area, a note), into the ui schema, as a turn like any other. Core, the server and the canvas never name an engine: what they show of an engine comes through the cortex's tables and the Engine trait.</piece>
+
+  <never>
+    <rule id="no-engine-name">Core, the server and the canvas never name an engine, a flavor or an engine's table or column (decision engines-behind-a-trait): the gate no-engine-name greps crates/core, crates/server and canvas/src for mysql, percona, postgres, engine_mysql and fails on any hit outside a test fixture's data.</rule>
+    <rule id="no-untyped">Nothing crosses the API as untyped JSON: every route's request and answer is a Rust type with a field per value, described in the server's OpenAPI, and the canvas's TypeScript types are generated from it and committed (decision app-stack); the gate api-types fails when the generated file differs from the committed one.</rule>
+    <rule id="no-query-per-screen">No screen, click or redraw is a query: a design is loaded once, one indexed read per table by its design column, and kept current from the log after each ring of the bell (decision work-from-memory). A route that reads the database for what memory holds is a breach.</rule>
+    <rule id="no-guess">Nothing is written from memory or a guess: a crate's or a package's version from crates.io or npm on the day of the build, pinned exactly and cited in the commit message; a column's name and type from schema/cortex and schema/ui; a behaviour of the cortex from its SQL.</rule>
+    <rule id="no-patch">If a step's design turns out wrong, stop, say so, and design it again from this file; never patch a wrong design.</rule>
+    <rule id="no-extra">Build what this file says and nothing more: Consistency, Changes, History, Pipeline and Custom are later perspectives, and editing the design is o8. Work found on the way is reported in the PR, never started.</rule>
+    <rule id="no-silence">Before every step and every wait (a build, a test, CI), one line: what it is, how long it takes; after it, its result with the output that proves it.</rule>
+  </never>
+
+  <before>Merged on main: the cortex (o2) with a safe cortex.undo (PR #179), engine_mysql's schema (o3), the store and core in Rust (o4), the Engine trait, the registry, engine_mysql in Rust and schema-forge import and write (o5, PRs #171 to #173); the schema folder schema/ui, written in this task's design session; decisions canvas-state, canvas-speed, work-from-memory, local-origin, app-stack, bell-catch-up, order-after-store, api-contract.</before>
+  <after>The server whole (o7, #157) adds the write routes, the MCP and DataFusion over this server; editing (o8, #159) turns the canvas's reads into operations of turns.</after>
+
+  <reads>
+    <file path="docs/canvas_perspectives.xml" what="what the canvas is: the shape of the app and of a schema, what the canvas keeps, the perspectives, the link diagram, the cues, the look and feel; this task builds the perspectives Tables, Categories, Table and Map"/>
+    <file path="schema/ui/" what="the ui schema: six tables, each row of one design, a row of an object going with it (and coming back when it is undone)"/>
+    <file path="schema/cortex/" what="the shared model the canvas draws, the turns and the log it follows, and functions/plug_in.sql, how a plugin's account is fenced (designs_of)"/>
+    <file path="crates/core/src/lib.rs" what="Cortex: open_turn, operate, commit, model"/>
+    <file path="crates/core/src/design_model.rs" what="a design's model loaded whole, one read per table"/>
+    <file path="crates/store/src/turn_bell.rs" what="the bell: every committed turn's design and number; catch-up after a reconnect (decision bell-catch-up)"/>
+    <file path="crates/engine/src/lib.rs" what="the Engine trait and the registry; this task adds write_object"/>
+    <file path="engines/mysql/src/ddl_writer.rs" what="engine_mysql's writer: write_object takes one object's statements from it"/>
+    <file path="docs/prototypes/read-screen.html" what="the prototype's screen, for its look: the theme and the cues"/>
+    <file path="tools/sf/plugin_installer.py" what="how a plugin's folder is plugged in; this task makes it take a feature's folder (schema/ui)"/>
+    <file path="specs/build_lessons.xml" what="every lesson, those of 2026-11-28 above all: samples decide proof, names built in code, parallel proofs overload"/>
+  </reads>
+
+  <tools>
+    <note>The build session runs tools only: no raw docker, cargo, npm, sed, heredoc or command substitution, and the binary only through a tool (lesson agent-without-tools). A tool a step needs that is not here is written under tools/ by that step, with its usage line, before it is used.</note>
+    <tool cmd="python3 tools/app/app_proofs.py [--format] [--update-lock] [--lint] [--test NAME]">format, lint, build, a store in a container, every Rust test against it, schema-forge check</tool>
+    <tool cmd="python3 tools/cortex/cortex_proofs.py">the cortex's proofs; step 1 adds the feature's fence to least_privilege_proof.py</tool>
+    <tool cmd="python3 tools/ui/ui_plugin_load_proof.py">step 2 writes it: ui plugs in, its fence, its rows going and coming back with their objects</tool>
+    <tool cmd="python3 tools/ui/canvas_proofs.py [--private FILE] [--keep]">step 8 writes it: a store, a MySQL server with the samples imported, a generated 2,608-object design, schema-forge serve, the canvas built, and every Playwright test in a browser against it; --private runs the speed on the owner's private schema, counts only</tool>
+    <tool cmd="python3 tools/app/mysql_round_trip.py --server S">the round trip: unchanged by this task, run again after step 5</tool>
+    <tool cmd="python3 tools/local/docker_containers.py, python3 tools/local/container_cleanup.py, python3 tools/check.py">the containers on the machine, the cleanup, and the one check every change passes</tool>
+  </tools>
+
+  <crates>
+    <crate name="axum" version="0.8, the newest 0.8 release on crates.io" features="ws" why="the server and its websocket (decision app-stack)"/>
+    <crate name="tower-http" version="the release axum 0.8 takes" why="serving the canvas's files"/>
+    <crate name="utoipa" version="the newest on crates.io" why="the OpenAPI description of every route, from the Rust types (rule no-untyped)"/>
+    <crate name="rust-embed" version="the newest on crates.io" why="the built canvas inside the binary (decision app-stack)"/>
+    <packages>canvas/package.json pins exactly, from npm on the day of the build: vite, react, react-dom, typescript, openapi-typescript (the API's types), @playwright/test (the browser proofs). Nothing else without a stop: no diagram or layout library (the diagrams are plain SVG laid out by rule, decision app-stack). Every licence is checked as tools/app/crate_licences.py checks the crates'.</packages>
+  </crates>
+
+  <build>
+    <step n="1" name="the cortex takes a feature">A feature plugin (cortex.plugins kind feature, as ui is) has no engine, so the fence cortex.designs_of gives its service account no design today. A feature's service account reads and writes its own namespace's rows for every design, reads the model of every design, and writes nothing of the cortex's (decision database-roles, least privilege). The proof first: tools/cortex/least_privilege_proof.py gains a feature plugin beside its two engines, and its cases fail on the cortex as it is: the feature's account sees every design; writes its own rows for a design of either engine; may not write a cortex table or an engine's table; cortex.undo writes its rows back. Then the cortex: designs_of and whatever plug_in and fit_plugin assume of an engine, changed in place (the cortex is not released), the dumps rewritten (tools/cortex/cortex_schema_dump.py --write, tools/local/installed_schema_lock.py --write). docs/owner-template/owner.toml's comment that names schema/ui a core owner says feature.</step>
+
+    <step n="2" name="ui plugged in">tools/sf/plugin_installer.py plugs in schema/ui as it does engines/&lt;engine&gt;, after the cortex; the installer, the lock and the qa take it in; its service account's password is written to the accounts file like every other. tools/ui/ui_plugin_load_proof.py proves, in a fresh store: every ui table is a plug with its history on (cortex.plugin_tables, the log trigger); ui_owner and ui_service and their grants are what decision database-roles gives a feature; a pin, an area, a place and a note written as ui_service under a turn the app opened are logged; deleting the object they belong to takes them with it, and undoing that turn brings them back exactly; ui_service writes rows for a design of any engine and nothing else.</step>
+
+    <step n="3" name="the shape">crates/core/src/design_shape.rs works out what the perspectives group and draw, from a design's model, the same for the agent and the browser (docs/canvas_perspectives.xml, the shape of a schema), and never names an engine. One test each: a prefix__ family; a family from the first word after a prefix most of the namespace shares, when at least four tables share it; the rest ungrouped; a namespace of twelve tables or fewer is one family; a subject area and an object placed by hand win over the name's family; dated tables and temporary names (_old, _bak, _3) stack as copies under one table and draw no lines; links from declared foreign keys first, then a column name that names a table (node_id, StoreKey, PromotionID), then an _id column whose comment names a table; a table referred to by more than max(25, 15% of its namespace's tables) is a shared key, noted and not drawn. The same model always gives the same shape (a test).</step>
+
+    <step n="4" name="one object's SQL">The Engine trait gains async fn write_object(&amp;self, store: &amp;Store, design: Uuid, object: Uuid) -&gt; Result&lt;String, EngineError&gt;: the statements the whole write gives for that object, word for word. engine_mysql takes them from its writer, never a second writer. A test per kind of object compares write_object with the object's statements in the whole write; the round trip on all seven servers runs again unchanged.</step>
+
+    <step n="5" name="schema-forge serve, read-only">crates/server (axum), run by schema-forge serve [--port N] [--host 127.0.0.1]. The open designs are held in memory: loaded on the first request, one read per table, and kept current from the log after every ring of the bell, the turns after the number held read in order (decisions work-from-memory, bell-catch-up); a gap is seen and reloads the design. The routes, each described in GET /api/openapi.json (rule no-untyped):
+      GET /api/designs: every design, as DesignSummary { id, name, engine, version, flavor, seq } (seq: its newest committed turn's number).
+      GET /api/designs/{design}: DesignView { summary, namespaces, objects, columns, indexes, index_parts, constraints, constraint_columns, dependencies, subject_areas, object_places, layout_pins, pinned_notes, custom_perspectives, perspective_members }, each a Vec of a struct with a field per column of its table (schema/cortex, schema/ui), the design's own rows only.
+      GET /api/designs/{design}/shape: Shape { families, copies, links, shared_keys } (step 3).
+      GET /api/designs/{design}/objects/{object}/sql: ObjectSql { sql } (step 4).
+      POST /api/designs/{design}/canvas: one CanvasChange (Pin { object, drawing, scope, x, y }, Unpin { pin }, NewArea { namespace, name, colour }, Place { object, subject_area }, Unplace { object }, Note { namespace, object, body }, RemoveNote { note }) as one turn of kind edit: the app opens it as cortex_service, ui_service writes it as one operation, the app commits; answers the turn's number. The only write of this task.
+      GET /api/bell (websocket): every committed turn as Ring { design, seq }, as the bell rings it.
+    Security (decision local-origin): it listens on 127.0.0.1 unless told otherwise; it makes a token at each launch and prints the canvas's address with it; every API request and the websocket carry it, and every request's Origin is the server's own: anything else is refused, before any read. The canvas is served from inside the binary (rust-embed of canvas/dist). Tests, against a store in a container: every route's answer for a design imported from a sample; a change committed by another session reaches the websocket and the next answer; the token and the Origin refused when wrong or missing; a canvas change undone by cortex.undo is gone from the next answer.</step>
+
+    <step n="6" name="the API's types">canvas/src/api.ts is generated from the server's OpenAPI by openapi-typescript, through a tool, and committed; the gate api-types regenerates it and fails on a difference (rule no-untyped).</step>
+
+    <step n="7" name="the canvas">canvas/ (Vite, React, TypeScript), built into canvas/dist by a tool and embedded in the binary. As docs/canvas_perspectives.xml gives it: the top bar (the design's name and engine, the perspectives on keys 1 to 4, what is pointed at as @namespace.table.column, C copies it), the address #/&lt;design&gt;/&lt;perspective&gt;/&lt;table or family&gt; surviving a reload, the Activity bar listing every turn as it lands; the perspectives Tables (every table under its namespace, searchable by table or column name), Categories (namespaces, then families as cards), Table (the table's link diagram, its columns with type, nullability and comment, its SQL from step 4, its copies) and Map (families in columns by who refers to whom, each line with its count); the link diagram and the cues as the doc gives them, in the purple theme, light and dark, cues never by colour alone. Diagrams are plain SVG, laid out by rule: the same design gives the same picture, a pin moves only its table, and only what is in view is drawn. Dragging a table in a family's or a table's drawing pins it (step 5's Pin); a note can be pinned and removed. On a ring the design is read again and only what changed is redrawn.</step>
+
+    <step n="8" name="the canvas's proofs">tools/ui/canvas_proofs.py: a store in a container, installed; a MySQL 8.0 server with the samples loaded (tools/mysql/samples), imported into a design by schema-forge import; a generated design of 2,608 objects (tables with columns, keys, foreign keys and indexes, views reading them, routines and triggers, the same every run, as tools/app/mysql_round_trip.py --generated makes); schema-forge serve; the canvas built; then every Playwright test in canvas/tests, in a browser:
+      the imported design opens; every table of the samples is listed in Tables; a table's columns and SQL show in Table; Categories and Map draw;
+      a table dragged in its family's drawing stays there after a reload, and its pin is a row of ui.layout_pins;
+      a turn committed by another session (a canvas change sent by the tool) appears without a reload, in under a second;
+      a request without the token, and one from another Origin, are refused;
+      the 2,608-object design opens and draws in under 3 seconds, and every frame of a scripted pan and zoom takes under 50 ms (decision canvas-speed); --private runs the same on the owner's private schema, counts only, never names.</step>
+
+    <step n="9" name="CI">.github/workflows/ci.yml gains the job canvas, running tools/ui/canvas_proofs.py; app runs the server's tests; cortex runs the feature's fence and tools/ui/ui_plugin_load_proof.py. The PR asks the operator to add canvas to the ruleset's required checks.</step>
+
+    <tests>
+      <how>One test per item, named by every word of its item (root method tests), none outside the list: steps 1 and 2 in the cortex's and ui's proof tools, in a fresh store; steps 3 to 5 as Rust tests run by tools/app/app_proofs.py (step 5's against a store in a container); step 7 as canvas unit tests; step 8 in a browser, by Playwright, run by tools/ui/canvas_proofs.py.</how>
+      <prove step="1">a feature's service account sees every design, of either engine</prove>
+      <prove step="1">a feature's service account writes its own namespace's rows for a design of either engine</prove>
+      <prove step="1">a feature's service account may not write a cortex table or an engine's table</prove>
+      <prove step="1">cortex.undo writes a feature's rows back</prove>
+      <prove step="2">every ui table is a plug with its history on</prove>
+      <prove step="2">ui_owner and ui_service hold the grants a feature is given and no others</prove>
+      <prove step="2">a pin, an area, a place and a note written under a turn are logged</prove>
+      <prove step="2">deleting an object takes its ui rows with it, and undoing that turn brings them back exactly</prove>
+      <prove step="3">a prefix__ name makes a family</prove>
+      <prove step="3">the first word after a prefix most of the namespace shares makes a family when at least four tables share it</prove>
+      <prove step="3">a table no family takes is ungrouped</prove>
+      <prove step="3">a namespace of twelve tables or fewer is one family</prove>
+      <prove step="3">a subject area and an object placed by hand win over the family its name gives</prove>
+      <prove step="3">dated tables and temporary names stack as copies under one table and draw no lines</prove>
+      <prove step="3">links come from declared foreign keys, then a column that names a table, then an _id column whose comment names one</prove>
+      <prove step="3">a table more than max(25, 15% of its namespace) tables refer to is a shared key, noted and not drawn</prove>
+      <prove step="3">the same model always gives the same shape</prove>
+      <prove step="4">write_object gives each kind of object's statements as the whole write gives them</prove>
+      <prove step="5">every route answers for a design imported from a sample, as its OpenAPI describes it</prove>
+      <prove step="5">a turn committed by another session reaches the websocket and the next answer</prove>
+      <prove step="5">a gap in the bell's numbers reloads the design</prove>
+      <prove step="5">a request without the token is refused before any read</prove>
+      <prove step="5">a request from another Origin is refused before any read</prove>
+      <prove step="5">a canvas change is one turn of kind edit, and undoing it removes it from the next answer</prove>
+      <prove step="7">the same design gives the same picture</prove>
+      <prove step="7">a pin moves only its table</prove>
+      <prove step="8">the imported design opens, every table of the samples is listed, and a table's columns and SQL show</prove>
+      <prove step="8">a table dragged in its family's drawing stays there after a reload, as a row of ui.layout_pins</prove>
+      <prove step="8">a turn committed by another session appears without a reload in under a second</prove>
+      <prove step="8">the canvas without the token, and from another Origin, is refused</prove>
+      <prove step="8">the 2,608-object design opens and draws in under 3 seconds</prove>
+      <prove step="8">every frame of a scripted pan and zoom on the 2,608-object design takes under 50 ms</prove>
+    </tests>
+  </build>
+
+  <speed>
+    <target what="the 2,608-object design: open and draw">under 3 seconds (decision canvas-speed)</target>
+    <target what="every frame of panning and zooming">under 50 ms</target>
+    <target what="a committed turn appearing on an open canvas">under 1 second (docs/canvas_perspectives.xml, look and feel)</target>
+  </speed>
+
+  <gates>
+    <note>Every gate runs from the repository root, each a tool; each one's output and exit code, read on its own, are in the PR.</note>
+    <gate id="check" kind="local" proves="the repository's one check">
+      <cmd>python3 tools/check.py</cmd>
+      <expect>exit 0</expect>
+    </gate>
+    <gate id="cortex" kind="docker" proves="step 1">
+      <cmd>python3 tools/cortex/cortex_proofs.py</cmd>
+      <expect>every tool passes, the feature's fence among least_privilege_proof.py's cases</expect>
+    </gate>
+    <gate id="ui" kind="docker" proves="step 2">
+      <cmd>python3 tools/ui/ui_plugin_load_proof.py</cmd>
+      <expect>0 findings</expect>
+    </gate>
+    <gate id="app" kind="docker" proves="steps 3 to 5">
+      <cmd>python3 tools/app/app_proofs.py</cmd>
+      <expect>every step passes, every Rust test among them</expect>
+    </gate>
+    <gate id="round-trip" kind="docker" proves="step 4 changes nothing of the write">
+      <cmd>python3 tools/app/mysql_round_trip.py --server S, for each of the seven servers, at most two at a time (lesson parallel-proofs-overload)</cmd>
+      <expect>the two designs equal and every SHOW CREATE identical, as before this task</expect>
+    </gate>
+    <gate id="api-types" kind="local" proves="step 6 (rule no-untyped)">
+      <cmd>the tool step 6 writes, regenerating canvas/src/api.ts</cmd>
+      <expect>no difference from the committed file</expect>
+    </gate>
+    <gate id="no-engine-name" kind="local" proves="rule no-engine-name">
+      <cmd>the tool step 5 writes, over crates/core, crates/server and canvas/src</cmd>
+      <expect>no hit outside a test fixture's data</expect>
+    </gate>
+    <gate id="canvas" kind="docker" proves="steps 7 and 8, the speed among them">
+      <cmd>python3 tools/ui/canvas_proofs.py</cmd>
+      <expect>every Playwright test passes</expect>
+    </gate>
+    <gate id="ci" kind="ci" proves="all of the above on GitHub">
+      <cmd>the PR's checks</cmd>
+      <expect>every job green</expect>
+    </gate>
+  </gates>
+
+  <agent-decides>The names and decomposition of private code inside the files this task owns (rule descriptive-names); the React components and their state; the drawing's units and the layout's rules beyond what docs/canvas_perspectives.xml fixes, so long as the same design gives the same picture; the colours within the purple theme and the palette's colour-blind check; the structs' field order; commit granularity.</agent-decides>
+
+  <owns>schema/cortex/functions/plug_in.sql and whatever of schema/cortex step 1 needs; schema/dump/**; docs/owner-template/owner.toml (its comment); crates/core/src/design_shape.rs and lib.rs; crates/engine/src/lib.rs (write_object); engines/mysql/src/** (write_object only); crates/server/**; crates/cli/src/main.rs (serve); canvas/**; tools/ui/**; tools/sf/plugin_installer.py; tools/local/schema_forge_install.py, installed_schema_lock.py and installed_schema_qa.py (taking ui in); tools/cortex/least_privilege_proof.py; .github/workflows/ci.yml; Cargo.toml; Cargo.lock; deny.toml.</owns>
+  <forbid>schema/ui/** (a change is a stop: a design session); engines/mysql/schema/**; engines/mysql/*.py (the prototype); specs/**; tools/mysql/samples/**.</forbid>
+
+  <done>On the branch: the cortex takes a feature; ui plugged in and proven; the shape; write_object; schema-forge serve read-only with its OpenAPI and its security; the canvas drawing a design live, its four perspectives, its pins and notes; every gate passing in CI, the speed among them; the PR naming every cortex fault the canvas found, each with the proof that caught it. Done when the operator merges it and closes issue #158.</done>
+</task>

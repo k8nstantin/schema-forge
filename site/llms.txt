@@ -9,6 +9,7 @@ Start with the brief for coding agents: https://k8nstantin.github.io/schema-forg
 - [specs/spec_root.xml](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/specs/spec_root.xml): identity and purpose, authority (which files decide), method (how every task is built), the sequence of tasks and every decision with its date
 - [specs/build_rules.xml](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/specs/build_rules.xml): every rule, where it comes from, and what catches a breach
 - [o5 · engine trait: the Engine trait and registry; engine_mysql in Rust, designed from MySQL's catalog, proven by round trips on seven servers; import and write](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/specs/tasks/SF-156-engine-mysql.xml)
+- [o6 · the canvas: the ui schema plugged in like any plugin; schema-forge serve read-only (the designs, a design's model, the bell's websocket); the React and TypeScript canvas that opens and draws a design, live](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/specs/tasks/SF-158-canvas.xml)
 
 ## Authority
 
