@@ -21,9 +21,20 @@ KEPT = os.path.join(ROOT, "schema", "dump", "schema_forge.sql")
 
 
 def normal(dump):
-    """A dump without what changes from run to run or client to client: the versions it names, pg_dump's restrict key."""
+    """A dump without what changes from run to run or client to client: the versions it names, pg_dump's restrict key;
+    and each run of consecutive GRANT lines in name order, since PostgreSQL lists an object's privileges in the order
+    they were granted, which differs between a fresh install and an upgraded one (a plugin added later is granted
+    later) while the rights are the same (decision upgrade-by-migration). A REVOKE stays where it is."""
     keep = [l for l in dump.splitlines() if not l.startswith(("-- Dumped from", "-- Dumped by", "\\restrict", "\\unrestrict"))]
-    return "\n".join(keep).strip() + "\n"
+    out, run = [], []
+    for line in keep + [""]:
+        if line.startswith("GRANT "):
+            run.append(line)
+            continue
+        out += sorted(run)
+        run = []
+        out.append(line)
+    return "\n".join(out[:-1]).strip() + "\n"
 
 
 def first_difference(a, b, names):

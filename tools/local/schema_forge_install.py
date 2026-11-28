@@ -17,6 +17,14 @@ checking the installed database is exactly the one the tools tested.
      equals schema/dump/schema_forge.sql, the dump of the database CI built and tested (tools/local/installed_schema_lock.py)
 
   python3 tools/local/schema_forge_install.py [--host 127.0.0.1] [--port 5432] [--user dba] [--fresh] [--accounts-file FILE]
+  python3 tools/local/schema_forge_install.py --upgrade [--host 127.0.0.1] [--port 5432] [--user dba] [--accounts-file FILE]
+
+--upgrade brings an installed schema_forge to the repository's versions without losing a row (decision
+upgrade-by-migration): every migration of the cortex, then of each plugin, newer than the store's, in order, each in a
+transaction of its own as its owner, recorded with its checksum (an applied migration whose file has changed since is
+refused before anything runs); every plugin the repository has and the store lacks (ui) plugged in with its roles and
+grants, its service account's password added to the accounts file; then the same checks as an install. Run twice, the
+second run changes nothing. A plain install refuses an installed store, and --upgrade one that is not.
 
 SF_ROOT_PASSWORD gives the superuser's password without the prompt and SF_CONFIRM=DROP the confirmation, for tests.
 """
@@ -30,7 +38,8 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, HERE)
-from sf.plugin_installer import engine_folders, install_all, package  # noqa: E402
+from sf.owner_install_sql import migration_parts, migrations, script  # noqa: E402
+from sf.plugin_installer import feature_folders, install_all, package, plug_folder, plugin_folders  # noqa: E402
 
 ARGS = sys.argv[1:]
 
@@ -44,8 +53,12 @@ ACCOUNTS_FILE = os.path.expanduser(arg("--accounts-file", "~/schema-forge-lab-pr
 PSQL = os.environ.get("PSQL") or shutil.which("psql") or "/opt/homebrew/opt/postgresql@18/bin/psql"
 PG_DUMP = os.environ.get("PG_DUMP") or os.path.join(os.path.dirname(PSQL), "pg_dump")
 CORTEX_SERVICE = ("cortex_service", "cortex_agent", "cortex_reader")
-# every role an install made: the cortex's and each plugin's, named after their namespace; and the old schema's sf_ roles
-MADE = r"rolname ~ '^(cortex_(owner|service|agent|reader)|engine_[a-z0-9_]+_(owner|service)|sf_[a-z_]+)$'"
+# every role an install made: the cortex's and each plugin's, named after their namespace (an engine's engine_<id>, a
+# feature's its id, each feature named here from the repository so no other role of the server is ever matched); and
+# the old schema's sf_ roles
+FEATURES = "|".join(package(f)[0]["namespace"] for f in feature_folders())
+MADE = (r"rolname ~ '^(cortex_(owner|service|agent|reader)|engine_[a-z0-9_]+_(owner|service)"
+        + (f"|({FEATURES})_(owner|service)" if FEATURES else "") + r"|sf_[a-z_]+)$'")
 
 
 class Local:
@@ -84,9 +97,14 @@ def main():
         raise SystemExit(f"FAIL  {USER} is not a superuser: the install makes roles and acts as each namespace's owner: nothing changed")
     roles = db.sql(f"SELECT coalesce(string_agg(rolname, ' ' ORDER BY rolname), '') FROM pg_roles WHERE {MADE};", db="postgres")[1].split()
     there = db.sql("SELECT count(*) FROM pg_database WHERE datname = 'schema_forge';", db="postgres")[1].strip() == "1"
+    if "--upgrade" in ARGS:
+        if not there:
+            raise SystemExit("FAIL  --upgrade: schema_forge is not installed here: run the install without --upgrade: nothing changed")
+        return finish(db, upgrade(db))
     if (roles or there) and "--fresh" not in ARGS:
         raise SystemExit(f"FAIL  {'schema_forge' if there else 'no database'} and {len(roles)} roles of an earlier install are here "
-                         f"({', '.join(roles) or 'none'}): run with --fresh to drop them first: nothing changed")
+                         f"({', '.join(roles) or 'none'}): run with --upgrade to bring it forward keeping its designs, or --fresh to drop "
+                         f"them first: nothing changed")
     if "--fresh" in ARGS and (roles or there):
         print(f"--fresh drops {'the database schema_forge' if there else 'no database'} and {len(roles)} roles ({', '.join(roles) or 'none'}).")
         # drop, DROP or Drop: any case; anything else drops nothing
@@ -97,7 +115,7 @@ def main():
             db.sql(f"DROP OWNED BY {r} CASCADE; DROP ROLE {r};", db="postgres")
         print(f"  dropped schema_forge and {len(roles)} roles")
 
-    plugins = [package(f)[0]["namespace"] for f in engine_folders()]
+    plugins = [package(f)[0]["namespace"] for f in plugin_folders()]
     services = list(CORTEX_SERVICE) + [f"{ns}_service" for ns in plugins]
     secrets_out = {r: secrets.token_urlsafe(32) for r in services}
     db.sql("CREATE ROLE cortex_owner NOLOGIN;\n" + "".join(f"CREATE ROLE {r} LOGIN PASSWORD '{secrets_out[r]}';\n" for r in CORTEX_SERVICE), db="postgres")
@@ -111,9 +129,80 @@ def main():
     # the service accounts reach schema_forge alone: the default databases are closed to PUBLIC (their owners keep them)
     db.sql("REVOKE CONNECT ON DATABASE postgres, template1 FROM PUBLIC;", db="postgres")
     db.sql("REVOKE ALL ON SCHEMA public FROM PUBLIC; REVOKE TEMPORARY ON DATABASE schema_forge FROM PUBLIC; GRANT CREATE ON DATABASE schema_forge TO cortex_owner;")
-    cards = install_all(db, secrets_out)
+    # SF_CORTEX_UPTO installs an earlier release's store (the cortex to that version, the plugins it takes), for the
+    # upgrade's proof alone (tools/local/test_install.py); a DBA never sets it
+    upto = int(os.environ["SF_CORTEX_UPTO"]) if os.environ.get("SF_CORTEX_UPTO") else None
+    cards = install_all(db, secrets_out, upto)
     print(f"  installed the cortex and plugged in {', '.join(c['namespace'] for c in cards)}, each with its owner and service account")
+    if upto is not None:
+        print(f"  an earlier release's store: the cortex at version {upto}, the lock not compared")
+        return 0
+    return finish(db, (cards, secrets_out))
 
+
+def accounts():
+    """The accounts file's passwords, by service account."""
+    if not os.path.exists(ACCOUNTS_FILE):
+        return {}
+    out = {}
+    for line in open(ACCOUNTS_FILE, encoding="utf-8"):
+        key, _, value = line.strip().partition("=")
+        if key.endswith("_PASSWORD") and value:
+            out[key[: -len("_PASSWORD")].lower()] = value
+    return out
+
+
+def upgrade(db):
+    """An installed store brought to the repository's versions: refused before anything runs if an applied migration's
+    file has changed; then the cortex's migrations, every plugin the store lacks plugged in, every plugin's migrations.
+    Returns the cards of every plugin and the service accounts' passwords, as an install does."""
+    cortex = int(db.value("SELECT version FROM cortex.plugins WHERE id = 'cortex';"))
+    installed = dict(line.split("|") for line in db.sql("SELECT id, version FROM cortex.plugins WHERE id <> 'cortex';")[1].split())
+    folders = {package(f)[0]["id"]: f for f in plugin_folders()}
+    # an applied migration whose file has changed is refused before anything runs
+    if cortex >= 2:
+        applied = dict(line.split("|") for line in db.sql("SELECT plugin || ':' || version, checksum FROM cortex.schema_migrations WHERE checksum IS NOT NULL;")[1].split())
+        files = {f"cortex:{v}": c for v, _, _, c in migrations("schema/cortex")}
+        for pid, folder in folders.items():
+            files.update({f"{pid}:{v}": c for v, _, _, c in migrations(folder)})
+        changed = sorted(k for k, c in applied.items() if files.get(k) not in (None, c))
+        if changed:
+            raise SystemExit(f"FAIL  --upgrade: {', '.join(changed)} changed since applied: a released migration is never edited: nothing changed")
+    passwords = accounts()
+    steps = []
+    for label, sql in [p for p in migration_parts("schema/cortex", "cortex", cortex)]:
+        steps.append((label, sql))
+    # each migration in a transaction of its own: its file, then its record
+    for i in range(0, len(steps), 2):
+        db.sql(script(steps[i:i + 2]))
+        print(f"  migrated: {steps[i][0]}")
+    lines = []
+    for pid, folder in folders.items():
+        card = package(folder)[0]
+        if pid not in installed:
+            passwords[f"{card['namespace']}_service"] = secrets.token_urlsafe(32)
+            plug_folder(db, folder, passwords[f"{card['namespace']}_service"])
+            lines.append(f"{card['namespace'].upper()}_SERVICE_PASSWORD={passwords[card['namespace'] + '_service']}\n")
+            print(f"  plugged in {card['namespace']}, with {card['namespace']}_owner and {card['namespace']}_service")
+        else:
+            parts = migration_parts(folder, pid, int(installed[pid]))
+            for i in range(0, len(parts), 2):
+                db.sql(script(parts[i:i + 2], role=f"{card['namespace']}_owner"))
+                print(f"  migrated: {parts[i][0]}")
+    if lines:
+        fd = os.open(ACCOUNTS_FILE, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        with os.fdopen(fd, "a") as f:
+            f.write("".join(lines))
+        print(f"  the new service accounts' passwords are added to {ACCOUNTS_FILE} (mode 600)")
+    if not steps and not lines:
+        print("  already at the repository's versions: nothing to do")
+    return [package(f)[0] for f in folders.values()], passwords
+
+
+def finish(db, done):
+    """The checks every install and upgrade ends with; returns the exit code."""
+    cards, secrets_out = done
+    services = [r for r in list(CORTEX_SERVICE) + [f"{c['namespace']}_service" for c in cards] if r in secrets_out]
     bad = []
     sys.path.insert(0, os.path.join(os.path.dirname(HERE), "cortex"))
     from cortex_load_proof import check as check_cortex  # noqa: E402

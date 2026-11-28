@@ -178,6 +178,9 @@ CREATE FUNCTION cortex.designs_of(asking name) RETURNS SETOF uuid
     AS $$
   SELECT g.id FROM cortex.designs g JOIN cortex.engines e ON e.id = g.engine JOIN cortex.plugins p ON p.id = e.plugin
    WHERE p.account = designs_of.asking
+  UNION ALL
+  SELECT g.id FROM cortex.designs g
+   WHERE EXISTS (SELECT 1 FROM cortex.plugins f WHERE f.kind = 'feature' AND f.account = designs_of.asking)
 $$;
 
 
@@ -187,7 +190,7 @@ ALTER FUNCTION cortex.designs_of(asking name) OWNER TO cortex_owner;
 -- Name: FUNCTION designs_of(asking name); Type: COMMENT; Schema: cortex; Owner: cortex_owner
 --
 
-COMMENT ON FUNCTION cortex.designs_of(asking name) IS 'the designs of the engine whose plugin''s service account is asking: the fence of row-level security, worked out once per statement';
+COMMENT ON FUNCTION cortex.designs_of(asking name) IS 'the designs whose rows the asking account may see: an engine plugin''s service account its engine''s, a feature''s every design; the fence of row-level security, worked out once per statement';
 
 
 --
@@ -392,14 +395,14 @@ BEGIN
     RETURN;
   END IF;
   PERFORM cortex.check_plugin(plugin);
-  -- its service account, the least its work needs (importing a live server into a design, writing a design back):
-  -- reads its declarations and its engine's designs; reads and writes the model of them; adds its operations to the
-  -- turn the app opened. Nothing of turns, branches, locked versions, the plugs or the log: the app opens and ends
-  -- turns; foreign keys into what it cannot read are checked by the database as the tables' owner.
   EXECUTE format('GRANT USAGE ON SCHEMA cortex TO %I', p.account);
   EXECUTE format('GRANT SELECT ON cortex.engines, cortex.engine_versions, cortex.engine_flavors, cortex.object_kinds, cortex.designs TO %I', p.account);
   EXECUTE format('GRANT SELECT, INSERT ON cortex.operations TO %I', p.account);
-  EXECUTE 'GRANT SELECT, INSERT, UPDATE, DELETE ON ' || (SELECT string_agg('cortex.' || m, ', ') FROM unnest(model) m) || format(' TO %I', p.account);
+  IF p.kind = 'feature' THEN
+    EXECUTE 'GRANT SELECT ON ' || (SELECT string_agg('cortex.' || m, ', ') FROM unnest(model) m) || format(' TO %I', p.account);
+  ELSE
+    EXECUTE 'GRANT SELECT, INSERT, UPDATE, DELETE ON ' || (SELECT string_agg('cortex.' || m, ', ') FROM unnest(model) m) || format(' TO %I', p.account);
+  END IF;
   EXECUTE format('GRANT EXECUTE ON FUNCTION cortex.designs_of(name) TO %I', p.account);
 END $$;
 
@@ -410,7 +413,7 @@ ALTER FUNCTION cortex.plug_in(plugin text) OWNER TO cortex_owner;
 -- Name: FUNCTION plug_in(plugin text); Type: COMMENT; Schema: cortex; Owner: cortex_owner
 --
 
-COMMENT ON FUNCTION cortex.plug_in(plugin text) IS 'the cortex''s side of plugging in: the cortex''s own grants, history and fence; or a plugin''s tables checked and its service account given its rights on the cortex';
+COMMENT ON FUNCTION cortex.plug_in(plugin text) IS 'the cortex''s side of plugging in: the cortex''s own grants, history and fence; or a plugin''s tables checked and its service account given its rights on the cortex (a feature''s: the model read, never written)';
 
 
 --
@@ -2042,6 +2045,8 @@ CREATE TABLE cortex.schema_migrations (
     plugin text NOT NULL,
     version integer NOT NULL,
     applied_at timestamp with time zone DEFAULT now() NOT NULL,
+    checksum text,
+    CONSTRAINT schema_migrations_checksum_check CHECK ((checksum ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT schema_migrations_version_check CHECK ((version >= 1))
 );
 
@@ -2074,6 +2079,13 @@ COMMENT ON COLUMN cortex.schema_migrations.version IS 'the version applied';
 --
 
 COMMENT ON COLUMN cortex.schema_migrations.applied_at IS 'when';
+
+
+--
+-- Name: COLUMN schema_migrations.checksum; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.schema_migrations.checksum IS 'the SHA-256 of the migration file applied, so a file changed after it was applied is refused; NULL for version 1, the table files';
 
 
 --
@@ -2547,6 +2559,14 @@ ALTER TABLE ONLY cortex.object_kinds
 
 ALTER TABLE ONLY cortex.objects
     ADD CONSTRAINT objects_design_id_key UNIQUE (design, id);
+
+
+--
+-- Name: objects objects_design_id_namespace_key; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.objects
+    ADD CONSTRAINT objects_design_id_namespace_key UNIQUE (design, id, namespace);
 
 
 --

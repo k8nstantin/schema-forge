@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Every proof of the cortex, in order, each in its own fresh containers: load, ids, dump, history, privileges, samples,
-and the installer (tools/local/test_install.py).
+the installer with its upgrade (tools/local/test_install.py), and ui, the first feature (tools/ui/ui_plugin_load.py).
 CI runs this on every pull request; the same command runs here.
 
   python3 tools/cortex/cortex_proofs.py
@@ -15,7 +15,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = {"load": "cortex/cortex_load_proof.py", "ids": "cortex/uuid_v7_ids_proof.py", "dump": "cortex/cortex_schema_dump.py",
          "history": "cortex/turn_history_proof.py", "refusals": "cortex/object_refusals_proof.py",
          "privileges": "cortex/least_privilege_proof.py", "samples": "cortex/shared_model_samples_proof.py",
-         "lock": "local/installed_schema_lock.py", "install": "local/test_install.py"}
+         "lock": "local/installed_schema_lock.py", "install": "local/test_install.py", "ui": "ui/ui_plugin_load.py"}
 
 
 def main():

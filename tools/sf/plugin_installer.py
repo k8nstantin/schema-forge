@@ -13,16 +13,18 @@ from sf.owner_install_sql import ROOT, comments, script
 
 
 def package(folder):
-    """A plugin's package (engines/<engine>): its card, its tables (each with its comments in the database) and
-    functions as its owner makes them, and its seeds as cortex_owner loads them."""
+    """A plugin's package (an engine's engines/<engine>, its tables under schema/; a feature's schema/<id>, its tables at
+    its top, as the cortex's are): its card, its tables (each with its comments in the database) and functions as its
+    owner makes them, and its seeds as cortex_owner loads them."""
     card = tomllib.load(open(os.path.join(ROOT, folder, "owner.toml"), "rb"))
     ns, tables = card["namespace"], []
+    where = f"{folder}/schema" if os.path.isdir(os.path.join(ROOT, folder, "schema")) else folder
     for t in card["tables"]:
-        path = f"{folder}/schema/{t}.sql"
+        path = f"{where}/{t}.sql"
         text = open(os.path.join(ROOT, path), encoding="utf-8").read()
         tables += [(path, text), (path + " comments", "\n".join(comments(ns, t, text)))]
     for f in card.get("functions", []):
-        path = f"{folder}/schema/functions/{f}.sql"
+        path = f"{where}/functions/{f}.sql"
         tables.append((path, open(os.path.join(ROOT, path), encoding="utf-8").read()))
     seeds = [(f"{folder}/seeds/{s}.sql", open(os.path.join(ROOT, folder, "seeds", f"{s}.sql"), encoding="utf-8").read()) for s in card.get("seeds", [])]
     return card, tables, seeds
@@ -41,15 +43,35 @@ def engine_folders():
     return sorted(f"engines/{d}" for d in os.listdir(root) if os.path.exists(os.path.join(root, d, "owner.toml"))) if os.path.isdir(root) else []
 
 
-def install_all(store, passwords=None):
-    """The whole schema_forge, as the installer makes it: the cortex, then every engine package plugged in. passwords
-    maps a plugin's service account to its password (a real install); without, the accounts sign in with none (a test
-    container). Returns the cards of the plugins plugged in."""
+def feature_folders():
+    """Every feature package of the repository (schema/<id> with a card of kind feature: ui), in name order."""
+    root = os.path.join(ROOT, "schema")
+    out = []
+    for d in sorted(os.listdir(root)):
+        card = os.path.join(root, d, "owner.toml")
+        if os.path.exists(card) and tomllib.load(open(card, "rb"))["kind"] == "feature":
+            out.append(f"schema/{d}")
+    return out
+
+
+def plugin_folders():
+    """Every plugin package, in the order they are plugged in: the features, then the engines."""
+    return feature_folders() + engine_folders()
+
+
+def install_all(store, passwords=None, upto=None):
+    """The whole schema_forge, as the installer makes it: the cortex with every migration, then every feature and every
+    engine package plugged in. passwords maps a plugin's service account to its password (a real install); without,
+    the accounts sign in with none (a test container). upto installs the cortex only to that version, and only the
+    plugins it can take: a store as an earlier release made it, for the upgrade's proof alone. Returns the cards of
+    the plugins plugged in."""
     from sf.owner_install_sql import cortex_sql
-    store.sql(script(cortex_sql()))
+    store.sql(script(cortex_sql(upto)))
     cards = []
-    for folder in engine_folders():
+    for folder in plugin_folders():
         card, _, _ = package(folder)
+        if upto is not None and card["requires_cortex"] > upto:
+            continue
         cards.append(plug_folder(store, folder, (passwords or {}).get(f"{card['namespace']}_service")))
     return cards
 
@@ -57,6 +79,9 @@ def install_all(store, passwords=None):
 def plug(store, plugin, kind, namespace, name, version, requires_cortex, tables, seeds, password=None):
     """tables: (label, SQL) parts run as the plugin's owner; seeds: (label, SQL) parts run as cortex_owner."""
     owner, service = f"{namespace}_owner", f"{namespace}_service"
+    cortex = int(store.sql("SELECT version FROM cortex.plugins WHERE id = 'cortex';")[1].strip())
+    if requires_cortex > cortex:
+        raise SystemExit(f"FAIL  {plugin} needs cortex version {requires_cortex}; this store's cortex is version {cortex}: nothing of it plugged in")
     login = f"LOGIN PASSWORD '{password}'" if password else "LOGIN"
     store.sql(f"CREATE ROLE {owner} NOLOGIN; CREATE ROLE {service} {login}; GRANT CONNECT ON DATABASE schema_forge TO {service};"
               f"CREATE SCHEMA {namespace} AUTHORIZATION {owner};")

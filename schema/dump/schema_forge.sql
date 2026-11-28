@@ -35,6 +35,15 @@ CREATE SCHEMA engine_mysql;
 ALTER SCHEMA engine_mysql OWNER TO engine_mysql_owner;
 
 --
+-- Name: ui; Type: SCHEMA; Schema: -; Owner: ui_owner
+--
+
+CREATE SCHEMA ui;
+
+
+ALTER SCHEMA ui OWNER TO ui_owner;
+
+--
 -- Name: attach_history(text, text[]); Type: FUNCTION; Schema: cortex; Owner: cortex_owner
 --
 
@@ -187,6 +196,9 @@ CREATE FUNCTION cortex.designs_of(asking name) RETURNS SETOF uuid
     AS $$
   SELECT g.id FROM cortex.designs g JOIN cortex.engines e ON e.id = g.engine JOIN cortex.plugins p ON p.id = e.plugin
    WHERE p.account = designs_of.asking
+  UNION ALL
+  SELECT g.id FROM cortex.designs g
+   WHERE EXISTS (SELECT 1 FROM cortex.plugins f WHERE f.kind = 'feature' AND f.account = designs_of.asking)
 $$;
 
 
@@ -196,7 +208,7 @@ ALTER FUNCTION cortex.designs_of(asking name) OWNER TO cortex_owner;
 -- Name: FUNCTION designs_of(asking name); Type: COMMENT; Schema: cortex; Owner: cortex_owner
 --
 
-COMMENT ON FUNCTION cortex.designs_of(asking name) IS 'the designs of the engine whose plugin''s service account is asking: the fence of row-level security, worked out once per statement';
+COMMENT ON FUNCTION cortex.designs_of(asking name) IS 'the designs whose rows the asking account may see: an engine plugin''s service account its engine''s, a feature''s every design; the fence of row-level security, worked out once per statement';
 
 
 --
@@ -401,14 +413,14 @@ BEGIN
     RETURN;
   END IF;
   PERFORM cortex.check_plugin(plugin);
-  -- its service account, the least its work needs (importing a live server into a design, writing a design back):
-  -- reads its declarations and its engine's designs; reads and writes the model of them; adds its operations to the
-  -- turn the app opened. Nothing of turns, branches, locked versions, the plugs or the log: the app opens and ends
-  -- turns; foreign keys into what it cannot read are checked by the database as the tables' owner.
   EXECUTE format('GRANT USAGE ON SCHEMA cortex TO %I', p.account);
   EXECUTE format('GRANT SELECT ON cortex.engines, cortex.engine_versions, cortex.engine_flavors, cortex.object_kinds, cortex.designs TO %I', p.account);
   EXECUTE format('GRANT SELECT, INSERT ON cortex.operations TO %I', p.account);
-  EXECUTE 'GRANT SELECT, INSERT, UPDATE, DELETE ON ' || (SELECT string_agg('cortex.' || m, ', ') FROM unnest(model) m) || format(' TO %I', p.account);
+  IF p.kind = 'feature' THEN
+    EXECUTE 'GRANT SELECT ON ' || (SELECT string_agg('cortex.' || m, ', ') FROM unnest(model) m) || format(' TO %I', p.account);
+  ELSE
+    EXECUTE 'GRANT SELECT, INSERT, UPDATE, DELETE ON ' || (SELECT string_agg('cortex.' || m, ', ') FROM unnest(model) m) || format(' TO %I', p.account);
+  END IF;
   EXECUTE format('GRANT EXECUTE ON FUNCTION cortex.designs_of(name) TO %I', p.account);
 END $$;
 
@@ -419,7 +431,7 @@ ALTER FUNCTION cortex.plug_in(plugin text) OWNER TO cortex_owner;
 -- Name: FUNCTION plug_in(plugin text); Type: COMMENT; Schema: cortex; Owner: cortex_owner
 --
 
-COMMENT ON FUNCTION cortex.plug_in(plugin text) IS 'the cortex''s side of plugging in: the cortex''s own grants, history and fence; or a plugin''s tables checked and its service account given its rights on the cortex';
+COMMENT ON FUNCTION cortex.plug_in(plugin text) IS 'the cortex''s side of plugging in: the cortex''s own grants, history and fence; or a plugin''s tables checked and its service account given its rights on the cortex (a feature''s: the model read, never written)';
 
 
 --
@@ -2112,6 +2124,8 @@ CREATE TABLE cortex.schema_migrations (
     plugin text NOT NULL,
     version integer NOT NULL,
     applied_at timestamp with time zone DEFAULT now() NOT NULL,
+    checksum text,
+    CONSTRAINT schema_migrations_checksum_check CHECK ((checksum ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT schema_migrations_version_check CHECK ((version >= 1))
 );
 
@@ -2144,6 +2158,13 @@ COMMENT ON COLUMN cortex.schema_migrations.version IS 'the version applied';
 --
 
 COMMENT ON COLUMN cortex.schema_migrations.applied_at IS 'when';
+
+
+--
+-- Name: COLUMN schema_migrations.checksum; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.schema_migrations.checksum IS 'the SHA-256 of the migration file applied, so a file changed after it was applied is refused; NULL for version 1, the table files';
 
 
 --
@@ -4692,6 +4713,415 @@ COMMENT ON COLUMN engine_mysql.views.flavor_options IS 'what only its flavor say
 
 
 --
+-- Name: custom_perspectives; Type: TABLE; Schema: ui; Owner: ui_owner
+--
+
+CREATE TABLE ui.custom_perspectives (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    design uuid NOT NULL,
+    name text NOT NULL,
+    description text,
+    "position" numeric NOT NULL,
+    CONSTRAINT custom_perspectives_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT custom_perspectives_name_check CHECK ((length(name) >= 1)),
+    CONSTRAINT custom_perspectives_position_check CHECK (("position" > (0)::numeric))
+);
+
+
+ALTER TABLE ui.custom_perspectives OWNER TO ui_owner;
+
+--
+-- Name: TABLE custom_perspectives; Type: COMMENT; Schema: ui; Owner: ui_owner
+--
+
+COMMENT ON TABLE ui.custom_perspectives IS 'a perspective a person or the agent chose and saved, by name: its tables, in its order, with their colours (decision canvas-state; drawn after the first canvas).';
+
+
+--
+-- Name: COLUMN custom_perspectives.id; Type: COMMENT; Schema: ui; Owner: ui_owner
+--
+
+COMMENT ON COLUMN ui.custom_perspectives.id IS 'a UUIDv7 made with its row, kept when the name changes';
+
+
+--
+-- Name: COLUMN custom_perspectives.design; Type: COMMENT; Schema: ui; Owner: ui_owner
+--
+
+COMMENT ON COLUMN ui.custom_perspectives.design IS 'the design';
+
+
+--
+-- Name: COLUMN custom_perspectives.name; Type: COMMENT; Schema: ui; Owner: ui_owner
+--
+
+COMMENT ON COLUMN ui.custom_perspectives.name IS 'as people call it (checkout path)';
+
+
+--
+-- Name: COLUMN custom_perspectives.description; Type: COMMENT; Schema: ui; Owner: ui_owner
+--
+
+COMMENT ON COLUMN ui.custom_perspectives.description IS 'what it is for; NULL when not written';
+
+
+--
+-- Name: COLUMN custom_perspectives."position"; Type: COMMENT; Schema: ui; Owner: ui_owner
+--
+
+COMMENT ON COLUMN ui.custom_perspectives."position" IS 'its place among the design''s perspectives';
+
+
+--
+-- Name: layout_pins; Type: TABLE; Schema: ui; Owner: ui_owner
+--
+
+CREATE TABLE ui.layout_pins (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    design uuid NOT NULL,
+    object uuid NOT NULL,
+    drawing text NOT NULL,
+    family text,
+    centre uuid,
+    x numeric NOT NULL,
+    y numeric NOT NULL,
+    CONSTRAINT layout_pins_check CHECK ((((drawing = 'family'::text) = (family IS NOT NULL)) AND ((drawing = 'table'::text) = (centre IS NOT NULL)))),
+    CONSTRAINT layout_pins_drawing_check CHECK ((drawing = ANY (ARRAY['family'::text, 'table'::text]))),
+    CONSTRAINT layout_pins_family_check CHECK ((length(family) >= 1)),
+    CONSTRAINT layout_pins_id_check CHECK ((uuid_extract_version(id) = 7))
+);
+
+
+ALTER TABLE ui.layout_pins OWNER TO ui_owner;
+
+--
+-- Name: TABLE layout_pins; Type: COMMENT; Schema: ui; Owner: ui_owner
+--
+
+COMMENT ON TABLE ui.layout_pins IS 'where a person fixed a table in a drawing, the one place a worked-out layout keeps; every other place is worked out afresh (decision canvas-state).';
+
+
+--
+-- Name: COLUMN layout_pins.id; Type: COMMENT; Schema: ui; Owner: ui_owner
+--
+
+COMMENT ON COLUMN ui.layout_pins.id IS 'a UUIDv7 made with its row';
+
+
+--
+-- Name: COLUMN layout_pins.design; Type: COMMENT; Schema: ui; Owner: ui_owner
+--
+
+COMMENT ON COLUMN ui.layout_pins.design IS 'the design';
+
+
+--
+-- Name: COLUMN layout_pins.object; Type: COMMENT; Schema: ui; Owner: ui_owner
+--
+
+COMMENT ON COLUMN ui.layout_pins.object IS 'the table pinned';
+
+
+--
+-- Name: COLUMN layout_pins.drawing; Type: COMMENT; Schema: ui; Owner: ui_owner
+--
+
+COMMENT ON COLUMN ui.layout_pins.drawing IS 'the drawing it is pinned in: a family''s link diagram, or a table''s';
+
+
+--
+-- Name: COLUMN layout_pins.family; Type: COMMENT; Schema: ui; Owner: ui_owner
+--
+
+COMMENT ON COLUMN ui.layout_pins.family IS 'for a family''s drawing, the family''s name as the shape gives it; NULL for a table''s';
+
+
+--
+-- Name: COLUMN layout_pins.centre; Type: COMMENT; Schema: ui; Owner: ui_owner
+--
+
+COMMENT ON COLUMN ui.layout_pins.centre IS 'for a table''s drawing, the table in its middle; NULL for a family''s';
+
+
+--
+-- Name: COLUMN layout_pins.x; Type: COMMENT; Schema: ui; Owner: ui_owner
+--
+
+COMMENT ON COLUMN ui.layout_pins.x IS 'across, in the drawing''s units, from its left';
+
+
+--
+-- Name: COLUMN layout_pins.y; Type: COMMENT; Schema: ui; Owner: ui_owner
+--
+
+COMMENT ON COLUMN ui.layout_pins.y IS 'down, in the drawing''s units, from its top';
+
+
+--
+-- Name: object_places; Type: TABLE; Schema: ui; Owner: ui_owner
+--
+
+CREATE TABLE ui.object_places (
+    id uuid NOT NULL,
+    design uuid NOT NULL,
+    namespace uuid NOT NULL,
+    subject_area uuid NOT NULL
+);
+
+
+ALTER TABLE ui.object_places OWNER TO ui_owner;
+
+--
+-- Name: TABLE object_places; Type: COMMENT; Schema: ui; Owner: ui_owner
+--
+
+COMMENT ON TABLE ui.object_places IS 'an object put in a subject area of its own namespace by hand, over the family its name gives it. One row at most per object, its id the object''s; a row exists only when a person placed it.';
+
+
+--
+-- Name: COLUMN object_places.id; Type: COMMENT; Schema: ui; Owner: ui_owner
+--
+
+COMMENT ON COLUMN ui.object_places.id IS 'the object';
+
+
+--
+-- Name: COLUMN object_places.design; Type: COMMENT; Schema: ui; Owner: ui_owner
+--
+
+COMMENT ON COLUMN ui.object_places.design IS 'the design';
+
+
+--
+-- Name: COLUMN object_places.namespace; Type: COMMENT; Schema: ui; Owner: ui_owner
+--
+
+COMMENT ON COLUMN ui.object_places.namespace IS 'the namespace of both the object and the area: an area holds only its own namespace''s objects';
+
+
+--
+-- Name: COLUMN object_places.subject_area; Type: COMMENT; Schema: ui; Owner: ui_owner
+--
+
+COMMENT ON COLUMN ui.object_places.subject_area IS 'the area it is put in';
+
+
+--
+-- Name: perspective_members; Type: TABLE; Schema: ui; Owner: ui_owner
+--
+
+CREATE TABLE ui.perspective_members (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    design uuid NOT NULL,
+    perspective uuid NOT NULL,
+    object uuid NOT NULL,
+    "position" numeric NOT NULL,
+    colour text,
+    CONSTRAINT perspective_members_colour_check CHECK ((colour ~ '^#[0-9a-f]{6}$'::text)),
+    CONSTRAINT perspective_members_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT perspective_members_position_check CHECK (("position" > (0)::numeric))
+);
+
+
+ALTER TABLE ui.perspective_members OWNER TO ui_owner;
+
+--
+-- Name: TABLE perspective_members; Type: COMMENT; Schema: ui; Owner: ui_owner
+--
+
+COMMENT ON TABLE ui.perspective_members IS 'the objects a custom perspective shows, in its order, each with the colour it is drawn in there.';
+
+
+--
+-- Name: COLUMN perspective_members.id; Type: COMMENT; Schema: ui; Owner: ui_owner
+--
+
+COMMENT ON COLUMN ui.perspective_members.id IS 'a UUIDv7 made with its row';
+
+
+--
+-- Name: COLUMN perspective_members.design; Type: COMMENT; Schema: ui; Owner: ui_owner
+--
+
+COMMENT ON COLUMN ui.perspective_members.design IS 'the design';
+
+
+--
+-- Name: COLUMN perspective_members.perspective; Type: COMMENT; Schema: ui; Owner: ui_owner
+--
+
+COMMENT ON COLUMN ui.perspective_members.perspective IS 'the perspective it is in';
+
+
+--
+-- Name: COLUMN perspective_members.object; Type: COMMENT; Schema: ui; Owner: ui_owner
+--
+
+COMMENT ON COLUMN ui.perspective_members.object IS 'the object it shows';
+
+
+--
+-- Name: COLUMN perspective_members."position"; Type: COMMENT; Schema: ui; Owner: ui_owner
+--
+
+COMMENT ON COLUMN ui.perspective_members."position" IS 'its place in the perspective';
+
+
+--
+-- Name: COLUMN perspective_members.colour; Type: COMMENT; Schema: ui; Owner: ui_owner
+--
+
+COMMENT ON COLUMN ui.perspective_members.colour IS 'the colour it is drawn in there, as #rrggbb; NULL for its family''s';
+
+
+--
+-- Name: pinned_notes; Type: TABLE; Schema: ui; Owner: ui_owner
+--
+
+CREATE TABLE ui.pinned_notes (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    design uuid NOT NULL,
+    namespace uuid,
+    object uuid,
+    body text NOT NULL,
+    author text NOT NULL,
+    "position" numeric NOT NULL,
+    CONSTRAINT pinned_notes_author_check CHECK ((length(author) >= 1)),
+    CONSTRAINT pinned_notes_body_check CHECK ((length(body) >= 1)),
+    CONSTRAINT pinned_notes_check CHECK (((namespace IS NULL) OR (object IS NULL))),
+    CONSTRAINT pinned_notes_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT pinned_notes_position_check CHECK (("position" > (0)::numeric))
+);
+
+
+ALTER TABLE ui.pinned_notes OWNER TO ui_owner;
+
+--
+-- Name: TABLE pinned_notes; Type: COMMENT; Schema: ui; Owner: ui_owner
+--
+
+COMMENT ON TABLE ui.pinned_notes IS 'a note a person or the agent pins to the design, a namespace or an object, shown where it is pinned.';
+
+
+--
+-- Name: COLUMN pinned_notes.id; Type: COMMENT; Schema: ui; Owner: ui_owner
+--
+
+COMMENT ON COLUMN ui.pinned_notes.id IS 'a UUIDv7 made with its row: when it was written';
+
+
+--
+-- Name: COLUMN pinned_notes.design; Type: COMMENT; Schema: ui; Owner: ui_owner
+--
+
+COMMENT ON COLUMN ui.pinned_notes.design IS 'the design';
+
+
+--
+-- Name: COLUMN pinned_notes.namespace; Type: COMMENT; Schema: ui; Owner: ui_owner
+--
+
+COMMENT ON COLUMN ui.pinned_notes.namespace IS 'the namespace it is pinned to; NULL when pinned to an object or the design';
+
+
+--
+-- Name: COLUMN pinned_notes.object; Type: COMMENT; Schema: ui; Owner: ui_owner
+--
+
+COMMENT ON COLUMN ui.pinned_notes.object IS 'the object it is pinned to; NULL when pinned to a namespace or the design';
+
+
+--
+-- Name: COLUMN pinned_notes.body; Type: COMMENT; Schema: ui; Owner: ui_owner
+--
+
+COMMENT ON COLUMN ui.pinned_notes.body IS 'what it says';
+
+
+--
+-- Name: COLUMN pinned_notes.author; Type: COMMENT; Schema: ui; Owner: ui_owner
+--
+
+COMMENT ON COLUMN ui.pinned_notes.author IS 'who wrote it: a person''s name, or the agent''s';
+
+
+--
+-- Name: COLUMN pinned_notes."position"; Type: COMMENT; Schema: ui; Owner: ui_owner
+--
+
+COMMENT ON COLUMN ui.pinned_notes."position" IS 'its place among the notes pinned to the same thing';
+
+
+--
+-- Name: subject_areas; Type: TABLE; Schema: ui; Owner: ui_owner
+--
+
+CREATE TABLE ui.subject_areas (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    design uuid NOT NULL,
+    namespace uuid NOT NULL,
+    name text NOT NULL,
+    colour text,
+    "position" numeric NOT NULL,
+    CONSTRAINT subject_areas_colour_check CHECK ((colour ~ '^#[0-9a-f]{6}$'::text)),
+    CONSTRAINT subject_areas_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT subject_areas_name_check CHECK ((length(name) >= 1)),
+    CONSTRAINT subject_areas_position_check CHECK (("position" > (0)::numeric))
+);
+
+
+ALTER TABLE ui.subject_areas OWNER TO ui_owner;
+
+--
+-- Name: TABLE subject_areas; Type: COMMENT; Schema: ui; Owner: ui_owner
+--
+
+COMMENT ON TABLE ui.subject_areas IS 'the families a person names by hand in a namespace, beside those the shape works out from names (a family the shape finds needs no row).';
+
+
+--
+-- Name: COLUMN subject_areas.id; Type: COMMENT; Schema: ui; Owner: ui_owner
+--
+
+COMMENT ON COLUMN ui.subject_areas.id IS 'a UUIDv7 made with its row, kept when the name changes';
+
+
+--
+-- Name: COLUMN subject_areas.design; Type: COMMENT; Schema: ui; Owner: ui_owner
+--
+
+COMMENT ON COLUMN ui.subject_areas.design IS 'the design';
+
+
+--
+-- Name: COLUMN subject_areas.namespace; Type: COMMENT; Schema: ui; Owner: ui_owner
+--
+
+COMMENT ON COLUMN ui.subject_areas.namespace IS 'the namespace whose tables it groups';
+
+
+--
+-- Name: COLUMN subject_areas.name; Type: COMMENT; Schema: ui; Owner: ui_owner
+--
+
+COMMENT ON COLUMN ui.subject_areas.name IS 'as people call it (billing)';
+
+
+--
+-- Name: COLUMN subject_areas.colour; Type: COMMENT; Schema: ui; Owner: ui_owner
+--
+
+COMMENT ON COLUMN ui.subject_areas.colour IS 'the colour it is drawn in, as #rrggbb; NULL for the palette''s next';
+
+
+--
+-- Name: COLUMN subject_areas."position"; Type: COMMENT; Schema: ui; Owner: ui_owner
+--
+
+COMMENT ON COLUMN ui.subject_areas."position" IS 'its place among its namespace''s areas; one put between two takes their midpoint';
+
+
+--
 -- Name: branches branches_design_id_key; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
 --
 
@@ -5033,6 +5463,14 @@ ALTER TABLE ONLY cortex.object_kinds
 
 ALTER TABLE ONLY cortex.objects
     ADD CONSTRAINT objects_design_id_key UNIQUE (design, id);
+
+
+--
+-- Name: objects objects_design_id_namespace_key; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.objects
+    ADD CONSTRAINT objects_design_id_namespace_key UNIQUE (design, id, namespace);
 
 
 --
@@ -5580,6 +6018,174 @@ ALTER TABLE ONLY engine_mysql.views
 
 
 --
+-- Name: custom_perspectives custom_perspectives_design_id_key; Type: CONSTRAINT; Schema: ui; Owner: ui_owner
+--
+
+ALTER TABLE ONLY ui.custom_perspectives
+    ADD CONSTRAINT custom_perspectives_design_id_key UNIQUE (design, id);
+
+
+--
+-- Name: custom_perspectives custom_perspectives_design_name_key; Type: CONSTRAINT; Schema: ui; Owner: ui_owner
+--
+
+ALTER TABLE ONLY ui.custom_perspectives
+    ADD CONSTRAINT custom_perspectives_design_name_key UNIQUE (design, name) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: custom_perspectives custom_perspectives_design_position_key; Type: CONSTRAINT; Schema: ui; Owner: ui_owner
+--
+
+ALTER TABLE ONLY ui.custom_perspectives
+    ADD CONSTRAINT custom_perspectives_design_position_key UNIQUE (design, "position") DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: custom_perspectives custom_perspectives_pkey; Type: CONSTRAINT; Schema: ui; Owner: ui_owner
+--
+
+ALTER TABLE ONLY ui.custom_perspectives
+    ADD CONSTRAINT custom_perspectives_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: layout_pins layout_pins_design_id_key; Type: CONSTRAINT; Schema: ui; Owner: ui_owner
+--
+
+ALTER TABLE ONLY ui.layout_pins
+    ADD CONSTRAINT layout_pins_design_id_key UNIQUE (design, id);
+
+
+--
+-- Name: layout_pins layout_pins_design_object_drawing_family_centre_key; Type: CONSTRAINT; Schema: ui; Owner: ui_owner
+--
+
+ALTER TABLE ONLY ui.layout_pins
+    ADD CONSTRAINT layout_pins_design_object_drawing_family_centre_key UNIQUE NULLS NOT DISTINCT (design, object, drawing, family, centre) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: layout_pins layout_pins_pkey; Type: CONSTRAINT; Schema: ui; Owner: ui_owner
+--
+
+ALTER TABLE ONLY ui.layout_pins
+    ADD CONSTRAINT layout_pins_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: object_places object_places_design_id_key; Type: CONSTRAINT; Schema: ui; Owner: ui_owner
+--
+
+ALTER TABLE ONLY ui.object_places
+    ADD CONSTRAINT object_places_design_id_key UNIQUE (design, id);
+
+
+--
+-- Name: object_places object_places_pkey; Type: CONSTRAINT; Schema: ui; Owner: ui_owner
+--
+
+ALTER TABLE ONLY ui.object_places
+    ADD CONSTRAINT object_places_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: perspective_members perspective_members_design_id_key; Type: CONSTRAINT; Schema: ui; Owner: ui_owner
+--
+
+ALTER TABLE ONLY ui.perspective_members
+    ADD CONSTRAINT perspective_members_design_id_key UNIQUE (design, id);
+
+
+--
+-- Name: perspective_members perspective_members_design_perspective_object_key; Type: CONSTRAINT; Schema: ui; Owner: ui_owner
+--
+
+ALTER TABLE ONLY ui.perspective_members
+    ADD CONSTRAINT perspective_members_design_perspective_object_key UNIQUE (design, perspective, object) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: perspective_members perspective_members_design_perspective_position_key; Type: CONSTRAINT; Schema: ui; Owner: ui_owner
+--
+
+ALTER TABLE ONLY ui.perspective_members
+    ADD CONSTRAINT perspective_members_design_perspective_position_key UNIQUE (design, perspective, "position") DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: perspective_members perspective_members_pkey; Type: CONSTRAINT; Schema: ui; Owner: ui_owner
+--
+
+ALTER TABLE ONLY ui.perspective_members
+    ADD CONSTRAINT perspective_members_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: pinned_notes pinned_notes_design_id_key; Type: CONSTRAINT; Schema: ui; Owner: ui_owner
+--
+
+ALTER TABLE ONLY ui.pinned_notes
+    ADD CONSTRAINT pinned_notes_design_id_key UNIQUE (design, id);
+
+
+--
+-- Name: pinned_notes pinned_notes_design_namespace_object_position_key; Type: CONSTRAINT; Schema: ui; Owner: ui_owner
+--
+
+ALTER TABLE ONLY ui.pinned_notes
+    ADD CONSTRAINT pinned_notes_design_namespace_object_position_key UNIQUE NULLS NOT DISTINCT (design, namespace, object, "position") DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: pinned_notes pinned_notes_pkey; Type: CONSTRAINT; Schema: ui; Owner: ui_owner
+--
+
+ALTER TABLE ONLY ui.pinned_notes
+    ADD CONSTRAINT pinned_notes_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: subject_areas subject_areas_design_id_key; Type: CONSTRAINT; Schema: ui; Owner: ui_owner
+--
+
+ALTER TABLE ONLY ui.subject_areas
+    ADD CONSTRAINT subject_areas_design_id_key UNIQUE (design, id);
+
+
+--
+-- Name: subject_areas subject_areas_design_id_namespace_key; Type: CONSTRAINT; Schema: ui; Owner: ui_owner
+--
+
+ALTER TABLE ONLY ui.subject_areas
+    ADD CONSTRAINT subject_areas_design_id_namespace_key UNIQUE (design, id, namespace);
+
+
+--
+-- Name: subject_areas subject_areas_design_namespace_name_key; Type: CONSTRAINT; Schema: ui; Owner: ui_owner
+--
+
+ALTER TABLE ONLY ui.subject_areas
+    ADD CONSTRAINT subject_areas_design_namespace_name_key UNIQUE (design, namespace, name) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: subject_areas subject_areas_design_namespace_position_key; Type: CONSTRAINT; Schema: ui; Owner: ui_owner
+--
+
+ALTER TABLE ONLY ui.subject_areas
+    ADD CONSTRAINT subject_areas_design_namespace_position_key UNIQUE (design, namespace, "position") DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: subject_areas subject_areas_pkey; Type: CONSTRAINT; Schema: ui; Owner: ui_owner
+--
+
+ALTER TABLE ONLY ui.subject_areas
+    ADD CONSTRAINT subject_areas_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: columns_object; Type: INDEX; Schema: cortex; Owner: cortex_owner
 --
 
@@ -5801,6 +6407,55 @@ CREATE INDEX role_grants_role ON engine_mysql.role_grants USING btree (design, r
 --
 
 CREATE INDEX routine_parameters_routine ON engine_mysql.routine_parameters USING btree (design, routine);
+
+
+--
+-- Name: layout_pins_centre; Type: INDEX; Schema: ui; Owner: ui_owner
+--
+
+CREATE INDEX layout_pins_centre ON ui.layout_pins USING btree (design, centre);
+
+
+--
+-- Name: layout_pins_object; Type: INDEX; Schema: ui; Owner: ui_owner
+--
+
+CREATE INDEX layout_pins_object ON ui.layout_pins USING btree (design, object);
+
+
+--
+-- Name: object_places_subject_area; Type: INDEX; Schema: ui; Owner: ui_owner
+--
+
+CREATE INDEX object_places_subject_area ON ui.object_places USING btree (design, subject_area);
+
+
+--
+-- Name: perspective_members_object; Type: INDEX; Schema: ui; Owner: ui_owner
+--
+
+CREATE INDEX perspective_members_object ON ui.perspective_members USING btree (design, object);
+
+
+--
+-- Name: pinned_notes_namespace; Type: INDEX; Schema: ui; Owner: ui_owner
+--
+
+CREATE INDEX pinned_notes_namespace ON ui.pinned_notes USING btree (design, namespace);
+
+
+--
+-- Name: pinned_notes_object; Type: INDEX; Schema: ui; Owner: ui_owner
+--
+
+CREATE INDEX pinned_notes_object ON ui.pinned_notes USING btree (design, object);
+
+
+--
+-- Name: subject_areas_namespace; Type: INDEX; Schema: ui; Owner: ui_owner
+--
+
+CREATE INDEX subject_areas_namespace ON ui.subject_areas USING btree (design, namespace);
 
 
 --
@@ -6116,6 +6771,48 @@ CREATE TRIGGER log_row AFTER INSERT OR DELETE OR UPDATE ON engine_mysql.triggers
 --
 
 CREATE TRIGGER log_row AFTER INSERT OR DELETE OR UPDATE ON engine_mysql.views FOR EACH ROW EXECUTE FUNCTION cortex.log_row();
+
+
+--
+-- Name: custom_perspectives log_row; Type: TRIGGER; Schema: ui; Owner: ui_owner
+--
+
+CREATE TRIGGER log_row AFTER INSERT OR DELETE OR UPDATE ON ui.custom_perspectives FOR EACH ROW EXECUTE FUNCTION cortex.log_row();
+
+
+--
+-- Name: layout_pins log_row; Type: TRIGGER; Schema: ui; Owner: ui_owner
+--
+
+CREATE TRIGGER log_row AFTER INSERT OR DELETE OR UPDATE ON ui.layout_pins FOR EACH ROW EXECUTE FUNCTION cortex.log_row();
+
+
+--
+-- Name: object_places log_row; Type: TRIGGER; Schema: ui; Owner: ui_owner
+--
+
+CREATE TRIGGER log_row AFTER INSERT OR DELETE OR UPDATE ON ui.object_places FOR EACH ROW EXECUTE FUNCTION cortex.log_row();
+
+
+--
+-- Name: perspective_members log_row; Type: TRIGGER; Schema: ui; Owner: ui_owner
+--
+
+CREATE TRIGGER log_row AFTER INSERT OR DELETE OR UPDATE ON ui.perspective_members FOR EACH ROW EXECUTE FUNCTION cortex.log_row();
+
+
+--
+-- Name: pinned_notes log_row; Type: TRIGGER; Schema: ui; Owner: ui_owner
+--
+
+CREATE TRIGGER log_row AFTER INSERT OR DELETE OR UPDATE ON ui.pinned_notes FOR EACH ROW EXECUTE FUNCTION cortex.log_row();
+
+
+--
+-- Name: subject_areas log_row; Type: TRIGGER; Schema: ui; Owner: ui_owner
+--
+
+CREATE TRIGGER log_row AFTER INSERT OR DELETE OR UPDATE ON ui.subject_areas FOR EACH ROW EXECUTE FUNCTION cortex.log_row();
 
 
 --
@@ -6919,6 +7616,134 @@ ALTER TABLE ONLY engine_mysql.views
 
 
 --
+-- Name: custom_perspectives custom_perspectives_design_fkey; Type: FK CONSTRAINT; Schema: ui; Owner: ui_owner
+--
+
+ALTER TABLE ONLY ui.custom_perspectives
+    ADD CONSTRAINT custom_perspectives_design_fkey FOREIGN KEY (design) REFERENCES cortex.designs(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: layout_pins layout_pins_design_centre_fkey; Type: FK CONSTRAINT; Schema: ui; Owner: ui_owner
+--
+
+ALTER TABLE ONLY ui.layout_pins
+    ADD CONSTRAINT layout_pins_design_centre_fkey FOREIGN KEY (design, centre) REFERENCES cortex.objects(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: layout_pins layout_pins_design_fkey; Type: FK CONSTRAINT; Schema: ui; Owner: ui_owner
+--
+
+ALTER TABLE ONLY ui.layout_pins
+    ADD CONSTRAINT layout_pins_design_fkey FOREIGN KEY (design) REFERENCES cortex.designs(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: layout_pins layout_pins_design_object_fkey; Type: FK CONSTRAINT; Schema: ui; Owner: ui_owner
+--
+
+ALTER TABLE ONLY ui.layout_pins
+    ADD CONSTRAINT layout_pins_design_object_fkey FOREIGN KEY (design, object) REFERENCES cortex.objects(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: object_places object_places_design_fkey; Type: FK CONSTRAINT; Schema: ui; Owner: ui_owner
+--
+
+ALTER TABLE ONLY ui.object_places
+    ADD CONSTRAINT object_places_design_fkey FOREIGN KEY (design) REFERENCES cortex.designs(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: object_places object_places_design_id_fkey; Type: FK CONSTRAINT; Schema: ui; Owner: ui_owner
+--
+
+ALTER TABLE ONLY ui.object_places
+    ADD CONSTRAINT object_places_design_id_fkey FOREIGN KEY (design, id) REFERENCES cortex.objects(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: object_places object_places_design_id_namespace_fkey; Type: FK CONSTRAINT; Schema: ui; Owner: ui_owner
+--
+
+ALTER TABLE ONLY ui.object_places
+    ADD CONSTRAINT object_places_design_id_namespace_fkey FOREIGN KEY (design, id, namespace) REFERENCES cortex.objects(design, id, namespace) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: object_places object_places_design_subject_area_namespace_fkey; Type: FK CONSTRAINT; Schema: ui; Owner: ui_owner
+--
+
+ALTER TABLE ONLY ui.object_places
+    ADD CONSTRAINT object_places_design_subject_area_namespace_fkey FOREIGN KEY (design, subject_area, namespace) REFERENCES ui.subject_areas(design, id, namespace) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: perspective_members perspective_members_design_fkey; Type: FK CONSTRAINT; Schema: ui; Owner: ui_owner
+--
+
+ALTER TABLE ONLY ui.perspective_members
+    ADD CONSTRAINT perspective_members_design_fkey FOREIGN KEY (design) REFERENCES cortex.designs(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: perspective_members perspective_members_design_object_fkey; Type: FK CONSTRAINT; Schema: ui; Owner: ui_owner
+--
+
+ALTER TABLE ONLY ui.perspective_members
+    ADD CONSTRAINT perspective_members_design_object_fkey FOREIGN KEY (design, object) REFERENCES cortex.objects(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: perspective_members perspective_members_design_perspective_fkey; Type: FK CONSTRAINT; Schema: ui; Owner: ui_owner
+--
+
+ALTER TABLE ONLY ui.perspective_members
+    ADD CONSTRAINT perspective_members_design_perspective_fkey FOREIGN KEY (design, perspective) REFERENCES ui.custom_perspectives(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: pinned_notes pinned_notes_design_fkey; Type: FK CONSTRAINT; Schema: ui; Owner: ui_owner
+--
+
+ALTER TABLE ONLY ui.pinned_notes
+    ADD CONSTRAINT pinned_notes_design_fkey FOREIGN KEY (design) REFERENCES cortex.designs(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: pinned_notes pinned_notes_design_namespace_fkey; Type: FK CONSTRAINT; Schema: ui; Owner: ui_owner
+--
+
+ALTER TABLE ONLY ui.pinned_notes
+    ADD CONSTRAINT pinned_notes_design_namespace_fkey FOREIGN KEY (design, namespace) REFERENCES cortex.namespaces(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: pinned_notes pinned_notes_design_object_fkey; Type: FK CONSTRAINT; Schema: ui; Owner: ui_owner
+--
+
+ALTER TABLE ONLY ui.pinned_notes
+    ADD CONSTRAINT pinned_notes_design_object_fkey FOREIGN KEY (design, object) REFERENCES cortex.objects(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: subject_areas subject_areas_design_fkey; Type: FK CONSTRAINT; Schema: ui; Owner: ui_owner
+--
+
+ALTER TABLE ONLY ui.subject_areas
+    ADD CONSTRAINT subject_areas_design_fkey FOREIGN KEY (design) REFERENCES cortex.designs(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: subject_areas subject_areas_design_namespace_fkey; Type: FK CONSTRAINT; Schema: ui; Owner: ui_owner
+--
+
+ALTER TABLE ONLY ui.subject_areas
+    ADD CONSTRAINT subject_areas_design_namespace_fkey FOREIGN KEY (design, namespace) REFERENCES cortex.namespaces(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
 -- Name: branches; Type: ROW SECURITY; Schema: cortex; Owner: cortex_owner
 --
 
@@ -7679,24 +8504,146 @@ ALTER TABLE engine_mysql.triggers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE engine_mysql.views ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: custom_perspectives; Type: ROW SECURITY; Schema: ui; Owner: ui_owner
+--
+
+ALTER TABLE ui.custom_perspectives ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: custom_perspectives everyone; Type: POLICY; Schema: ui; Owner: ui_owner
+--
+
+CREATE POLICY everyone ON ui.custom_perspectives TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+
+
+--
+-- Name: layout_pins everyone; Type: POLICY; Schema: ui; Owner: ui_owner
+--
+
+CREATE POLICY everyone ON ui.layout_pins TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+
+
+--
+-- Name: object_places everyone; Type: POLICY; Schema: ui; Owner: ui_owner
+--
+
+CREATE POLICY everyone ON ui.object_places TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+
+
+--
+-- Name: perspective_members everyone; Type: POLICY; Schema: ui; Owner: ui_owner
+--
+
+CREATE POLICY everyone ON ui.perspective_members TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+
+
+--
+-- Name: pinned_notes everyone; Type: POLICY; Schema: ui; Owner: ui_owner
+--
+
+CREATE POLICY everyone ON ui.pinned_notes TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+
+
+--
+-- Name: subject_areas everyone; Type: POLICY; Schema: ui; Owner: ui_owner
+--
+
+CREATE POLICY everyone ON ui.subject_areas TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+
+
+--
+-- Name: layout_pins; Type: ROW SECURITY; Schema: ui; Owner: ui_owner
+--
+
+ALTER TABLE ui.layout_pins ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: object_places; Type: ROW SECURITY; Schema: ui; Owner: ui_owner
+--
+
+ALTER TABLE ui.object_places ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: custom_perspectives own_engine; Type: POLICY; Schema: ui; Owner: ui_owner
+--
+
+CREATE POLICY own_engine ON ui.custom_perspectives USING ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of))) WITH CHECK ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of)));
+
+
+--
+-- Name: layout_pins own_engine; Type: POLICY; Schema: ui; Owner: ui_owner
+--
+
+CREATE POLICY own_engine ON ui.layout_pins USING ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of))) WITH CHECK ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of)));
+
+
+--
+-- Name: object_places own_engine; Type: POLICY; Schema: ui; Owner: ui_owner
+--
+
+CREATE POLICY own_engine ON ui.object_places USING ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of))) WITH CHECK ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of)));
+
+
+--
+-- Name: perspective_members own_engine; Type: POLICY; Schema: ui; Owner: ui_owner
+--
+
+CREATE POLICY own_engine ON ui.perspective_members USING ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of))) WITH CHECK ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of)));
+
+
+--
+-- Name: pinned_notes own_engine; Type: POLICY; Schema: ui; Owner: ui_owner
+--
+
+CREATE POLICY own_engine ON ui.pinned_notes USING ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of))) WITH CHECK ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of)));
+
+
+--
+-- Name: subject_areas own_engine; Type: POLICY; Schema: ui; Owner: ui_owner
+--
+
+CREATE POLICY own_engine ON ui.subject_areas USING ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of))) WITH CHECK ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of)));
+
+
+--
+-- Name: perspective_members; Type: ROW SECURITY; Schema: ui; Owner: ui_owner
+--
+
+ALTER TABLE ui.perspective_members ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: pinned_notes; Type: ROW SECURITY; Schema: ui; Owner: ui_owner
+--
+
+ALTER TABLE ui.pinned_notes ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: subject_areas; Type: ROW SECURITY; Schema: ui; Owner: ui_owner
+--
+
+ALTER TABLE ui.subject_areas ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: SCHEMA cortex; Type: ACL; Schema: -; Owner: cortex_owner
 --
 
-GRANT USAGE ON SCHEMA cortex TO cortex_service;
 GRANT USAGE ON SCHEMA cortex TO cortex_agent;
 GRANT USAGE ON SCHEMA cortex TO cortex_reader;
+GRANT USAGE ON SCHEMA cortex TO cortex_service;
 GRANT USAGE ON SCHEMA cortex TO engine_mysql_owner;
 GRANT USAGE ON SCHEMA cortex TO engine_mysql_service;
+GRANT USAGE ON SCHEMA cortex TO ui_owner;
+GRANT USAGE ON SCHEMA cortex TO ui_service;
 
 
 --
 -- Name: SCHEMA engine_mysql; Type: ACL; Schema: -; Owner: engine_mysql_owner
 --
 
-GRANT USAGE ON SCHEMA engine_mysql TO cortex_owner;
-GRANT USAGE ON SCHEMA engine_mysql TO cortex_service;
 GRANT USAGE ON SCHEMA engine_mysql TO cortex_agent;
+GRANT USAGE ON SCHEMA engine_mysql TO cortex_owner;
 GRANT USAGE ON SCHEMA engine_mysql TO cortex_reader;
+GRANT USAGE ON SCHEMA engine_mysql TO cortex_service;
 GRANT USAGE ON SCHEMA engine_mysql TO engine_mysql_service;
 
 
@@ -7708,11 +8655,23 @@ REVOKE USAGE ON SCHEMA public FROM PUBLIC;
 
 
 --
+-- Name: SCHEMA ui; Type: ACL; Schema: -; Owner: ui_owner
+--
+
+GRANT USAGE ON SCHEMA ui TO cortex_agent;
+GRANT USAGE ON SCHEMA ui TO cortex_owner;
+GRANT USAGE ON SCHEMA ui TO cortex_reader;
+GRANT USAGE ON SCHEMA ui TO cortex_service;
+GRANT USAGE ON SCHEMA ui TO ui_service;
+
+
+--
 -- Name: FUNCTION attach_history(ns text, tabs text[]); Type: ACL; Schema: cortex; Owner: cortex_owner
 --
 
 REVOKE ALL ON FUNCTION cortex.attach_history(ns text, tabs text[]) FROM PUBLIC;
 GRANT ALL ON FUNCTION cortex.attach_history(ns text, tabs text[]) TO engine_mysql_owner;
+GRANT ALL ON FUNCTION cortex.attach_history(ns text, tabs text[]) TO ui_owner;
 
 
 --
@@ -7741,11 +8700,13 @@ REVOKE ALL ON FUNCTION cortex.check_plugin(plugin text) FROM PUBLIC;
 --
 
 REVOKE ALL ON FUNCTION cortex.designs_of(asking name) FROM PUBLIC;
-GRANT ALL ON FUNCTION cortex.designs_of(asking name) TO cortex_service;
 GRANT ALL ON FUNCTION cortex.designs_of(asking name) TO cortex_agent;
 GRANT ALL ON FUNCTION cortex.designs_of(asking name) TO cortex_reader;
+GRANT ALL ON FUNCTION cortex.designs_of(asking name) TO cortex_service;
 GRANT ALL ON FUNCTION cortex.designs_of(asking name) TO engine_mysql_owner;
 GRANT ALL ON FUNCTION cortex.designs_of(asking name) TO engine_mysql_service;
+GRANT ALL ON FUNCTION cortex.designs_of(asking name) TO ui_owner;
+GRANT ALL ON FUNCTION cortex.designs_of(asking name) TO ui_service;
 
 
 --
@@ -7754,6 +8715,7 @@ GRANT ALL ON FUNCTION cortex.designs_of(asking name) TO engine_mysql_service;
 
 REVOKE ALL ON FUNCTION cortex.fence(ns text, tabs text[]) FROM PUBLIC;
 GRANT ALL ON FUNCTION cortex.fence(ns text, tabs text[]) TO engine_mysql_owner;
+GRANT ALL ON FUNCTION cortex.fence(ns text, tabs text[]) TO ui_owner;
 
 
 --
@@ -7762,6 +8724,7 @@ GRANT ALL ON FUNCTION cortex.fence(ns text, tabs text[]) TO engine_mysql_owner;
 
 REVOKE ALL ON FUNCTION cortex.fit_plugin(plugin text) FROM PUBLIC;
 GRANT ALL ON FUNCTION cortex.fit_plugin(plugin text) TO engine_mysql_owner;
+GRANT ALL ON FUNCTION cortex.fit_plugin(plugin text) TO ui_owner;
 
 
 --
@@ -7770,6 +8733,7 @@ GRANT ALL ON FUNCTION cortex.fit_plugin(plugin text) TO engine_mysql_owner;
 
 REVOKE ALL ON FUNCTION cortex.log_row() FROM PUBLIC;
 GRANT ALL ON FUNCTION cortex.log_row() TO engine_mysql_owner;
+GRANT ALL ON FUNCTION cortex.log_row() TO ui_owner;
 
 
 --
@@ -7798,8 +8762,8 @@ REVOKE ALL ON FUNCTION cortex.plug_in(plugin text) FROM PUBLIC;
 --
 
 REVOKE ALL ON FUNCTION cortex.undo(turn uuid) FROM PUBLIC;
-GRANT ALL ON FUNCTION cortex.undo(turn uuid) TO cortex_service;
 GRANT ALL ON FUNCTION cortex.undo(turn uuid) TO cortex_agent;
+GRANT ALL ON FUNCTION cortex.undo(turn uuid) TO cortex_service;
 
 
 --
@@ -7813,19 +8777,21 @@ REVOKE ALL ON FUNCTION engine_mysql.check_flavor() FROM PUBLIC;
 -- Name: TABLE branches; Type: ACL; Schema: cortex; Owner: cortex_owner
 --
 
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.branches TO cortex_service;
 GRANT SELECT ON TABLE cortex.branches TO cortex_agent;
 GRANT SELECT ON TABLE cortex.branches TO cortex_reader;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.branches TO cortex_service;
 
 
 --
 -- Name: TABLE columns; Type: ACL; Schema: cortex; Owner: cortex_owner
 --
 
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.columns TO cortex_service;
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.columns TO cortex_agent;
-GRANT SELECT ON TABLE cortex.columns TO cortex_reader;
 GRANT REFERENCES ON TABLE cortex.columns TO engine_mysql_owner;
+GRANT REFERENCES ON TABLE cortex.columns TO ui_owner;
+GRANT SELECT ON TABLE cortex.columns TO cortex_reader;
+GRANT SELECT ON TABLE cortex.columns TO ui_service;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.columns TO cortex_agent;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.columns TO cortex_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.columns TO engine_mysql_service;
 
 
@@ -7833,10 +8799,12 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.columns TO engine_mysql_servic
 -- Name: TABLE constraint_columns; Type: ACL; Schema: cortex; Owner: cortex_owner
 --
 
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.constraint_columns TO cortex_service;
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.constraint_columns TO cortex_agent;
-GRANT SELECT ON TABLE cortex.constraint_columns TO cortex_reader;
 GRANT REFERENCES ON TABLE cortex.constraint_columns TO engine_mysql_owner;
+GRANT REFERENCES ON TABLE cortex.constraint_columns TO ui_owner;
+GRANT SELECT ON TABLE cortex.constraint_columns TO cortex_reader;
+GRANT SELECT ON TABLE cortex.constraint_columns TO ui_service;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.constraint_columns TO cortex_agent;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.constraint_columns TO cortex_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.constraint_columns TO engine_mysql_service;
 
 
@@ -7844,10 +8812,12 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.constraint_columns TO engine_m
 -- Name: TABLE constraints; Type: ACL; Schema: cortex; Owner: cortex_owner
 --
 
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.constraints TO cortex_service;
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.constraints TO cortex_agent;
-GRANT SELECT ON TABLE cortex.constraints TO cortex_reader;
 GRANT REFERENCES ON TABLE cortex.constraints TO engine_mysql_owner;
+GRANT REFERENCES ON TABLE cortex.constraints TO ui_owner;
+GRANT SELECT ON TABLE cortex.constraints TO cortex_reader;
+GRANT SELECT ON TABLE cortex.constraints TO ui_service;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.constraints TO cortex_agent;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.constraints TO cortex_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.constraints TO engine_mysql_service;
 
 
@@ -7855,9 +8825,10 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.constraints TO engine_mysql_se
 -- Name: TABLE dependencies; Type: ACL; Schema: cortex; Owner: cortex_owner
 --
 
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.dependencies TO cortex_service;
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.dependencies TO cortex_agent;
 GRANT SELECT ON TABLE cortex.dependencies TO cortex_reader;
+GRANT SELECT ON TABLE cortex.dependencies TO ui_service;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.dependencies TO cortex_agent;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.dependencies TO cortex_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.dependencies TO engine_mysql_service;
 
 
@@ -7865,51 +8836,58 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.dependencies TO engine_mysql_s
 -- Name: TABLE designs; Type: ACL; Schema: cortex; Owner: cortex_owner
 --
 
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.designs TO cortex_service;
+GRANT REFERENCES ON TABLE cortex.designs TO engine_mysql_owner;
+GRANT REFERENCES ON TABLE cortex.designs TO ui_owner;
 GRANT SELECT ON TABLE cortex.designs TO cortex_agent;
 GRANT SELECT ON TABLE cortex.designs TO cortex_reader;
-GRANT REFERENCES ON TABLE cortex.designs TO engine_mysql_owner;
 GRANT SELECT ON TABLE cortex.designs TO engine_mysql_service;
+GRANT SELECT ON TABLE cortex.designs TO ui_service;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.designs TO cortex_service;
 
 
 --
 -- Name: TABLE engine_flavors; Type: ACL; Schema: cortex; Owner: cortex_owner
 --
 
-GRANT SELECT ON TABLE cortex.engine_flavors TO cortex_service;
 GRANT SELECT ON TABLE cortex.engine_flavors TO cortex_agent;
 GRANT SELECT ON TABLE cortex.engine_flavors TO cortex_reader;
+GRANT SELECT ON TABLE cortex.engine_flavors TO cortex_service;
 GRANT SELECT ON TABLE cortex.engine_flavors TO engine_mysql_service;
+GRANT SELECT ON TABLE cortex.engine_flavors TO ui_service;
 
 
 --
 -- Name: TABLE engine_versions; Type: ACL; Schema: cortex; Owner: cortex_owner
 --
 
-GRANT SELECT ON TABLE cortex.engine_versions TO cortex_service;
 GRANT SELECT ON TABLE cortex.engine_versions TO cortex_agent;
 GRANT SELECT ON TABLE cortex.engine_versions TO cortex_reader;
+GRANT SELECT ON TABLE cortex.engine_versions TO cortex_service;
 GRANT SELECT ON TABLE cortex.engine_versions TO engine_mysql_service;
+GRANT SELECT ON TABLE cortex.engine_versions TO ui_service;
 
 
 --
 -- Name: TABLE engines; Type: ACL; Schema: cortex; Owner: cortex_owner
 --
 
-GRANT SELECT ON TABLE cortex.engines TO cortex_service;
 GRANT SELECT ON TABLE cortex.engines TO cortex_agent;
 GRANT SELECT ON TABLE cortex.engines TO cortex_reader;
+GRANT SELECT ON TABLE cortex.engines TO cortex_service;
 GRANT SELECT ON TABLE cortex.engines TO engine_mysql_service;
+GRANT SELECT ON TABLE cortex.engines TO ui_service;
 
 
 --
 -- Name: TABLE index_parts; Type: ACL; Schema: cortex; Owner: cortex_owner
 --
 
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.index_parts TO cortex_service;
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.index_parts TO cortex_agent;
-GRANT SELECT ON TABLE cortex.index_parts TO cortex_reader;
 GRANT REFERENCES ON TABLE cortex.index_parts TO engine_mysql_owner;
+GRANT REFERENCES ON TABLE cortex.index_parts TO ui_owner;
+GRANT SELECT ON TABLE cortex.index_parts TO cortex_reader;
+GRANT SELECT ON TABLE cortex.index_parts TO ui_service;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.index_parts TO cortex_agent;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.index_parts TO cortex_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.index_parts TO engine_mysql_service;
 
 
@@ -7917,10 +8895,12 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.index_parts TO engine_mysql_se
 -- Name: TABLE indexes; Type: ACL; Schema: cortex; Owner: cortex_owner
 --
 
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.indexes TO cortex_service;
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.indexes TO cortex_agent;
-GRANT SELECT ON TABLE cortex.indexes TO cortex_reader;
 GRANT REFERENCES ON TABLE cortex.indexes TO engine_mysql_owner;
+GRANT REFERENCES ON TABLE cortex.indexes TO ui_owner;
+GRANT SELECT ON TABLE cortex.indexes TO cortex_reader;
+GRANT SELECT ON TABLE cortex.indexes TO ui_service;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.indexes TO cortex_agent;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.indexes TO cortex_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.indexes TO engine_mysql_service;
 
 
@@ -7928,19 +8908,21 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.indexes TO engine_mysql_servic
 -- Name: TABLE locked_versions; Type: ACL; Schema: cortex; Owner: cortex_owner
 --
 
-GRANT SELECT,INSERT ON TABLE cortex.locked_versions TO cortex_service;
 GRANT SELECT ON TABLE cortex.locked_versions TO cortex_agent;
 GRANT SELECT ON TABLE cortex.locked_versions TO cortex_reader;
+GRANT SELECT,INSERT ON TABLE cortex.locked_versions TO cortex_service;
 
 
 --
 -- Name: TABLE namespaces; Type: ACL; Schema: cortex; Owner: cortex_owner
 --
 
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.namespaces TO cortex_service;
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.namespaces TO cortex_agent;
-GRANT SELECT ON TABLE cortex.namespaces TO cortex_reader;
 GRANT REFERENCES ON TABLE cortex.namespaces TO engine_mysql_owner;
+GRANT REFERENCES ON TABLE cortex.namespaces TO ui_owner;
+GRANT SELECT ON TABLE cortex.namespaces TO cortex_reader;
+GRANT SELECT ON TABLE cortex.namespaces TO ui_service;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.namespaces TO cortex_agent;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.namespaces TO cortex_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.namespaces TO engine_mysql_service;
 
 
@@ -7948,20 +8930,23 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.namespaces TO engine_mysql_ser
 -- Name: TABLE object_kinds; Type: ACL; Schema: cortex; Owner: cortex_owner
 --
 
-GRANT SELECT ON TABLE cortex.object_kinds TO cortex_service;
 GRANT SELECT ON TABLE cortex.object_kinds TO cortex_agent;
 GRANT SELECT ON TABLE cortex.object_kinds TO cortex_reader;
+GRANT SELECT ON TABLE cortex.object_kinds TO cortex_service;
 GRANT SELECT ON TABLE cortex.object_kinds TO engine_mysql_service;
+GRANT SELECT ON TABLE cortex.object_kinds TO ui_service;
 
 
 --
 -- Name: TABLE objects; Type: ACL; Schema: cortex; Owner: cortex_owner
 --
 
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.objects TO cortex_service;
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.objects TO cortex_agent;
-GRANT SELECT ON TABLE cortex.objects TO cortex_reader;
 GRANT REFERENCES ON TABLE cortex.objects TO engine_mysql_owner;
+GRANT REFERENCES ON TABLE cortex.objects TO ui_owner;
+GRANT SELECT ON TABLE cortex.objects TO cortex_reader;
+GRANT SELECT ON TABLE cortex.objects TO ui_service;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.objects TO cortex_agent;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.objects TO cortex_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.objects TO engine_mysql_service;
 
 
@@ -7969,321 +8954,390 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.objects TO engine_mysql_servic
 -- Name: TABLE operations; Type: ACL; Schema: cortex; Owner: cortex_owner
 --
 
-GRANT SELECT,INSERT ON TABLE cortex.operations TO cortex_service;
-GRANT SELECT,INSERT ON TABLE cortex.operations TO cortex_agent;
 GRANT SELECT ON TABLE cortex.operations TO cortex_reader;
+GRANT SELECT,INSERT ON TABLE cortex.operations TO cortex_agent;
+GRANT SELECT,INSERT ON TABLE cortex.operations TO cortex_service;
 GRANT SELECT,INSERT ON TABLE cortex.operations TO engine_mysql_service;
+GRANT SELECT,INSERT ON TABLE cortex.operations TO ui_service;
 
 
 --
 -- Name: TABLE plugin_tables; Type: ACL; Schema: cortex; Owner: cortex_owner
 --
 
-GRANT SELECT ON TABLE cortex.plugin_tables TO cortex_service;
 GRANT SELECT ON TABLE cortex.plugin_tables TO cortex_agent;
 GRANT SELECT ON TABLE cortex.plugin_tables TO cortex_reader;
+GRANT SELECT ON TABLE cortex.plugin_tables TO cortex_service;
 GRANT SELECT ON TABLE cortex.plugin_tables TO engine_mysql_owner;
+GRANT SELECT ON TABLE cortex.plugin_tables TO ui_owner;
 
 
 --
 -- Name: TABLE plugins; Type: ACL; Schema: cortex; Owner: cortex_owner
 --
 
-GRANT SELECT ON TABLE cortex.plugins TO cortex_service;
 GRANT SELECT ON TABLE cortex.plugins TO cortex_agent;
 GRANT SELECT ON TABLE cortex.plugins TO cortex_reader;
+GRANT SELECT ON TABLE cortex.plugins TO cortex_service;
 GRANT SELECT ON TABLE cortex.plugins TO engine_mysql_owner;
+GRANT SELECT ON TABLE cortex.plugins TO ui_owner;
 
 
 --
 -- Name: TABLE row_changes; Type: ACL; Schema: cortex; Owner: cortex_owner
 --
 
-GRANT SELECT ON TABLE cortex.row_changes TO cortex_service;
 GRANT SELECT ON TABLE cortex.row_changes TO cortex_agent;
 GRANT SELECT ON TABLE cortex.row_changes TO cortex_reader;
+GRANT SELECT ON TABLE cortex.row_changes TO cortex_service;
 
 
 --
 -- Name: TABLE schema_migrations; Type: ACL; Schema: cortex; Owner: cortex_owner
 --
 
-GRANT SELECT ON TABLE cortex.schema_migrations TO cortex_service;
 GRANT SELECT ON TABLE cortex.schema_migrations TO cortex_agent;
 GRANT SELECT ON TABLE cortex.schema_migrations TO cortex_reader;
+GRANT SELECT ON TABLE cortex.schema_migrations TO cortex_service;
 
 
 --
 -- Name: TABLE turns; Type: ACL; Schema: cortex; Owner: cortex_owner
 --
 
-GRANT SELECT,INSERT,UPDATE ON TABLE cortex.turns TO cortex_service;
-GRANT SELECT,INSERT,UPDATE ON TABLE cortex.turns TO cortex_agent;
 GRANT SELECT ON TABLE cortex.turns TO cortex_reader;
+GRANT SELECT,INSERT,UPDATE ON TABLE cortex.turns TO cortex_agent;
+GRANT SELECT,INSERT,UPDATE ON TABLE cortex.turns TO cortex_service;
 
 
 --
 -- Name: TABLE accounts; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-GRANT SELECT ON TABLE engine_mysql.accounts TO cortex_service;
 GRANT SELECT ON TABLE engine_mysql.accounts TO cortex_agent;
 GRANT SELECT ON TABLE engine_mysql.accounts TO cortex_reader;
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.accounts TO engine_mysql_service;
+GRANT SELECT ON TABLE engine_mysql.accounts TO cortex_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.accounts TO cortex_owner;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.accounts TO engine_mysql_service;
 
 
 --
 -- Name: TABLE columns; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-GRANT SELECT ON TABLE engine_mysql.columns TO cortex_service;
 GRANT SELECT ON TABLE engine_mysql.columns TO cortex_agent;
 GRANT SELECT ON TABLE engine_mysql.columns TO cortex_reader;
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.columns TO engine_mysql_service;
+GRANT SELECT ON TABLE engine_mysql.columns TO cortex_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.columns TO cortex_owner;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.columns TO engine_mysql_service;
 
 
 --
 -- Name: TABLE components; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-GRANT SELECT ON TABLE engine_mysql.components TO cortex_service;
 GRANT SELECT ON TABLE engine_mysql.components TO cortex_agent;
 GRANT SELECT ON TABLE engine_mysql.components TO cortex_reader;
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.components TO engine_mysql_service;
+GRANT SELECT ON TABLE engine_mysql.components TO cortex_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.components TO cortex_owner;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.components TO engine_mysql_service;
 
 
 --
 -- Name: TABLE compression_dictionaries; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-GRANT SELECT ON TABLE engine_mysql.compression_dictionaries TO cortex_service;
 GRANT SELECT ON TABLE engine_mysql.compression_dictionaries TO cortex_agent;
 GRANT SELECT ON TABLE engine_mysql.compression_dictionaries TO cortex_reader;
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.compression_dictionaries TO engine_mysql_service;
+GRANT SELECT ON TABLE engine_mysql.compression_dictionaries TO cortex_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.compression_dictionaries TO cortex_owner;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.compression_dictionaries TO engine_mysql_service;
 
 
 --
 -- Name: TABLE databases; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-GRANT SELECT ON TABLE engine_mysql.databases TO cortex_service;
 GRANT SELECT ON TABLE engine_mysql.databases TO cortex_agent;
 GRANT SELECT ON TABLE engine_mysql.databases TO cortex_reader;
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.databases TO engine_mysql_service;
+GRANT SELECT ON TABLE engine_mysql.databases TO cortex_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.databases TO cortex_owner;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.databases TO engine_mysql_service;
 
 
 --
 -- Name: TABLE events; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-GRANT SELECT ON TABLE engine_mysql.events TO cortex_service;
 GRANT SELECT ON TABLE engine_mysql.events TO cortex_agent;
 GRANT SELECT ON TABLE engine_mysql.events TO cortex_reader;
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.events TO engine_mysql_service;
+GRANT SELECT ON TABLE engine_mysql.events TO cortex_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.events TO cortex_owner;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.events TO engine_mysql_service;
 
 
 --
 -- Name: TABLE index_parts; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-GRANT SELECT ON TABLE engine_mysql.index_parts TO cortex_service;
 GRANT SELECT ON TABLE engine_mysql.index_parts TO cortex_agent;
 GRANT SELECT ON TABLE engine_mysql.index_parts TO cortex_reader;
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.index_parts TO engine_mysql_service;
+GRANT SELECT ON TABLE engine_mysql.index_parts TO cortex_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.index_parts TO cortex_owner;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.index_parts TO engine_mysql_service;
 
 
 --
 -- Name: TABLE indexes; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-GRANT SELECT ON TABLE engine_mysql.indexes TO cortex_service;
 GRANT SELECT ON TABLE engine_mysql.indexes TO cortex_agent;
 GRANT SELECT ON TABLE engine_mysql.indexes TO cortex_reader;
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.indexes TO engine_mysql_service;
+GRANT SELECT ON TABLE engine_mysql.indexes TO cortex_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.indexes TO cortex_owner;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.indexes TO engine_mysql_service;
 
 
 --
 -- Name: TABLE instances; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-GRANT SELECT ON TABLE engine_mysql.instances TO cortex_service;
 GRANT SELECT ON TABLE engine_mysql.instances TO cortex_agent;
 GRANT SELECT ON TABLE engine_mysql.instances TO cortex_reader;
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.instances TO engine_mysql_service;
+GRANT SELECT ON TABLE engine_mysql.instances TO cortex_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.instances TO cortex_owner;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.instances TO engine_mysql_service;
 
 
 --
 -- Name: TABLE libraries; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-GRANT SELECT ON TABLE engine_mysql.libraries TO cortex_service;
 GRANT SELECT ON TABLE engine_mysql.libraries TO cortex_agent;
 GRANT SELECT ON TABLE engine_mysql.libraries TO cortex_reader;
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.libraries TO engine_mysql_service;
+GRANT SELECT ON TABLE engine_mysql.libraries TO cortex_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.libraries TO cortex_owner;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.libraries TO engine_mysql_service;
 
 
 --
 -- Name: TABLE loadable_functions; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-GRANT SELECT ON TABLE engine_mysql.loadable_functions TO cortex_service;
 GRANT SELECT ON TABLE engine_mysql.loadable_functions TO cortex_agent;
 GRANT SELECT ON TABLE engine_mysql.loadable_functions TO cortex_reader;
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.loadable_functions TO engine_mysql_service;
+GRANT SELECT ON TABLE engine_mysql.loadable_functions TO cortex_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.loadable_functions TO cortex_owner;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.loadable_functions TO engine_mysql_service;
 
 
 --
 -- Name: TABLE partitionings; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-GRANT SELECT ON TABLE engine_mysql.partitionings TO cortex_service;
 GRANT SELECT ON TABLE engine_mysql.partitionings TO cortex_agent;
 GRANT SELECT ON TABLE engine_mysql.partitionings TO cortex_reader;
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.partitionings TO engine_mysql_service;
+GRANT SELECT ON TABLE engine_mysql.partitionings TO cortex_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.partitionings TO cortex_owner;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.partitionings TO engine_mysql_service;
 
 
 --
 -- Name: TABLE partitions; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-GRANT SELECT ON TABLE engine_mysql.partitions TO cortex_service;
 GRANT SELECT ON TABLE engine_mysql.partitions TO cortex_agent;
 GRANT SELECT ON TABLE engine_mysql.partitions TO cortex_reader;
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.partitions TO engine_mysql_service;
+GRANT SELECT ON TABLE engine_mysql.partitions TO cortex_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.partitions TO cortex_owner;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.partitions TO engine_mysql_service;
 
 
 --
 -- Name: TABLE privileges; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-GRANT SELECT ON TABLE engine_mysql.privileges TO cortex_service;
 GRANT SELECT ON TABLE engine_mysql.privileges TO cortex_agent;
 GRANT SELECT ON TABLE engine_mysql.privileges TO cortex_reader;
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.privileges TO engine_mysql_service;
+GRANT SELECT ON TABLE engine_mysql.privileges TO cortex_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.privileges TO cortex_owner;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.privileges TO engine_mysql_service;
 
 
 --
 -- Name: TABLE resource_groups; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-GRANT SELECT ON TABLE engine_mysql.resource_groups TO cortex_service;
 GRANT SELECT ON TABLE engine_mysql.resource_groups TO cortex_agent;
 GRANT SELECT ON TABLE engine_mysql.resource_groups TO cortex_reader;
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.resource_groups TO engine_mysql_service;
+GRANT SELECT ON TABLE engine_mysql.resource_groups TO cortex_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.resource_groups TO cortex_owner;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.resource_groups TO engine_mysql_service;
 
 
 --
 -- Name: TABLE role_grants; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-GRANT SELECT ON TABLE engine_mysql.role_grants TO cortex_service;
 GRANT SELECT ON TABLE engine_mysql.role_grants TO cortex_agent;
 GRANT SELECT ON TABLE engine_mysql.role_grants TO cortex_reader;
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.role_grants TO engine_mysql_service;
+GRANT SELECT ON TABLE engine_mysql.role_grants TO cortex_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.role_grants TO cortex_owner;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.role_grants TO engine_mysql_service;
 
 
 --
 -- Name: TABLE routine_parameters; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-GRANT SELECT ON TABLE engine_mysql.routine_parameters TO cortex_service;
 GRANT SELECT ON TABLE engine_mysql.routine_parameters TO cortex_agent;
 GRANT SELECT ON TABLE engine_mysql.routine_parameters TO cortex_reader;
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.routine_parameters TO engine_mysql_service;
+GRANT SELECT ON TABLE engine_mysql.routine_parameters TO cortex_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.routine_parameters TO cortex_owner;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.routine_parameters TO engine_mysql_service;
 
 
 --
 -- Name: TABLE routines; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-GRANT SELECT ON TABLE engine_mysql.routines TO cortex_service;
 GRANT SELECT ON TABLE engine_mysql.routines TO cortex_agent;
 GRANT SELECT ON TABLE engine_mysql.routines TO cortex_reader;
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.routines TO engine_mysql_service;
+GRANT SELECT ON TABLE engine_mysql.routines TO cortex_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.routines TO cortex_owner;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.routines TO engine_mysql_service;
 
 
 --
 -- Name: TABLE servers; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-GRANT SELECT ON TABLE engine_mysql.servers TO cortex_service;
 GRANT SELECT ON TABLE engine_mysql.servers TO cortex_agent;
 GRANT SELECT ON TABLE engine_mysql.servers TO cortex_reader;
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.servers TO engine_mysql_service;
+GRANT SELECT ON TABLE engine_mysql.servers TO cortex_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.servers TO cortex_owner;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.servers TO engine_mysql_service;
 
 
 --
 -- Name: TABLE spatial_reference_systems; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-GRANT SELECT ON TABLE engine_mysql.spatial_reference_systems TO cortex_service;
 GRANT SELECT ON TABLE engine_mysql.spatial_reference_systems TO cortex_agent;
 GRANT SELECT ON TABLE engine_mysql.spatial_reference_systems TO cortex_reader;
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.spatial_reference_systems TO engine_mysql_service;
+GRANT SELECT ON TABLE engine_mysql.spatial_reference_systems TO cortex_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.spatial_reference_systems TO cortex_owner;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.spatial_reference_systems TO engine_mysql_service;
 
 
 --
 -- Name: TABLE tables; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-GRANT SELECT ON TABLE engine_mysql.tables TO cortex_service;
 GRANT SELECT ON TABLE engine_mysql.tables TO cortex_agent;
 GRANT SELECT ON TABLE engine_mysql.tables TO cortex_reader;
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.tables TO engine_mysql_service;
+GRANT SELECT ON TABLE engine_mysql.tables TO cortex_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.tables TO cortex_owner;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.tables TO engine_mysql_service;
 
 
 --
 -- Name: TABLE tablespaces; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-GRANT SELECT ON TABLE engine_mysql.tablespaces TO cortex_service;
 GRANT SELECT ON TABLE engine_mysql.tablespaces TO cortex_agent;
 GRANT SELECT ON TABLE engine_mysql.tablespaces TO cortex_reader;
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.tablespaces TO engine_mysql_service;
+GRANT SELECT ON TABLE engine_mysql.tablespaces TO cortex_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.tablespaces TO cortex_owner;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.tablespaces TO engine_mysql_service;
 
 
 --
 -- Name: TABLE triggers; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-GRANT SELECT ON TABLE engine_mysql.triggers TO cortex_service;
 GRANT SELECT ON TABLE engine_mysql.triggers TO cortex_agent;
 GRANT SELECT ON TABLE engine_mysql.triggers TO cortex_reader;
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.triggers TO engine_mysql_service;
+GRANT SELECT ON TABLE engine_mysql.triggers TO cortex_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.triggers TO cortex_owner;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.triggers TO engine_mysql_service;
 
 
 --
 -- Name: TABLE views; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-GRANT SELECT ON TABLE engine_mysql.views TO cortex_service;
 GRANT SELECT ON TABLE engine_mysql.views TO cortex_agent;
 GRANT SELECT ON TABLE engine_mysql.views TO cortex_reader;
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.views TO engine_mysql_service;
+GRANT SELECT ON TABLE engine_mysql.views TO cortex_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.views TO cortex_owner;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.views TO engine_mysql_service;
+
+
+--
+-- Name: TABLE custom_perspectives; Type: ACL; Schema: ui; Owner: ui_owner
+--
+
+GRANT SELECT ON TABLE ui.custom_perspectives TO cortex_agent;
+GRANT SELECT ON TABLE ui.custom_perspectives TO cortex_reader;
+GRANT SELECT ON TABLE ui.custom_perspectives TO cortex_service;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE ui.custom_perspectives TO cortex_owner;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE ui.custom_perspectives TO ui_service;
+
+
+--
+-- Name: TABLE layout_pins; Type: ACL; Schema: ui; Owner: ui_owner
+--
+
+GRANT SELECT ON TABLE ui.layout_pins TO cortex_agent;
+GRANT SELECT ON TABLE ui.layout_pins TO cortex_reader;
+GRANT SELECT ON TABLE ui.layout_pins TO cortex_service;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE ui.layout_pins TO cortex_owner;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE ui.layout_pins TO ui_service;
+
+
+--
+-- Name: TABLE object_places; Type: ACL; Schema: ui; Owner: ui_owner
+--
+
+GRANT SELECT ON TABLE ui.object_places TO cortex_agent;
+GRANT SELECT ON TABLE ui.object_places TO cortex_reader;
+GRANT SELECT ON TABLE ui.object_places TO cortex_service;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE ui.object_places TO cortex_owner;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE ui.object_places TO ui_service;
+
+
+--
+-- Name: TABLE perspective_members; Type: ACL; Schema: ui; Owner: ui_owner
+--
+
+GRANT SELECT ON TABLE ui.perspective_members TO cortex_agent;
+GRANT SELECT ON TABLE ui.perspective_members TO cortex_reader;
+GRANT SELECT ON TABLE ui.perspective_members TO cortex_service;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE ui.perspective_members TO cortex_owner;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE ui.perspective_members TO ui_service;
+
+
+--
+-- Name: TABLE pinned_notes; Type: ACL; Schema: ui; Owner: ui_owner
+--
+
+GRANT SELECT ON TABLE ui.pinned_notes TO cortex_agent;
+GRANT SELECT ON TABLE ui.pinned_notes TO cortex_reader;
+GRANT SELECT ON TABLE ui.pinned_notes TO cortex_service;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE ui.pinned_notes TO cortex_owner;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE ui.pinned_notes TO ui_service;
+
+
+--
+-- Name: TABLE subject_areas; Type: ACL; Schema: ui; Owner: ui_owner
+--
+
+GRANT SELECT ON TABLE ui.subject_areas TO cortex_agent;
+GRANT SELECT ON TABLE ui.subject_areas TO cortex_reader;
+GRANT SELECT ON TABLE ui.subject_areas TO cortex_service;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE ui.subject_areas TO cortex_owner;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE ui.subject_areas TO ui_service;
 
 
 --
