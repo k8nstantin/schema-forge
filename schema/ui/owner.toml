@@ -19,3 +19,5 @@ tables = [
   # perspectives a person or the agent chose and saved
   "custom_perspectives", "perspective_members",
 ]
+
+seeds = ["feature"]   # its tables as plugs, in cortex.plugin_tables
