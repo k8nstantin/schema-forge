@@ -3,7 +3,9 @@
 // fulfilled is itself a warning, so it cannot outlive the dead code it covers
 #![expect(dead_code, reason = "the modules are built step by step; step 11 uses them all")]
 
+mod build;
 mod catalog;
 mod quote;
 mod read;
+mod rows;
 mod show;

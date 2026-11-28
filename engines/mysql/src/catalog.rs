@@ -545,6 +545,9 @@ pub(crate) struct Catalog {
     pub partitions: Vec<Partition>,
     pub views: Vec<View>,
     pub view_table_usage: Vec<ViewTableUsage>,
+    /// Whether the server has `VIEW_TABLE_USAGE` (8.0.13 and later): where it has not, what a view reads is read from
+    /// its definition.
+    pub has_view_table_usage: bool,
     pub routines: Vec<Routine>,
     pub parameters: Vec<Parameter>,
     pub triggers: Vec<Trigger>,

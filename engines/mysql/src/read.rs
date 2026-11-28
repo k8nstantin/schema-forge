@@ -199,6 +199,7 @@ async fn read_with(pool: &Pool, connections: usize) -> Result<Read, EngineError>
         partitions,
         views,
         view_table_usage,
+        has_view_table_usage: sources.view_table_usage(),
         routines,
         parameters,
         triggers,

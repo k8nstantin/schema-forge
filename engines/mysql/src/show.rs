@@ -24,7 +24,7 @@ macro_rules! re {
 // --- what was asked, by object --------------------------------------------------------------------------------------------
 
 /// A table, view or program of a database, by its names.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) struct Name {
     pub database: String,
     pub name: String,
