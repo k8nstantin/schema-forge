@@ -163,12 +163,13 @@
       <step n="2" name="the store, from the review of #163">Endpoint gains statement_timeout: Duration (default one minute), sent to the server on every connection as the option -c statement_timeout; every connection sets TCP keepalives: idle 30 s, interval 10 s, 3 retries. Store::read rolls its transaction back when its work fails, before the connection goes back to its pool.</step>
     </module>
 
-    <module path="crates/engine/src/lib.rs" public="Engine, Registry, Source, ImportReport, Mapped, Fidelity, EngineError">
+    <module path="crates/engine/src/lib.rs" public="Engine, Registry, Source, Probe, ImportReport, Mapped, Fidelity, EngineError">
       <step n="3" name="the trait">
         Source { url: String, password: String, tls: bool, connections: usize } with a Debug that never prints the password: url is mysql://user@host:port; tls requires TLS (rustls, the server's certificate checked against webpki's roots); connections is how many connections the read may open at once, at least 1. ImportReport { version: String, flavor: String, objects: usize, rows: usize, statements: usize, read: Duration, stored: Duration }: statements counts every statement sent to the store, begin_operation's among them. EngineError: Source(String), Store(StoreError), Unsupported(String).
         trait Engine: Send + Sync, with async-trait:
         fn id(&amp;self) -&gt; &amp;'static str (cortex.engines.id, "mysql");
         fn namespace(&amp;self) -&gt; &amp;'static str ("engine_mysql");
+        async fn probe(&amp;self, store: &amp;Store, source: &amp;Source) -&gt; Result&lt;Probe, EngineError&gt;: asks the server what it is before anything is read or stored, so the CLI can make the design of that version first (the owner's ruling during the build of PR #171: a design's version is needed before its import); a version the cortex does not declare for the engine is refused, naming the server's version and the declared ones. Probe { version: String, flavor: String }: version as the cortex declares it (the server's major and minor, "8.0"), flavor as the server tells it ("mysql", "percona");
         async fn import(&amp;self, store: &amp;Store, source: &amp;Source, design: Uuid, turn: Uuid) -&gt; Result&lt;ImportReport, EngineError&gt;: reads the server first, holding no transaction in the store, then writes every row in one operation of the given open turn, as the plugin's own account (Account::Plugin(namespace)), through Store::write and begin_operation;
         async fn write(&amp;self, store: &amp;Store, design: Uuid) -&gt; Result&lt;String, EngineError&gt;: loads the design's rows as the plugin's account through Store::read and returns the SQL;
         fn arrow_type(&amp;self, column_type: &amp;str) -&gt; Mapped.
