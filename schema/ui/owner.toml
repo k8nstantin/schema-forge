@@ -9,7 +9,7 @@ kind = "feature"
 namespace = "ui"
 name = "Canvas"
 version = 1
-requires_cortex = 1
+requires_cortex = 2            # version 2 lets a feature's account see every design (task SF-158, step 1)
 
 tables = [
   # what belongs together, by hand
