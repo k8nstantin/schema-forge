@@ -48,16 +48,10 @@ pub(crate) struct Maps {
     pub constraint_columns_of: Children,
     /// What an object uses, in order.
     pub dependencies_of: Children,
-    /// A routine's parameters, in order.
-    pub parameters_of: Children,
     /// A partitioning's partitions, in order, and a partition's subpartitions, in order.
     pub partitions_of: Children,
     pub subpartitions_of: Children,
-    /// What an account or role is granted, and the roles it is granted.
-    pub privileges_of: Children,
-    pub role_grants_of: Children,
     /// The plugin's detail rows, by the id of the cortex row each extends.
-    pub mysql_instance: ById,
     pub mysql_database: ById,
     pub mysql_table: ById,
     pub mysql_column: ById,
@@ -126,13 +120,9 @@ impl Maps {
             constraints_of: ordered(&rows.constraints, |c| c.object, |c| f64::from(c.position)),
             constraint_columns_of: ordered(&rows.constraint_columns, |c| c.constraint, |c| f64::from(c.position)),
             dependencies_of: ordered(&rows.dependencies, |d| d.object, |d| f64::from(d.position)),
-            parameters_of: ordered(&rows.mysql_routine_parameters, |p| p.routine, |p| f64::from(p.position)),
             // filled by `with_partitions`: they index into the one vector of partitions
             partitions_of: Children::new(),
             subpartitions_of: Children::new(),
-            privileges_of: children(&rows.mysql_privileges, |p| p.grantee),
-            role_grants_of: children(&rows.mysql_role_grants, |g| g.grantee),
-            mysql_instance: by_id(&rows.mysql_instances, |r| r.id),
             mysql_database: by_id(&rows.mysql_databases, |r| r.id),
             mysql_table: by_id(&rows.mysql_tables, |r| r.id),
             mysql_column: by_id(&rows.mysql_columns, |r| r.id),

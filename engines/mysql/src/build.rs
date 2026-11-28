@@ -1963,7 +1963,6 @@ mod tests {
                 collation_name: None,
                 extra: String::new(),
                 column_comment: String::new(),
-                generation_expression: None,
                 srs_id: None,
             }],
             foreign_key_columns: vec![ForeignKeyColumn {

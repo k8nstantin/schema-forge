@@ -98,6 +98,20 @@ pub(crate) async fn identify(pool: &Pool) -> Result<Identity, EngineError> {
     })
 }
 
+/// Asks a server what it is, over a connection of its own, and lets it go.
+pub(crate) async fn identify_source(source: &Source) -> Result<Identity, EngineError> {
+    let pool = Pool::new(opts(source)?);
+    let identity = identify(&pool).await;
+    let _ = pool.disconnect().await;
+    identity
+}
+
+/// The server's host and port, for a message: never its user or its password.
+pub(crate) fn host(source: &Source) -> Result<String, EngineError> {
+    let opts = Opts::from_url(&source.url).map_err(|e| EngineError::Source(format!("the source's url: {e}")))?;
+    Ok(format!("{}:{}", opts.ip_or_hostname(), opts.tcp_port()))
+}
+
 /// What a read returns.
 #[derive(Debug)]
 pub(crate) struct Read {

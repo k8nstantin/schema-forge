@@ -202,7 +202,6 @@ pub(crate) struct Column {
     pub collation_name: Option<String>,
     pub extra: String,
     pub column_comment: String,
-    pub generation_expression: Option<String>,
     /// `SRS_ID` (8.0 and later), NULL before.
     pub srs_id: Option<i64>,
 }
@@ -663,7 +662,7 @@ impl Queries {
                  COLUMN_NAME AS column_name, COLUMN_DEFAULT AS column_default, IS_NULLABLE = 'YES' AS is_nullable, \
                  CAST(COLUMN_TYPE AS CHAR) AS column_type, CHARACTER_SET_NAME AS character_set_name, \
                  COLLATION_NAME AS collation_name, EXTRA AS extra, COLUMN_COMMENT AS column_comment, \
-                 GENERATION_EXPRESSION AS generation_expression, {srs} AS srs_id \
+                 {srs} AS srs_id \
                  FROM information_schema.COLUMNS WHERE TABLE_SCHEMA NOT IN {SYSTEM} \
                  ORDER BY TABLE_SCHEMA, TABLE_NAME, ORDINAL_POSITION"
             ),
