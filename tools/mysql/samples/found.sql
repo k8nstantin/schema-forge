@@ -19,6 +19,12 @@ CREATE VIEW labelled_customers AS
 CREATE VIEW a_active_emails AS
   SELECT email FROM active_customers;
 
+-- an account made locked and expired with no password and a plugin other than the default: on 8.0 and later it is read
+-- as a role (what CREATE ROLE makes), and its plugin must come back with it (the review of PR #172 found a role written
+-- as CREATE ROLE takes the server's default plugin); made here, before server-8.0.sql installs validate_password, which
+-- refuses such an account (live, 8.0.46, 8.4.13 and 9.7.4, 2026-11-28: ERROR 1819)
+CREATE USER 'legacy_role'@'%' IDENTIFIED WITH sha256_password ACCOUNT LOCK PASSWORD EXPIRE;
+
 -- a binary column's literal default (8.0 gives it as hex)
 CREATE TABLE codes (
   id INT NOT NULL,
