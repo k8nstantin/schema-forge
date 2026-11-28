@@ -11,7 +11,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from sf.schema import ROOT, cortex_sql, script  # noqa: E402
+from sf.owner_install_sql import ROOT, cortex_sql, script  # noqa: E402
 from sf.store_container import Store  # noqa: E402
 
 KEPT = os.path.join(ROOT, "schema", "dump", "cortex.sql")

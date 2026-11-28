@@ -9,7 +9,7 @@ import os
 import secrets
 import time
 
-from sf.fixture import in_turn
+from sf.cortex_test_fixture import in_turn
 
 MYSQL_SYSTEM = "('mysql', 'information_schema', 'performance_schema', 'sys')"
 

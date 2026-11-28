@@ -72,7 +72,7 @@ for i, (k, t, s) in enumerate(steps):
     g.box(k, 14 + i * 206, 70, 186, 60, f"{i + 1}. {t}", s, cls="pri" if i in (1, 3) else "eng", href=f"#step-{i + 1}")
 for (a, *_), (b, *_) in zip(steps, steps[1:]):
     g.arrow(a, b)
-g.text(520, 40, "tools/sf/plugin.py runs them; tools/mysql/mysql_plugin_load.py proves engine_mysql plugged in", "lb m", "middle")
+g.text(520, 40, "tools/sf/plugin_installer.py runs them; tools/mysql/mysql_plugin_load.py proves engine_mysql plugged in", "lb m", "middle")
 g.text(520, 166, "every plugin the same way: its namespace, its owner, its service account, its seeds", "lb", "middle")
 g.containers = set()
 plug_svg = g.render()

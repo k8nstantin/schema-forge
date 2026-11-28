@@ -15,7 +15,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from sf.fixture import in_turn, installed, new_design, plugin_turn  # noqa: E402
+from sf.cortex_test_fixture import in_turn, installed, new_design, plugin_turn  # noqa: E402
 
 DECLARED = ("plugins", "plugin_tables", "engines", "engine_versions", "engine_flavors", "object_kinds", "schema_migrations")
 MODEL = ("namespaces", "objects", "columns", "indexes", "index_parts", "constraints", "constraint_columns", "dependencies")

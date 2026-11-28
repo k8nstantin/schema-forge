@@ -8,7 +8,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from sf.schema import cortex_sql, owner, script  # noqa: E402
+from sf.owner_install_sql import cortex_sql, owner, script  # noqa: E402
 from sf.store_container import Failed, Store  # noqa: E402
 
 

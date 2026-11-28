@@ -11,7 +11,7 @@ checking the installed database is exactly the one the tools tested.
      cortex_service, cortex_agent, cortex_reader and each engine's <namespace>_service, each with a strong random
      password written only to the accounts file (mode 600), never printed
   4. makes the one database schema_forge, closed to everyone but the service accounts; loads the cortex as
-     cortex_owner; plugs every engine in (tools/sf/plugin.py: the five steps, each as its role)
+     cortex_owner; plugs every engine in (tools/sf/plugin_installer.py: the five steps, each as its role)
   5. checks it: every table, comment, function and plug of the cortex and of each engine; each service account signs in
      to schema_forge and reaches no other database; and the lock: pg_dump --schema-only of the installed database
      equals schema/dump/schema_forge.sql, the dump of the database CI built and tested (tools/local/installed_schema_lock.py)
@@ -30,7 +30,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, HERE)
-from sf.plugin import engine_folders, install_all, package  # noqa: E402
+from sf.plugin_installer import engine_folders, install_all, package  # noqa: E402
 
 ARGS = sys.argv[1:]
 

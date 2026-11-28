@@ -20,7 +20,7 @@ the agent's and the architect's, is checked against **rules**: the team's design
 > working prototype proved the whole loop (tag [`prototype`](https://github.com/k8nstantin/schema-forge/tree/prototype));
 > the design is on [the site](https://k8nstantin.github.io/schema-forge/).
 
-![Home: start a schema, open one, or manage your rules](docs/screenshots/home.jpg)
+![Home: start a schema, open one, or manage your rules](docs/screenshots/home_screen.jpg)
 
 ## What it does
 
@@ -76,7 +76,7 @@ and the system's checks, and is approved hard or soft.
 **The rules a schema follows, and what breaks them.** Every rule linked to the schema, how it holds, and what
 passes and fails on the schema as it is now.
 
-![The rules a schema follows, by pack](docs/screenshots/rules.jpg)
+![The rules a schema follows, by pack](docs/screenshots/schema_rules_screen.jpg)
 
 **Will it survive the move?** The PostgreSQL → Iceberg pack on a PostgreSQL schema: five columns would not cross
 cleanly, each named with the reason.

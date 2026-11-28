@@ -17,6 +17,33 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PRIVATE = r"core_manager|core_services|gdx_services|mq_services|sec_testdb|cr_debug|piaalcm|piaclws|GDXClients|ClientKey"
 NAMED_MD = {"README.md", "CONTRIBUTING.md", "CODE_OF_CONDUCT.md", "AGENTS.md", "CLAUDE.md", ".github/copilot-instructions.md"}
 GENERATED = ["site", "AGENTS.md", "CLAUDE.md", ".github/copilot-instructions.md"]
+# rule descriptive-names: a file's name says what it holds, never a bare generic word
+GENERIC = {"sql", "show", "build", "read", "load", "rows", "store", "types", "quote", "utils", "util", "common", "all",
+           "rules", "root", "model", "error", "errors", "brief", "lock", "lessons", "docs", "home", "template", "landing",
+           "reader", "writer", "roundtrip", "stored", "survey", "flavors", "dump", "ids", "history", "refusals", "samples",
+           "install", "qa", "cleanup", "containers", "licences", "objectives", "servers", "bell", "endpoint", "versions",
+           "connections", "engines", "market", "perspectives", "cdc", "mysql", "postgresql", "plugin", "fixture", "schema",
+           "catalog", "helpers", "misc", "data", "config", "index", "main", "lib", "check", "test", "tests", "mod", "owner"}
+# the names a tool or a hook finds by name, kept as they are
+NAMED_BY_TOOLS = {"lib.rs", "main.rs", "mod.rs", "__init__.py", "owner.toml", "README.md", "README.xml"}
+NAMED_PATHS = {"tools/check.py", ".github/ISSUE_TEMPLATE/config.yml"}
+
+
+def generic_names(files):
+    """Tracked files named with a bare generic word. Kept: the names tools find (Cargo, Python, the installer's
+    owner.toml, README), tools/check.py (the operator's hooks run it by path), GitHub's issue template config, the
+    generated site, and a schema folder's table files, each named exactly as the table it makes."""
+    out = []
+    for f in files:
+        name = os.path.basename(f)
+        stem = name.split(".")[0].lower()
+        if not f or f.startswith("site/") or name in NAMED_BY_TOOLS or f in NAMED_PATHS:
+            continue
+        if f.endswith(".sql") and "/schema/" in f"/{f}":
+            continue
+        if stem in GENERIC:
+            out.append(f)
+    return out
 
 
 def git(*args):
@@ -95,6 +122,12 @@ def main():
             except ET.ParseError as e:
                 fail(f"{f}: not XML ({e})")
     print("no stray Markdown; every XML file parses")
+
+    step("Descriptive names: no file named with a bare generic word (specs/build_rules.xml descriptive-names)")
+    bad = generic_names(git("ls-files", "--cached", "--others", "--exclude-standard").split("\n"))
+    if bad:
+        fail("\n".join(f"a generic name: {f}" for f in bad) + "\nname it for what it holds, with tools/rename_files.py")
+    print("every file named for what it holds")
 
     step("Generated files: the pages, the site and the agent files are what their sources render")
     r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "build_site.py")], cwd=ROOT, capture_output=True, text=True)

@@ -10,9 +10,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), "engines", "mysql"))
 import prototype_rows  # noqa: E402
-from sf.fixture import as_role, new_design, plugin_turn  # noqa: E402
-from sf.plugin import plug_folder  # noqa: E402
-from sf.schema import cortex_sql, script  # noqa: E402
+from sf.cortex_test_fixture import as_role, new_design, plugin_turn  # noqa: E402
+from sf.plugin_installer import plug_folder  # noqa: E402
+from sf.owner_install_sql import cortex_sql, script  # noqa: E402
 from sf.store_container import Store  # noqa: E402
 
 
