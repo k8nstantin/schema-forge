@@ -1095,7 +1095,12 @@ impl Builder {
                     }
                 })
             } else if head.partition_method.starts_with("LIST") {
-                Some(format!("IN ({})", head.partition_description.as_deref().unwrap_or("")))
+                Some(format!(
+                    "IN ({})",
+                    head.partition_description
+                        .as_deref()
+                        .ok_or_else(|| fail(format!("{what}: the partition {partition_name} has no description")))?
+                ))
             } else {
                 None
             };
@@ -1710,14 +1715,14 @@ impl Builder {
             let view = self.object(&ObjectKey::database(&v.table_schema, Kind::View, &v.table_name))?;
             let mut uses: Vec<(Name, Uuid)> = Vec::new();
             if !catalog.has_view_table_usage {
-                // 5.7: the `db`.`name` pairs of the definition read from outside its database that name a table or
-                // view of the catalog
+                // 5.7: the `db`.`name` pairs of the definition read from outside its database (every name qualified,
+                // its own database's among them) that name a table or view of the catalog
                 let show = catalog.shows.views.get(&Name {
                     database: v.table_schema.clone(),
                     name: v.table_name.clone(),
                 });
                 if let Some(show) = show {
-                    for found in DOTTED.captures_iter(&show.definition) {
+                    for found in DOTTED.captures_iter(&show.qualified) {
                         let name = Name {
                             database: found[1].replace("``", "`"),
                             name: found[2].replace("``", "`"),

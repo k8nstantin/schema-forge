@@ -741,6 +741,9 @@ pub(crate) struct ViewShow {
     /// The query after `AS`, without its `WITH ... CHECK OPTION`, and with the view's own database left out of every
     /// name (quirk view-qualified), so it is the query as written from inside the database.
     pub definition: String,
+    /// The same query as the server wrote it, read from outside its database: every name qualified by its database. On
+    /// 5.7, which has no `VIEW_TABLE_USAGE`, what the view reads is found here, its own database's names among them.
+    pub qualified: String,
 }
 
 /// Reads `SHOW CREATE VIEW`'s text of a view of `database`.
@@ -760,6 +763,7 @@ pub(crate) fn parse_view(create: &str, database: &str) -> Parsed<ViewShow> {
     Ok(ViewShow {
         algorithm,
         definition: unqualify(definition, database),
+        qualified: definition.to_string(),
     })
 }
 
