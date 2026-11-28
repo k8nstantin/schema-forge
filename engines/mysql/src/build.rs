@@ -1576,10 +1576,11 @@ impl Builder {
         }
         // proxy, never for the server's own accounts
         for p in &catalog.proxy_privs {
-            let (Some(grantee), Some(proxied)) = (
-                self.account(&p.user, &p.host, "a proxy privilege")?,
-                self.account(&p.proxied_user, &p.proxied_host, "a proxy privilege")?,
-            ) else {
+            // the server's own accounts are never a design's, and root may proxy the anonymous account, which is not one
+            let Some(grantee) = self.account(&p.user, &p.host, "a proxy privilege")? else {
+                continue;
+            };
+            let Some(proxied) = self.account(&p.proxied_user, &p.proxied_host, "a proxy privilege")? else {
                 continue;
             };
             self.push_privilege(
