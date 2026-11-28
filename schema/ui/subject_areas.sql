@@ -7,6 +7,7 @@ CREATE TABLE ui.subject_areas (
   colour     TEXT CHECK (colour ~ '^#[0-9a-f]{6}$'),                                                          -- the colour it is drawn in, as #rrggbb; NULL for the palette's next
   position   NUMERIC NOT NULL CHECK (position > 0),                                                           -- its place among its namespace's areas; one put between two takes their midpoint
   UNIQUE (design, id),
+  UNIQUE (design, id, namespace),
   UNIQUE (design, namespace, name) DEFERRABLE INITIALLY DEFERRED,
   UNIQUE (design, namespace, position) DEFERRABLE INITIALLY DEFERRED,
   FOREIGN KEY (design, namespace) REFERENCES cortex.namespaces (design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED
