@@ -1352,9 +1352,15 @@ name = "schema-forge"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "arrow-schema",
+ "async-trait",
  "clap",
+ "schema-forge-core",
+ "schema-forge-engine",
+ "schema-forge-engine-mysql",
  "schema-forge-store",
  "tokio",
+ "uuid",
 ]
 
 [[package]]
