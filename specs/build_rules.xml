@@ -13,7 +13,7 @@
   <rule id="the-schema-decides">
     <from>the operator, 2026-11-24: "at the core stands the database schema ... after we design the schema we lock it in so the coding agents have to fall into compliance"</from>
     <text>The schema folders (schema/cortex, schema/ui, engines/&lt;engine&gt;/schema, features/&lt;feature&gt;/schema) are the database. Code reads and writes the tables they declare, with the columns they declare, and nothing else; no code creates, alters or drops a table, a column, an index or a constraint but the store, which does it from these files alone, and no code works out at run time what a file declares. A table, a column or a value the schema has no place for is a stop, not a workaround.</text>
-    <breach>the store, which creates a database only from the schema folders and refuses a database whose tables, comments or rules differ from them; the spec check over the schema folders; review</breach>
+    <breach>the store, which creates a database only from the schema folders and refuses a database whose tables, comments or rules differ from them; the spec check over the schema folders, once built (decision rust-spec-check); review</breach>
   </rule>
 
   <rule id="the-database-enforces">
@@ -25,13 +25,13 @@
   <rule id="cortex-and-engines">
     <from>the operator, 2026-11-24: "a cortex schema global and schema per engine"; docs/engine_plugins.xml</from>
     <text>What every engine shares is the cortex's; what is one engine's alone is that engine's, in its own tables in its own crate, in its own namespace engine_&lt;engine&gt; (engine_mysql.tables). Shared code (the model, the interface, the store, the server, the canvas) never names an engine, an engine table or an engine column; an engine never writes a cortex table's rows but through the interface, and never another engine's.</text>
-    <breach>the architecture check (a database named outside its engine, an engine's table among them since each is named by its engine; and, from t03, every engine's field keys, kind ids, option keys, table and column names in shared code); the spec check (an engine table outside its engine's folder, or outside its engine's namespace); the kit</breach>
+    <breach>the architecture check (a database named outside its engine, an engine's table among them since each is named by its engine; and, from t03, every engine's field keys, kind ids, option keys, table and column names in shared code); the spec check once built (decision rust-spec-check: an engine table outside its engine's folder, or outside its engine's namespace); the kit</breach>
   </rule>
 
   <rule id="the-schema-grows-by-versions">
     <from>the operator, 2026-11-24: "whatever schema we design it has to be versioned and extendable to accommodate new features"</from>
     <text>The schema grows by versions, never by rewrites. A new feature is a new owner with its own namespace, folder, versions and rules, and never changes the cortex's tables; a change to a table adds, and a rename or removal takes two versions, the data moved in the first. No version is ever edited once shipped: its checksum refuses it.</text>
-    <breach>the store, which refuses a shipped version whose checksum changed and a database newer than its build; the upgrade test of every release from every earlier version; the spec check (a migration that drops or renames in the version that adds); review</breach>
+    <breach>the store, which refuses a shipped version whose checksum changed and a database newer than its build; the upgrade test of every release from every earlier version; the spec check once built (decision rust-spec-check: a migration that drops or renames in the version that adds); review</breach>
   </rule>
 
   <rule id="nothing-hardcoded">
