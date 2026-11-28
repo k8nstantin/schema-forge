@@ -6,7 +6,10 @@
 -- restore had undone, the undos among it included. Restore and branch switch are undos of the turns since the turn
 -- wanted, newest first, until none after it is in effect. It runs as the cortex's owner, the one generic writer of
 -- every engine's rows (decision plugin-writes): each plugin lets it write its tables for this alone, and only the app
--- and the agent may call it (they see every design).
+-- and the agent may call it (they see every design). A turn is undone only while every row it changed is still exactly
+-- as it left it: a row a later turn changed since would be overwritten by the inverse, so the undo is refused, naming
+-- that later turn, which is undone first (newest first, as restore does). An undo that put a row back as the older
+-- turn left it does not stop it.
 
 CREATE FUNCTION cortex.undo(turn uuid) RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, cortex AS $$
 DECLARE
@@ -17,6 +20,8 @@ DECLARE
   c     record;
   cols  text;
   n     integer := 0;
+  now   jsonb;
+  later uuid;
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM cortex.turns WHERE id = undo.turn AND state = 'committed') THEN
     RAISE EXCEPTION 'undo: turn % is not a committed turn', undo.turn;
@@ -24,6 +29,18 @@ BEGIN
   IF op IS NULL THEN
     RAISE EXCEPTION 'undo: outside an operation: set schema_forge.operation first' USING ERRCODE = 'insufficient_privilege';
   END IF;
+  -- every row the turn changed must be as the turn left it (its last image of the row; none when it deleted the row)
+  FOR c IN SELECT DISTINCT ON (r.tab, r.row_id) r.tab, r.row_id, r.after
+             FROM cortex.row_changes r JOIN cortex.operations o ON o.id = r.operation
+            WHERE o.turn = undo.turn ORDER BY r.tab, r.row_id, r.id DESC LOOP
+    EXECUTE format('SELECT to_jsonb(t) FROM %s t WHERE id = $1', c.tab) INTO now USING c.row_id;
+    IF now IS DISTINCT FROM c.after THEN
+      SELECT o.turn INTO later FROM cortex.row_changes r JOIN cortex.operations o ON o.id = r.operation
+       WHERE r.design = d AND r.tab = c.tab AND r.row_id = c.row_id AND o.turn <> undo.turn ORDER BY r.id DESC LIMIT 1;
+      RAISE EXCEPTION 'undo: turn % changed a row of % that turn % has changed since: undo turn % first', undo.turn, c.tab, later, later
+        USING ERRCODE = 'object_not_in_prerequisite_state';
+    END IF;
+  END LOOP;
   FOR c IN SELECT r.* FROM cortex.row_changes r JOIN cortex.operations o ON o.id = r.operation
             WHERE o.turn = undo.turn ORDER BY r.id DESC LOOP
     SELECT string_agg(quote_ident(attname), ', ' ORDER BY attnum) INTO cols FROM pg_attribute
