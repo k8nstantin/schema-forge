@@ -59,7 +59,7 @@
 
   <lesson id="samples-decide-proof" date="2026-11-28">
     <found>Every blocking bug of the first Rust build was in a feature no sample used: a read-only database holding a view, a view calling a function, a check or expression default holding a string, a binary default, bare partition names, a MERGE table across databases, a unique key named like a foreign key, a program under NO_BACKSLASH_ESCAPES, accounts with password hashes. A round trip proves only what its samples contain.</found>
-    <seen>PR #169's review; tools/mysql/samples/found.sql and found-8.0.sql now hold each case.</seen>
+    <seen>PR #169's review; tools/mysql/samples/review-regressions-mysql-5.7.sql and review-regressions-mysql-8.0.sql now hold each case.</seen>
     <does>A task's mapping names a sample for every fact it maps and every quirk it handles; a fact no sample exercises is listed in the PR as unproven. A bug found is first a sample, then a fix.</does>
   </lesson>
 

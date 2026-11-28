@@ -1,4 +1,4 @@
--- The server's own objects MySQL 8.0 and later add (loaded after server.sql): roles, a role granted with its admin
+-- The server's own objects MySQL 8.0 and later add (loaded after server-objects-mysql-5.7.sql): roles, a role granted with its admin
 -- option and made a default role, dynamic privileges, account policies 8.0 added, a spatial reference system, a
 -- resource group and a component.
 CREATE ROLE 'reader', 'writer';

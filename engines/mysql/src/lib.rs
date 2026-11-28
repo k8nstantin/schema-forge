@@ -8,16 +8,16 @@
 //!
 //! The only public item is [`Mysql`]; every other module is the crate's own, so the compiler reports what is dead.
 
-mod build;
-mod catalog;
-mod load;
-mod quote;
-mod read;
-mod rows;
-mod show;
-mod sql;
-mod store;
-mod types;
+mod catalog_rows;
+mod column_type_map;
+mod ddl_writer;
+mod design_loader;
+mod server_reader;
+mod show_create_parser;
+mod sql_quoting;
+mod store_rows;
+mod store_rows_builder;
+mod store_writer;
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -63,7 +63,7 @@ impl Engine for Mysql {
     }
 
     async fn probe(&self, store: &Store, source: &Source) -> Result<Probe, EngineError> {
-        let identity = read::identify_source(source).await?;
+        let identity = server_reader::identify_source(source).await?;
         // a version the cortex does not declare is refused before anything else is read
         let version = identity.version.design();
         let declared = declared_versions(store).await?;
@@ -89,13 +89,17 @@ impl Engine for Mysql {
     ) -> Result<ImportReport, EngineError> {
         // the server is read first, holding no transaction in the store
         let started = Instant::now();
-        let read = read::read(source).await?;
+        let read = server_reader::read(source).await?;
         let read_time = started.elapsed();
-        let rows = build::build(&read.catalog, &read.identity, design)?;
+        let rows = store_rows_builder::build(&read.catalog, &read.identity, design)?;
         let (objects, count) = (rows.objects.len(), rows.count());
         let started = Instant::now();
-        let summary = format!("imported {} from {}", read.identity.info.version, read::host(source)?);
-        let statements = store::store_rows(
+        let summary = format!(
+            "imported {} from {}",
+            read.identity.info.version,
+            server_reader::host(source)?
+        );
+        let statements = store_writer::store_rows(
             store,
             &Account::Plugin(NAMESPACE.into()),
             Arc::new(rows),
@@ -116,11 +120,11 @@ impl Engine for Mysql {
     }
 
     async fn write(&self, store: &Store, design: Uuid) -> Result<String, EngineError> {
-        let design = load::load(store, &Account::Plugin(NAMESPACE.into()), design).await?;
-        sql::write(&design)
+        let design = design_loader::load(store, &Account::Plugin(NAMESPACE.into()), design).await?;
+        ddl_writer::write(&design)
     }
 
     fn arrow_type(&self, column_type: &str) -> Mapped {
-        types::arrow_type(column_type)
+        column_type_map::arrow_type(column_type)
     }
 }

@@ -9,7 +9,7 @@ use schema_forge_engine::EngineError;
 use schema_forge_store::{Account, Store};
 use uuid::Uuid;
 
-use crate::rows::Loaded;
+use crate::store_rows::Loaded;
 
 /// A design as the writer reads it.
 #[derive(Debug)]

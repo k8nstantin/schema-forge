@@ -15,19 +15,19 @@ use regex::Regex;
 use schema_forge_engine::EngineError;
 use uuid::Uuid;
 
-use crate::catalog::{self, Catalog};
-use crate::quote;
-use crate::read::Identity;
-use crate::rows::{
+use crate::catalog_rows::{self, Catalog};
+use crate::server_reader::Identity;
+use crate::show_create_parser::{
+    AccountShow, ColumnShow, IndexShow, Name, PartitionOptions, RoutineKind, RoutineName, TableShow, UserName,
+};
+use crate::sql_quoting;
+use crate::store_rows::{
     ColumnRow, ConstraintColumnRow, ConstraintRow, DependencyRow, IndexPartRow, IndexRow, MysqlAccountRow,
     MysqlColumnRow, MysqlComponentRow, MysqlCompressionDictionaryRow, MysqlDatabaseRow, MysqlEventRow,
     MysqlIndexPartRow, MysqlIndexRow, MysqlInstanceRow, MysqlLibraryRow, MysqlLoadableFunctionRow, MysqlPartitionRow,
     MysqlPartitioningRow, MysqlPrivilegeRow, MysqlResourceGroupRow, MysqlRoleGrantRow, MysqlRoutineParameterRow,
     MysqlRoutineRow, MysqlServerRow, MysqlSpatialReferenceSystemRow, MysqlTableRow, MysqlTablespaceRow,
     MysqlTriggerRow, MysqlViewRow, NamespaceRow, ObjectRow, Rows,
-};
-use crate::show::{
-    AccountShow, ColumnShow, IndexShow, Name, PartitionOptions, RoutineKind, RoutineName, TableShow, UserName,
 };
 
 /// The engine's id in `cortex.engines`.
@@ -166,7 +166,7 @@ fn none_if_empty(text: &str) -> Option<String> {
 /// `root@localhost` as the statements write a definer: `root`@`localhost`.
 fn definer(text: &str) -> String {
     let (user, host) = text.rsplit_once('@').unwrap_or((text, ""));
-    format!("{}@{}", quote::ident(user), quote::ident(host))
+    format!("{}@{}", sql_quoting::ident(user), sql_quoting::ident(host))
 }
 
 /// A grantee as the privilege tables write it: `'user'@'host'`, a quote doubled.
@@ -358,7 +358,7 @@ impl Builder {
             lower_case_table_names: number(info.lower_case_table_names, "lower_case_table_names")?,
             sql_mode: info.sql_mode.clone(),
         });
-        let mut databases: Vec<&catalog::Schemata> = catalog.schemata.iter().collect();
+        let mut databases: Vec<&catalog_rows::Schemata> = catalog.schemata.iter().collect();
         databases.sort_by(|a, b| a.schema_name.cmp(&b.schema_name));
         for (n, d) in databases.into_iter().enumerate() {
             let id = Uuid::now_v7();
@@ -562,7 +562,7 @@ impl Builder {
 
     fn tables(&mut self, catalog: &Catalog) -> Result<(), EngineError> {
         // the columns of every table and view, by object
-        let mut by_object: BTreeMap<Name, Vec<&catalog::Column>> = BTreeMap::new();
+        let mut by_object: BTreeMap<Name, Vec<&catalog_rows::Column>> = BTreeMap::new();
         for c in &catalog.columns {
             by_object
                 .entry(Name {
@@ -572,7 +572,7 @@ impl Builder {
                 .or_default()
                 .push(c);
         }
-        let mut statistics: BTreeMap<Name, Vec<&catalog::Statistic>> = BTreeMap::new();
+        let mut statistics: BTreeMap<Name, Vec<&catalog_rows::Statistic>> = BTreeMap::new();
         for s in &catalog.statistics {
             statistics
                 .entry(Name {
@@ -582,7 +582,7 @@ impl Builder {
                 .or_default()
                 .push(s);
         }
-        let mut foreign_keys: BTreeMap<Name, Vec<&catalog::ForeignKeyColumn>> = BTreeMap::new();
+        let mut foreign_keys: BTreeMap<Name, Vec<&catalog_rows::ForeignKeyColumn>> = BTreeMap::new();
         for f in &catalog.foreign_key_columns {
             foreign_keys
                 .entry(Name {
@@ -592,7 +592,7 @@ impl Builder {
                 .or_default()
                 .push(f);
         }
-        let mut partitions: BTreeMap<Name, Vec<&catalog::Partition>> = BTreeMap::new();
+        let mut partitions: BTreeMap<Name, Vec<&catalog_rows::Partition>> = BTreeMap::new();
         for p in &catalog.partitions {
             partitions
                 .entry(Name {
@@ -650,8 +650,8 @@ impl Builder {
         &mut self,
         object: Uuid,
         name: &Name,
-        columns: &[&catalog::Column],
-        table: Option<&catalog::Table>,
+        columns: &[&catalog_rows::Column],
+        table: Option<&catalog_rows::Table>,
         show: Option<&TableShow>,
     ) -> Result<(), EngineError> {
         static ON_UPDATE: LazyLock<Regex> = LazyLock::new(|| {
@@ -660,7 +660,7 @@ impl Builder {
         static NOW_DEFAULT: LazyLock<Regex> = LazyLock::new(|| {
             Regex::new(r"(?i)^(current_timestamp|now)(\(\d*\))?$").expect("a pattern written in the source")
         });
-        let mut ordered: Vec<&&catalog::Column> = columns.iter().collect();
+        let mut ordered: Vec<&&catalog_rows::Column> = columns.iter().collect();
         ordered.sort_by_key(|c| c.ordinal_position);
         for c in ordered {
             let what = format!("column {}.{}.{}", name.database, name.name, c.column_name);
@@ -741,7 +741,13 @@ impl Builder {
         Ok(())
     }
 
-    fn make_table(&mut self, id: Uuid, name: &Name, t: &catalog::Table, show: &TableShow) -> Result<(), EngineError> {
+    fn make_table(
+        &mut self,
+        id: Uuid,
+        name: &Name,
+        t: &catalog_rows::Table,
+        show: &TableShow,
+    ) -> Result<(), EngineError> {
         let what = format!("table {}.{}", name.database, name.name);
         let options = create_options(t.create_options.as_deref().unwrap_or(""))?;
         let shown = &show.options;
@@ -798,20 +804,20 @@ impl Builder {
         table: Uuid,
         name: &Name,
         show: &TableShow,
-        statistics: &[&catalog::Statistic],
-        foreign_keys: &[&catalog::ForeignKeyColumn],
+        statistics: &[&catalog_rows::Statistic],
+        foreign_keys: &[&catalog_rows::ForeignKeyColumn],
         catalog: &Catalog,
     ) -> Result<(), EngineError> {
         let what = format!("table {}.{}", name.database, name.name);
         // each index's parts, by its name
-        let mut parts: BTreeMap<&str, Vec<&catalog::Statistic>> = BTreeMap::new();
+        let mut parts: BTreeMap<&str, Vec<&catalog_rows::Statistic>> = BTreeMap::new();
         for s in statistics {
             parts.entry(s.index_name.as_str()).or_default().push(s);
         }
         for list in parts.values_mut() {
             list.sort_by_key(|s| s.seq_in_index);
         }
-        let mut indexes: Vec<(i32, &IndexShow, &Vec<&catalog::Statistic>)> = Vec::new();
+        let mut indexes: Vec<(i32, &IndexShow, &Vec<&catalog_rows::Statistic>)> = Vec::new();
         for (index_name, list) in &parts {
             let position = show.indexes.iter().position(|i| i.name == *index_name).ok_or_else(|| {
                 fail(format!(
@@ -921,7 +927,7 @@ impl Builder {
             }
         }
         // foreign keys, in their order in SHOW CREATE TABLE
-        let mut by_name: BTreeMap<&str, Vec<&catalog::ForeignKeyColumn>> = BTreeMap::new();
+        let mut by_name: BTreeMap<&str, Vec<&catalog_rows::ForeignKeyColumn>> = BTreeMap::new();
         for f in foreign_keys {
             by_name.entry(f.constraint_name.as_str()).or_default().push(f);
         }
@@ -1012,7 +1018,7 @@ impl Builder {
         &mut self,
         table: Uuid,
         name: &Name,
-        rows: &[&catalog::Partition],
+        rows: &[&catalog_rows::Partition],
         show: &TableShow,
     ) -> Result<(), EngineError> {
         let what = format!("table {}.{}", name.database, name.name);
@@ -1073,7 +1079,8 @@ impl Builder {
             )));
         }
         for partition_name in order {
-            let mine: Vec<&&catalog::Partition> = rows.iter().filter(|r| r.partition_name == partition_name).collect();
+            let mine: Vec<&&catalog_rows::Partition> =
+                rows.iter().filter(|r| r.partition_name == partition_name).collect();
             let head = mine[0];
             let listed_here = shown
                 .partitions
@@ -1832,9 +1839,11 @@ fn i32_of(value: i64, what: &str) -> Result<i32, EngineError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalog::{ForeignKeyColumn, Partition, Routine, Schemata, Table, Trigger, Version};
-    use crate::read::ServerInfo;
-    use crate::show::{ColumnShow, PartitionShow, PartitioningShow, RoutineShow, SubpartitionShow, UnionTable};
+    use crate::catalog_rows::{ForeignKeyColumn, Partition, Routine, Schemata, Table, Trigger, Version};
+    use crate::server_reader::ServerInfo;
+    use crate::show_create_parser::{
+        ColumnShow, PartitionShow, PartitioningShow, RoutineShow, SubpartitionShow, UnionTable,
+    };
 
     fn identity() -> Identity {
         Identity {
@@ -1957,7 +1966,7 @@ mod tests {
         let mut catalog = Catalog {
             schemata: vec![schemata("shop")],
             tables: vec![table("shop", "child", "InnoDB")],
-            columns: vec![crate::catalog::Column {
+            columns: vec![crate::catalog_rows::Column {
                 table_schema: "shop".into(),
                 table_name: "child".into(),
                 ordinal_position: 1,
