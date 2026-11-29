@@ -77,7 +77,14 @@
       GET /api/designs/{design}/objects/{object}/sql: ObjectSql { sql } (step 4).
       POST /api/designs/{design}/canvas: one CanvasChange (Pin { object, drawing, family, centre, x, y }, Unpin { pin }, NewArea { namespace, name, colour }, Place { object, subject_area }, Unplace { object }, Note { namespace, object, body }, RemoveNote { note }) as one turn of kind edit: the app opens it as cortex_service, ui_service writes it as one operation, the app commits; answers the turn's number. The only write of this task.
       GET /api/bell (websocket): every committed turn as Ring { design, seq }, as the bell rings it.
-    Security (decision local-origin): it listens on 127.0.0.1 unless told otherwise; it makes a token at each launch and prints the canvas's address with it in the fragment (#token=...), which the browser never sends to a server; every API request carries it in the header X-Schema-Forge-Token, and the websocket, which a browser cannot give a header, in the subprotocol schema-forge.&lt;token&gt;; every request's Origin is the server's own: anything else is refused, before any read. The canvas is served from inside the binary (rust-embed of canvas/dist); the server compiles and its tests run without canvas/dist, serve answering the canvas's path with a page that says it is not built, so tools/app/app_proofs.py never needs Node; tools/ui/canvas_proofs.py builds the canvas first. Tests, against a store in a container: every route's answer for a design imported from a sample; a change committed by another session reaches the websocket and the next answer; the token and the Origin refused when wrong or missing; a canvas change undone by cortex.undo is gone from the next answer.</step>
+    Security (decision local-origin): it listens on 127.0.0.1 unless told otherwise; it makes a token at each launch and prints the canvas's address with it in the fragment (#token=...), which the browser never sends to a server; every API request carries it in the header X-Schema-Forge-Token, and the websocket, which a browser cannot give a header, in the subprotocol schema-forge.&lt;token&gt;; every request's Origin is the server's own: anything else is refused, before any read. The canvas is served from inside the binary (rust-embed of canvas/dist); the server compiles and its tests run without canvas/dist, serve answering the canvas's path with a page that says it is not built, so tools/app/app_proofs.py never needs Node; tools/ui/canvas_proofs.py builds the canvas first. Tests, against a store in a container: every route's answer for a design imported from a sample; a change committed by another session reaches the websocket and the next answer; the token and the Origin refused when wrong or missing; a canvas change undone by cortex.undo is gone from the next answer.
+    The turn lease (decision turn-lease) is built first, because a canvas change is three transactions over two accounts and must never leave its design held:
+- schema/cortex/migrations/4_turn_lease.sql (the cortex's version 4) adds cortex.turns.lease_until.
+- crates/core sets the lease when a turn opens, pushes it forward with each operation and by a heartbeat while a long operation runs, and ends a stale turn when it opens the next one: rejected with no operation, committed and undone with operations.
+- TurnHeld names the holder and when its lease ends.
+- schema-forge import holds its lease by the heartbeat.
+
+The upgrade is proven from a store installed by main at the cortex's version 3 (rule container-before-prod). The owner's desktop store is brought forward with --upgrade after the merge, and tools/local/store_drift_check.py then finds it equal to the repository.</step>
 
     <step n="6" name="the API's types">canvas/src/api.ts is generated from the server's OpenAPI by openapi-typescript, through a tool, and committed; the gate api-types regenerates it and fails on a difference (rule no-untyped).</step>
 
@@ -129,6 +136,13 @@
       <prove step="5">a request without the token is refused before any read</prove>
       <prove step="5">a request from another Origin is refused before any read</prove>
       <prove step="5">a canvas change is one turn of kind edit, and undoing it removes it from the next answer</prove>
+      <prove step="5">a turn opened carries a lease, and each operation of it pushes the lease forward</prove>
+      <prove step="5">a long operation keeps its turn's lease by its heartbeat</prove>
+      <prove step="5">a stale turn with no operation is rejected by the next opener, who opens theirs</prove>
+      <prove step="5">a stale turn with operations is committed and undone by the next opener, the design's model as before it</prove>
+      <prove step="5">the holder of a turn ended as stale is refused its next operation and its commit</prove>
+      <prove step="5">while a live turn holds the design, a second opener is told who holds it and until when</prove>
+      <prove step="5">the upgrade from a store installed at the cortex's version 3 adds the lease, the design's model unchanged to the byte</prove>
       <prove step="7">the same design gives the same picture</prove>
       <prove step="7">a pin moves only its table</prove>
       <prove step="8">the imported design opens, every table of the samples is listed, and a table's columns and SQL show</prove>

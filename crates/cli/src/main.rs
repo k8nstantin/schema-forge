@@ -585,6 +585,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs a store in a container: python3 tools/app/app_proofs.py runs it"]
     async fn a_failed_import_leaves_its_turn_rejected_and_the_design_free_for_the_next_turn() {
         let cortex = cortex();
         let engine = Test(Imports::Fails);
@@ -619,6 +620,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs a store in a container: python3 tools/app/app_proofs.py runs it"]
     async fn when_the_commit_of_a_successful_import_fails_the_design_the_command_made_is_removed() {
         let cortex = cortex();
         // an engine whose import ends the turn itself, so the command's own commit finds no open turn

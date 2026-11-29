@@ -95,6 +95,7 @@ fn code(e: &CoreError) -> Option<&str> {
 }
 
 #[tokio::test]
+#[ignore = "needs a store in a container: python3 tools/app/app_proofs.py runs it"]
 async fn a_turn_commits_with_its_number() {
     let c = cortex();
     let d = design(&c).await;
@@ -111,6 +112,7 @@ async fn a_turn_commits_with_its_number() {
 }
 
 #[tokio::test]
+#[ignore = "needs a store in a container: python3 tools/app/app_proofs.py runs it"]
 async fn a_second_open_turn_is_refused_and_names_who_holds_it() {
     let c = cortex();
     let d = design(&c).await;
@@ -137,6 +139,7 @@ async fn a_second_open_turn_is_refused_and_names_who_holds_it() {
 }
 
 #[tokio::test]
+#[ignore = "needs a store in a container: python3 tools/app/app_proofs.py runs it"]
 async fn an_operation_failing_midway_leaves_nothing() {
     let c = cortex();
     let d = design(&c).await;
@@ -176,6 +179,7 @@ async fn an_operation_failing_midway_leaves_nothing() {
 }
 
 #[tokio::test]
+#[ignore = "needs a store in a container: python3 tools/app/app_proofs.py runs it"]
 async fn the_operation_never_outlives_its_transaction_on_a_pooled_connection() {
     // one connection, so the write after the operation gets the very connection the operation used
     let c = Cortex::new(Store::new(endpoint(), accounts()).with_pool_size(1));
@@ -205,6 +209,7 @@ async fn the_operation_never_outlives_its_transaction_on_a_pooled_connection() {
 }
 
 #[tokio::test]
+#[ignore = "needs a store in a container: python3 tools/app/app_proofs.py runs it"]
 async fn two_writers_at_once_are_retried_and_both_land() {
     let c = cortex();
     let d = design(&c).await;
@@ -258,6 +263,7 @@ async fn two_writers_at_once_are_retried_and_both_land() {
 }
 
 #[tokio::test]
+#[ignore = "needs a store in a container: python3 tools/app/app_proofs.py runs it"]
 async fn a_plugin_writes_its_operation_whole() {
     let c = cortex();
     let d = design(&c).await;
@@ -326,6 +332,7 @@ async fn a_plugin_writes_its_operation_whole() {
 }
 
 #[tokio::test]
+#[ignore = "needs a store in a container: python3 tools/app/app_proofs.py runs it"]
 async fn each_account_is_refused_what_is_not_its_work() {
     let c = cortex();
     let d = design(&c).await;
@@ -384,6 +391,7 @@ async fn each_account_is_refused_what_is_not_its_work() {
 }
 
 #[tokio::test]
+#[ignore = "needs a store in a container: python3 tools/app/app_proofs.py runs it"]
 async fn a_turn_with_operations_is_not_rejected() {
     let c = cortex();
     let d = design(&c).await;
@@ -394,6 +402,7 @@ async fn a_turn_with_operations_is_not_rejected() {
 }
 
 #[tokio::test]
+#[ignore = "needs a store in a container: python3 tools/app/app_proofs.py runs it"]
 async fn undo_is_exact_and_undoing_it_is_a_redo() {
     let c = cortex();
     let d = design(&c).await;
@@ -424,6 +433,7 @@ async fn undo_is_exact_and_undoing_it_is_a_redo() {
 }
 
 #[tokio::test]
+#[ignore = "needs a store in a container: python3 tools/app/app_proofs.py runs it"]
 async fn restore_comes_back_exactly_across_undos_and_restores() {
     let c = cortex();
     let d = design(&c).await;
@@ -452,6 +462,7 @@ async fn restore_comes_back_exactly_across_undos_and_restores() {
 }
 
 #[tokio::test]
+#[ignore = "needs a store in a container: python3 tools/app/app_proofs.py runs it"]
 async fn a_locked_version_holds_the_models_hash() {
     let c = cortex();
     let d = design(&c).await;
@@ -483,6 +494,7 @@ async fn ring_of(bell: &mut Bell, design: Uuid) -> Ring {
 }
 
 #[tokio::test]
+#[ignore = "needs a store in a container: python3 tools/app/app_proofs.py runs it"]
 async fn the_bell_rings_every_commit() {
     let c = cortex();
     let mut bell = Bell::listen(&endpoint(), &accounts(), &Account::Reader, BellOptions::default())
@@ -502,6 +514,7 @@ async fn the_bell_rings_every_commit() {
 }
 
 #[tokio::test]
+#[ignore = "needs a store in a container: python3 tools/app/app_proofs.py runs it"]
 async fn the_bell_catches_up_after_its_connection_is_killed() {
     let c = cortex();
     let name = format!("bell-test-{}", Uuid::now_v7().simple());
@@ -556,6 +569,7 @@ async fn the_bell_catches_up_after_its_connection_is_killed() {
 }
 
 #[tokio::test]
+#[ignore = "needs a store in a container: python3 tools/app/app_proofs.py runs it"]
 async fn a_statement_running_past_the_endpoint_s_statement_timeout_is_cancelled_with_sqlstate_57014() {
     let mut endpoint = endpoint();
     endpoint.statement_timeout = Duration::from_millis(300);
@@ -573,6 +587,7 @@ async fn a_statement_running_past_the_endpoint_s_statement_timeout_is_cancelled_
 }
 
 #[tokio::test]
+#[ignore = "needs a store in a container: python3 tools/app/app_proofs.py runs it"]
 async fn after_a_failed_read_on_a_pool_of_one_connection_the_next_read_on_it_succeeds() {
     let store = Store::new(endpoint(), accounts()).with_pool_size(1);
     let failed = store
@@ -592,6 +607,7 @@ async fn after_a_failed_read_on_a_pool_of_one_connection_the_next_read_on_it_suc
 }
 
 #[tokio::test]
+#[ignore = "needs a store in a container: python3 tools/app/app_proofs.py runs it"]
 async fn the_store_is_the_schema_this_binary_was_built_from_object_by_object_as_each_account_of_the_cortex_reads_it() {
     // the startup check (decision schema-dump): every object of the store app_proofs installed, compared with the
     // inventory built into the binary, read as each account of the cortex

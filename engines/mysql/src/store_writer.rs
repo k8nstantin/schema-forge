@@ -507,6 +507,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs a store in a container: python3 tools/app/app_proofs.py runs it"]
     async fn an_import_s_importreport_statements_is_at_most_the_number_of_destination_tables_plus_two_however_many_objects()
      {
         let accounts = Accounts::read(Path::new(&env("SF_TEST_ACCOUNTS"))).expect("the accounts file");
