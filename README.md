@@ -32,6 +32,12 @@ the agent's and the architect's, is checked against **rules**: the team's design
 - **Written back identically.** `schema-forge write` gives the SQL that makes it again. Proven on every pull request:
   import from one server, write into a fresh one, import that, and the two designs and every object's `SHOW CREATE`
   are identical, on all seven servers.
+- **A store that always matches the repository.** `tools/local/schema_forge_install.py` installs the `schema_forge`
+  database, and `--upgrade` brings an installed one forward, migration by migration, proven from stores each installed
+  by an earlier release. Every one of its 1,631 objects (tables, columns, keys, indexes, functions, triggers, policies,
+  grants, comments and the rows the repository writes) is compared with the repository: `schema-forge check` names any
+  that differs, `import` and `write` refuse a store that differs, and `tools/local/store_drift_check.py` writes a log of
+  every object to review.
 
 ## What it will do
 
@@ -275,11 +281,14 @@ The database is **designed first and locked**, so coding agents fall into it ins
 - **Every change is logged.** One trigger logs every row change of the cortex and of every plugin under the operation
   of a turn, before and after: undo, restore and branch switch are the same for every engine, a change outside a turn
   is refused, and nobody rewrites the log.
-- **Proven, not claimed.** Every property is a tool in the repository that CI runs on every pull request: the cortex's
-  load, ids, dump, history, refusals and privileges; each engine's round trip of every object of every version through
-  the store, identical.
-- **It grows by versions.** Each owner versions its own tables; every change adds, a rename takes two versions, and
-  every release upgrades a database of every earlier version. A new database or feature starts from
+- **Proven, not claimed.** Every property is a tool in the repository that CI runs on every pull request, and every
+  day on main: the cortex's load, ids, dump, history, refusals and privileges; the install and its upgrade from real
+  earlier releases; every object of the installed store against the repository; each engine's round trip of every
+  object of every version through the store, identical.
+- **It grows by versions.** Each owner versions its own tables. Version 1 is frozen, and every change after it is a
+  migration, recorded in the store with its checksum; every change adds, and a rename takes two versions. Every
+  release upgrades a database of every earlier version, proven from a store each earlier release installed, and the
+  upgraded store is identical to a fresh one, object by object. A new database or feature starts from
   [the owner template](https://k8nstantin.github.io/schema-forge/doc-owner-template.html): five table shapes, rules, migrations, proved on PostgreSQL.
 - **Ready to be talked to.** An `insight` layer (dependencies, annotations, embeddings) lets a person or an agent
   search and question a design through the MCP, in plain words.
@@ -287,8 +296,9 @@ The database is **designed first and locked**, so coding agents fall into it ins
 ### Constraints are the coding agent's harness
 
 SchemaForge is built with coding agents, and the schema came first: designed, reviewed and locked before the first
-line of app code. Today `schema_forge` holds 45 tables with 100 foreign keys (87 of them checked at commit), 164 CHECK
-constraints and 112 primary and unique keys (counted in [schema/dump/schema_forge.sql](schema/dump/schema_forge.sql)).
+line of app code. Today `schema_forge` holds 51 tables with 116 foreign keys (103 of them checked at commit), 184 CHECK
+constraints and 133 primary and unique keys (counted in
+[schema/dump/schema_forge_inventory.tsv](schema/dump/schema_forge_inventory.tsv), every object of the store CI builds).
 Every line an agent writes has to fit through them. A prompt can be misread and a README skipped; a foreign key cannot.
 
 - **Half a change never lands.** A test writes a namespace, then an object of a kind its engine does not have: the
@@ -301,7 +311,9 @@ Every line an agent writes has to fit through them. A prompt can be misread and 
 - **No keys, no plugin.** Plugging an engine in checks that each of its tables has a foreign key to the cortex table it
   extends; a plugin without them does not install.
 - **One writer at a time.** A unique index allows one open turn per design: a second agent is refused, and told who
-  holds the design and since when.
+  holds the design and since when. A turn holds its design only while its holder is alive: it carries a lease its
+  holder renews, and a turn left by a process that died is ended by the next writer, its work undone and recoverable
+  (decision `turn-lease`, built with the canvas).
 - **The error is the instruction.** A refusal names the constraint and the rule it broke, which is what an agent needs
   to fix its own work. While the store was built, the database refused the agent's own code when it asked a plugin's
   account to read a table that account may not see: one message, one fix.
@@ -327,7 +339,7 @@ each with its own issue, ETA, branch and PR, merged before the next starts and d
 | 3 | `engine_mysql`: MySQL 5.7, 8.0, 8.4, 9.7 and its subsets Percona Server, Cloud SQL, RDS and Aurora | [#140](https://github.com/k8nstantin/schema-forge/issues/140) | 2026-11-27 18:00 | merged ([#149](https://github.com/k8nstantin/schema-forge/pull/149), [#151](https://github.com/k8nstantin/schema-forge/pull/151), [#152](https://github.com/k8nstantin/schema-forge/pull/152)) |
 | 4 | The app's store and core in Rust: turns, undo, the turn bell, `schema-forge check` | [#155](https://github.com/k8nstantin/schema-forge/issues/155) | 2026-11-29 06:00 | merged ([#163](https://github.com/k8nstantin/schema-forge/pull/163)) |
 | 5 | The `Engine` trait, and `engine_mysql` in Rust (the Python kept as its oracle); import and write | [#156](https://github.com/k8nstantin/schema-forge/issues/156) | 2026-12-01 06:00 | merged ([#171](https://github.com/k8nstantin/schema-forge/pull/171), [#172](https://github.com/k8nstantin/schema-forge/pull/172), [#173](https://github.com/k8nstantin/schema-forge/pull/173)) |
-| 6 | The `ui` schema, `schema-forge serve` read-only, and the React and TypeScript canvas that draws a design, live | [#158](https://github.com/k8nstantin/schema-forge/issues/158) | 2026-12-03 06:00 | next |
+| 6 | The `ui` schema, `schema-forge serve` read-only, and the React and TypeScript canvas that draws a design, live | [#158](https://github.com/k8nstantin/schema-forge/issues/158) | 2026-12-03 06:00 | under way: `ui` and the upgrade ([#180](https://github.com/k8nstantin/schema-forge/pull/180), [#181](https://github.com/k8nstantin/schema-forge/pull/181)), the store kept equal to the repository ([#182](https://github.com/k8nstantin/schema-forge/pull/182), [#183](https://github.com/k8nstantin/schema-forge/pull/183)) |
 | 7 | The server whole: the write routes, the MCP for agents, read-only SQL on Apache DataFusion | [#157](https://github.com/k8nstantin/schema-forge/issues/157) | 2026-12-05 06:00 | after #158 |
 | 8 | Editing on the canvas: a complete product on its first engine | [#159](https://github.com/k8nstantin/schema-forge/issues/159) | 2026-12-07 06:00 | after #157 |
 | 9 | `engine_postgresql`: PostgreSQL 15 to 18 and its subsets Cloud SQL, RDS, Aurora and AlloyDB | [#141](https://github.com/k8nstantin/schema-forge/issues/141) | 2026-12-10 06:00 | after #159 |
@@ -348,6 +360,18 @@ colliding are retried and both land; a plugin's operation lands whole as its own
 what is not its work; undo, redo and restore come back exactly, across undos and restores, by the model's hash; a
 locked version holds that hash; the bell hears every commit and catches up after its connection is killed. And
 `schema-forge check` signs in as every account.
+
+What objective 5 proved: the `Engine` trait and its registry, and `engine_mysql` in Rust, read from MySQL's own
+catalog. Every object of all seven servers is imported, written into a fresh server and imported again, and the two
+designs and every object's `SHOW CREATE` and `SHOW GRANTS` are identical. An import of any size takes at most one
+statement per table it fills, plus two to open its operation, and a failed import leaves its turn rejected and the
+design free.
+
+What objective 6 has proved so far: `ui`, the canvas's own state, plugs in like any plugin, its account reading every
+design and writing only its own rows, which go with their table and come back on undo. `--upgrade` brings an
+installed store forward, proven from stores installed by earlier releases (one of them reproducing the owner's own
+store, which kept an old function after an upgrade until the fix). The installed store is compared with the
+repository object by object, at install, by `schema-forge check`, and every day in CI.
 
 Apache Iceberg, BigQuery, Snowflake, ClickHouse and others come after them.
 

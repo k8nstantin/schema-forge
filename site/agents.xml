@@ -27,6 +27,8 @@
     </queued>
     <design about="Waiting for a design session with the maintainer: bring your view to Discussions.">
       <decision id="operation-kinds" closes-before="o8"/>
+      <decision id="history-growth" closes-before="o8"/>
+      <decision id="design-hash-in-database" closes-before="after-o11"/>
       <decision id="bundled-start" closes-before="after-o11"/>
       <decision id="mcp-schema" closes-before="after-o11"/>
       <decision id="rules-tables" closes-before="after-o11"/>
@@ -135,6 +137,8 @@
   </database>
   <open>
     <decision id="operation-kinds" closes-before="o8">The operation kinds (add_table, rename_column and the rest), what each changes and how the agent calls it.</decision>
+    <decision id="history-growth" closes-before="o8">cortex.row_changes keeps every changed row whole (to_jsonb), one log row per row changed, so an import of 2,608 objects writes some 20,000 to 50,000 (an outside review, 2026-11-29). That is what makes undo exact and the canvas's changes route possible, but it grows without end. It closes before editing (o8), measured first on the generated 2,608-object design, deciding three things: whether every turn is kept or the turns before the newest locked version are squashed; whether an import is kept as one image per row of the design; and what undo means past what was squashed.</decision>
+    <decision id="design-hash-in-database" closes-before="after-o11">Locking a version reads every table of the design into the app as JSON, one query per table in turn, and hashes it there (crates/core/src/design_model.rs; an outside review, 2026-11-29). That is correct, and slow on a large design. When speed is taken up, the hash is worked out in PostgreSQL over the same bytes, and proved equal to the app's. Correctness first: nothing changes before then.</decision>
     <decision id="bundled-start" closes-before="after-o11">Parked by the owner on 2026-11-27: a one-command start, the schema-forge binary running its own PostgreSQL 18 (decision postgresql-bundled) so a user needs no DBA install, no superuser and no accounts file. Not scheduled; until it is, SchemaForge is installed by a DBA with tools/local/schema_forge_install.py.</decision>
     <decision id="mcp-schema" closes-before="after-o11">When the MCP is served over HTTP, a schema of its own, mcp, plugged in like ui with mcp_owner and mcp_service, holding only what the cortex has no place for: the clients allowed to connect (token hashes, never tokens; scopes; revocation) and an audit of every tool call, reads and refusals included. Never design data: what an agent changes stays in the cortex's turns, operations and log; sessions stay in the server's memory. Over stdio (decision mcp-stdio) it needs none.</decision>
     <decision id="rules-tables" closes-before="after-o11">The tables of the rules: their links on the hierarchy, groups, exceptions, packs and findings (docs/design_rules.xml), as their own owner and namespace in schema_forge; the integrity rules on ice in lab/on-ice/rules return with them, each checking only the designs a commit changed.</decision>

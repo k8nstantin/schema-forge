@@ -45,7 +45,11 @@ PILL = {"done": ("ok", "done"), "open": ("open", "open"), "next": ("next", "next
 def state_cell(t):
     cls, word = PILL.get(t.get("state"), ("open", t.get("state") or "?"))
     prs = " ".join(f'<a href="%REPO%/pull/{p}">#{p}</a>' for p in (t.get("prs") or "").split())
-    return f'<span class="pill {cls}">{word}</span>' + (f' <span class="small">{prs}</span>' if prs else f' <span class="small">due {e(t.get("eta") or "")}</span>')
+    if t.get("state") == "done":
+        return f'<span class="pill {cls}">{word}</span>' + (f' <span class="small">{prs}</span>' if prs else "")
+    # an objective under way keeps its due date beside the pull requests merged for it so far
+    return (f'<span class="pill {cls}">{word}</span> <span class="small">due {e(t.get("eta") or "")}'
+            + (f'; merged so far {prs}' if prs else "") + '</span>')
 
 
 rows = "".join(

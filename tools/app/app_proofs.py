@@ -8,8 +8,11 @@
   5. build: the workspace, from the committed Cargo.lock
   6. a store: PostgreSQL 18 in a container, schema_forge installed as the installer makes it (the cortex and every
      engine package), every service account with its own random password, written to an accounts file (mode 600)
-  7. tests: cargo test on every crate against that store (SF_TEST_* name it)
-  8. the binary: schema-forge check signs in as every account and reports
+  7. tests: first a plain cargo test, as a contributor runs it with no store (every test that needs one is marked
+     #[ignore] and skipped, none panics); then every test on every crate against that store (SF_TEST_* name it,
+     --include-ignored runs the store's tests too)
+  8. the binary: schema-forge check signs in as every account, and compares every object of the store with the
+     schema it was built from
   9. the store dropped, its volume with it (--keep leaves it running and prints how to reach it)
 
   python3 tools/app/app_proofs.py [--update-lock] [--lint] [--test NAME] [--keep]
@@ -84,9 +87,13 @@ def main():
             f.write("".join(f"{a.upper()}_PASSWORD={p}\n" for a, p in passwords.items()))
         print(f"  pass  installed on 127.0.0.1:{store.port}: the cortex and {', '.join(plugins)}; {len(accounts)} accounts", flush=True)
         env = {"SF_TEST_HOST": "127.0.0.1", "SF_TEST_PORT": store.port, "SF_TEST_ACCOUNTS": path, "SF_TEST_CONTAINER": store.name}
+        # a plain cargo test, as a contributor runs it with no store: every test that needs one is ignored, none panics
+        results.append(("tests without a store", run("tests without a store", ["cargo", "test", "--workspace", "--locked"])))
         test = ["cargo", "test", "--workspace", "--locked"]
         if "--test" in ARGS:
             test += [ARGS[ARGS.index("--test") + 1]]
+        # the tests that need a store are #[ignore]d, so a plain cargo test runs the pure ones alone; here the store is up
+        test += ["--", "--include-ignored"]
         results.append(("tests", run("tests", test, env)))
         results.append(("schema-forge check", run("schema-forge check", ["cargo", "run", "--quiet", "--locked", "--bin", "schema-forge", "--", "check",
                                                                        "--host", "127.0.0.1", "--port", store.port, "--accounts-file", path])))

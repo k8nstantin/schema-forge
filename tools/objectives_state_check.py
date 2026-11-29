@@ -12,6 +12,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 import xml.etree.ElementTree as ET
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -19,10 +20,16 @@ REPO = "k8nstantin/schema-forge"
 
 
 def gh(*args):
-    r = subprocess.run(["gh", *args, "-R", REPO], capture_output=True, text=True)
-    if r.returncode:
-        raise SystemExit(f"gh {' '.join(args)}: {r.stderr.strip()[:200]}")
-    return json.loads(r.stdout)
+    """One gh call. GitHub's API sometimes answers a gateway error (HTTP 502, 503, 504) for a moment; that call is tried
+    again, up to five times in all, a little longer apart each time. Any other failure stops at once."""
+    for attempt in range(5):
+        r = subprocess.run(["gh", *args, "-R", REPO], capture_output=True, text=True)
+        if r.returncode == 0:
+            return json.loads(r.stdout)
+        if not any(f"HTTP {code}" in r.stderr for code in (502, 503, 504)) or attempt == 4:
+            raise SystemExit(f"gh {' '.join(args)}: {r.stderr.strip()[:200]}")
+        print(f"note  gh {' '.join(args)}: {r.stderr.strip()[:80]}; trying again ({attempt + 2} of 5)", flush=True)
+        time.sleep(2 * (attempt + 1))
 
 
 def main():
