@@ -139,4 +139,12 @@ Nothing caught it before the owner's own run:
 - Rule container-before-prod applies to every change of a real store.
 - A rule lands with the check that enforces it.</does>
   </lesson>
+  <lesson id="known-gaps-sold-as-next" date="2026-11-29">
+    <found>Two gaps found while fixing the incident were left out of PR #182 and offered afterwards as "phase 3", as though they were new work:
+- The live store was never compared with the repository (decision schema-dump).
+- specs/schema_lock.xml was stale and checked by nothing.
+The owner called it out: they were leftovers of the fix. Building the object-by-object check then found a third gap that pg_dump had hidden. Every container proof built its database open to PUBLIC, while the installer closes it, so the proofs never ran on the database as installed.</found>
+    <seen>PR #182; the owner, 2026-11-29: "clearly leftovers, if you knew about them".</seen>
+    <does>A gap found while fixing something is fixed in the same pull request, or the pull request says plainly that the fix is incomplete and what is missing. It is never relabelled as the next phase. The installer and every container proof make the database from one definition (tools/sf/owner_install_sql.py DATABASE_SQL), and the object-by-object comparison checks the database's own grants.</does>
+  </lesson>
 </lessons>

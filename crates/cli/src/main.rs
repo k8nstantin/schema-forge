@@ -1,5 +1,7 @@
-//! `schema-forge`, the one binary. `check` signs in to `schema_forge` as every account in the accounts file and reports;
-//! `import` reads a live server into a new design as one import turn; `write` prints a design's SQL.
+//! `schema-forge`, the one binary. `check` signs in to `schema_forge` as every account in the accounts file and
+//! compares every object of the store with the schema the binary was built from (decision schema-dump); `import`
+//! reads a live server into a new design as one import turn; `write` prints a design's SQL. `import` and `write`
+//! first compare the store the same way and do nothing on a store that differs.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -10,7 +12,7 @@ use clap::{Parser, Subcommand};
 use schema_forge_core::{Cortex, NewDesign, Turn, TurnKind};
 use schema_forge_engine::{Engine, ImportReport, Registry, Source};
 use schema_forge_engine_mysql::Mysql;
-use schema_forge_store::{Account, Accounts, Endpoint, Store, Tls};
+use schema_forge_store::{Account, Accounts, Endpoint, Store, Tls, Verdict, built_objects};
 
 #[derive(Parser)]
 #[command(
@@ -207,6 +209,7 @@ async fn import(
         .get(engine)
         .ok_or_else(|| anyhow!("no engine {engine}: this binary holds {}", held.join(", ")))?;
     let cortex = Cortex::new(store(host, port, accounts_file)?);
+    in_sync(cortex.store(), &Account::Service).await?;
     let done = run_import(&cortex, engine, &request).await?;
     let r = &done.report;
     println!(
@@ -316,6 +319,7 @@ async fn write(
     accounts_file: &str,
 ) -> anyhow::Result<bool> {
     let store = store(host, port, accounts_file)?;
+    in_sync(&store, &Account::Reader).await?;
     let (id, engine) = store
         .read(&Account::Reader, async |tx| {
             Ok(tx
@@ -390,7 +394,63 @@ async fn check(host: String, port: u16, accounts_file: &str, tls: bool) -> anyho
         held.len() - failed,
         held.len()
     );
-    Ok(failed == 0)
+    let reader = [Account::Reader, Account::Service, Account::Agent]
+        .into_iter()
+        .find(|a| held.contains(a));
+    let clean = match reader {
+        Some(account) => report_drift(&store, &account).await?,
+        None => {
+            println!("FAIL  drift: the accounts file holds none of the cortex's accounts, which read every object");
+            false
+        }
+    };
+    Ok(failed == 0 && clean)
+}
+
+/// The startup check (decision schema-dump): every object of the store compared with the schema this binary was
+/// built from (`schema/dump/schema_forge_inventory.tsv`), each one that differs printed with both sides. True when
+/// none differs. Nothing is repaired.
+async fn report_drift(store: &Store, account: &Account) -> anyhow::Result<bool> {
+    let drift = store.drift(account).await?;
+    for d in &drift.differences {
+        let verdict = match d.verdict {
+            Verdict::Differs => "differs",
+            Verdict::Missing => "missing from the store:",
+            Verdict::Extra => "extra in the store:",
+        };
+        println!("  FAIL  {verdict} {} {}", d.kind, d.name);
+        if let Some(built) = &d.built {
+            println!("          built:  {built}");
+        }
+        if let Some(found) = &d.store {
+            println!("          store:  {found}");
+        }
+    }
+    println!(
+        "{}  drift: {} objects of the store compared one by one with the schema this binary was built from ({} built in): {} differ",
+        if drift.is_clean() { "pass" } else { "FAIL" },
+        drift.checked,
+        built_objects(),
+        drift.differences.len()
+    );
+    Ok(drift.is_clean())
+}
+
+/// Before a command works on the store: the store must be the schema this binary was built from, object by object;
+/// else the command does nothing and says so (`schema-forge check` names every object that differs).
+async fn in_sync(store: &Store, account: &Account) -> anyhow::Result<()> {
+    let drift = store.drift(account).await?;
+    if drift.is_clean() {
+        return Ok(());
+    }
+    let first = &drift.differences[0];
+    Err(anyhow!(
+        "the store is not the schema this binary was built from: {} of {} objects differ, the first {} {}; nothing done (schema-forge check names every one)",
+        drift.differences.len(),
+        drift.checked,
+        first.kind,
+        first.name
+    ))
 }
 
 #[cfg(test)]

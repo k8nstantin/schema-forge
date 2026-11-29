@@ -4,6 +4,10 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+  # every day on main as well (decision schema-dump): a store built from the repository that comes out other than
+  # the kept dump and inventory fails, though nothing was pushed (a new PostgreSQL 18 image, a runner change)
+  schedule:
+    - cron: "17 5 * * *"
 
 jobs:
   check:
