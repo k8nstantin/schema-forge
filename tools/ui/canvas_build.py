@@ -3,6 +3,9 @@
 
   --versions   the newest release on npm of each package the canvas may use, with its licence (rule no-guess)
   --install    npm ci: the packages exactly as canvas/package-lock.json pins them
+  --relock     canvas/package-lock.json written afresh, from no node_modules: npm leaves the other platforms' optional
+               packages out of a lock written over an installed tree (a Mac's lock then lacks Linux's lightningcss,
+               and CI's build fails); commit the lock it writes
   --types      canvas/src/api.ts generated from the server's OpenAPI (schema-forge openapi) by openapi-typescript
   --api-check  the generated types compared with the committed file: a difference fails (the gate api-types)
   --check      TypeScript checks every file (tsc --noEmit)
@@ -11,7 +14,7 @@
 
 With no option it runs install, types, check, test and build, in that order.
 
-  python3 tools/ui/canvas_build.py [--versions] [--install] [--types] [--api-check] [--check] [--test] [--build]
+  python3 tools/ui/canvas_build.py [--versions] [--relock] [--install] [--types] [--api-check] [--check] [--test] [--build]
 """
 import glob
 import json
@@ -82,6 +85,13 @@ def main():
     for a in args:
         if a == "--versions":
             if versions():
+                return 1
+        elif a == "--relock":
+            shutil.rmtree(os.path.join(CANVAS, "node_modules"), ignore_errors=True)
+            lock = os.path.join(CANVAS, "package-lock.json")
+            if os.path.exists(lock):
+                os.remove(lock)
+            if run("install afresh", ["npm", "install"]).returncode:
                 return 1
         elif a == "--install":
             cmd = ["npm", "ci"] if os.path.exists(os.path.join(CANVAS, "package-lock.json")) else ["npm", "install"]
