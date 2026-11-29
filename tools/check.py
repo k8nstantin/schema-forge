@@ -168,6 +168,10 @@ def main():
         fail("\n".join(f"a generic name: {f}" for f in bad) + "\nname it for what it holds, with tools/rename_files.py")
     print("every file named for what it holds")
 
+    step("Version 1 frozen: no owner's version-1 SQL file changed, added or gone; a change is a migration (tools/sf/version_1_freeze.py)")
+    if subprocess.run([sys.executable, os.path.join(ROOT, "tools", "sf", "version_1_freeze.py")], cwd=ROOT).returncode:
+        fail("a version-1 file changed: an installed store would never get the change by --upgrade")
+
     step("Every path a decision names exists, or is written as planned:")
     missing = decision_paths()
     if missing:

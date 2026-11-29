@@ -122,4 +122,21 @@
     <seen>PR #173 (SF-156 descriptive names); tools/rename_files.py was corrected for both.</seen>
     <does>A rename is a dry run of tools/rename_files.py read line by line, then a search for every name the code assembles, then the full build and every proof (rule descriptive-names).</does>
   </lesson>
+  <lesson id="upgrade-tested-against-itself" date="2026-11-28">
+    <found>The owner's desktop store was installed before PR #179 and then upgraded with PR #181's --upgrade. The upgrade added cortex version 2 and ui, but the store kept the old, unsafe cortex.undo. PR #179 had changed undo.sql, a version-1 file, in place, and an upgrade applies only migrations.
+
+Nothing caught it before the owner's own run:
+- The rule against editing a version-1 file came after the edit, with no check behind it.
+- The upgrade's proof built its "earlier" store from today's files, so it could not fail.
+- The lock printed 14 lines of its diff.
+- Decision schema-dump (the live store compared with the repository) was never built.
+- Each review passed the change on a green CI.</found>
+    <seen>PRs #179, #180 and #181; the owner's run of --upgrade on 2026-11-28.</seen>
+    <does>
+- Version 1 is frozen (tools/sf/version_1_freeze.py, checked by tools/check.py), and the safe undo is migration 3.
+- The upgrade's proof installs each earlier store with that release's own commit.
+- tools/local/store_drift_check.py compares a live store with the repository, whole.
+- Rule container-before-prod applies to every change of a real store.
+- A rule lands with the check that enforces it.</does>
+  </lesson>
 </lessons>

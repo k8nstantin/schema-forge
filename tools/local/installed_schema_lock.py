@@ -37,16 +37,20 @@ def normal(dump):
     return "\n".join(out[:-1]).strip() + "\n"
 
 
-def first_difference(a, b, names):
-    return "\n".join(list(difflib.unified_diff(a.splitlines(), b.splitlines(), *names, lineterm="", n=1))[:14])
+def differences(a, b, names):
+    """Every difference, whole: a cut diff hid how far an upgraded store was from the lock (build lesson
+    version-1-edited-in-place)."""
+    lines = list(difflib.unified_diff(a.splitlines(), b.splitlines(), *names, lineterm="", n=1))
+    hunks = sum(1 for line in lines if line.startswith("@@"))
+    return "\n".join(lines) + f"\n({hunks} places differ)"
 
 
 def compare(dump):
-    """None when the dump is the kept one; else what differs first."""
+    """None when the dump is the kept one; else every difference."""
     if not os.path.exists(KEPT):
         return f"{os.path.relpath(KEPT, ROOT)} is not kept yet: run python3 tools/local/installed_schema_lock.py --write"
     kept = open(KEPT, encoding="utf-8").read()
-    return None if normal(dump) == kept else first_difference(kept, normal(dump), ("locked", "this database"))
+    return None if normal(dump) == kept else differences(kept, normal(dump), ("locked", "this database"))
 
 
 def main():

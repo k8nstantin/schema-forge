@@ -59,19 +59,15 @@ def plugin_folders():
     return feature_folders() + engine_folders()
 
 
-def install_all(store, passwords=None, upto=None):
+def install_all(store, passwords=None):
     """The whole schema_forge, as the installer makes it: the cortex with every migration, then every feature and every
     engine package plugged in. passwords maps a plugin's service account to its password (a real install); without,
-    the accounts sign in with none (a test container). upto installs the cortex only to that version, and only the
-    plugins it can take: a store as an earlier release made it, for the upgrade's proof alone. Returns the cards of
-    the plugins plugged in."""
+    the accounts sign in with none (a test container). Returns the cards of the plugins plugged in."""
     from sf.owner_install_sql import cortex_sql
-    store.sql(script(cortex_sql(upto)))
+    store.sql(script(cortex_sql()))
     cards = []
     for folder in plugin_folders():
         card, _, _ = package(folder)
-        if upto is not None and card["requires_cortex"] > upto:
-            continue
         cards.append(plug_folder(store, folder, (passwords or {}).get(f"{card['namespace']}_service")))
     return cards
 

@@ -100,4 +100,16 @@
     <breach>review</breach>
   </rule>
 
+  <rule id="container-before-prod">
+    <from>the operator, 2026-11-28, after an upgrade called tested left the desktop store's cortex.undo the old one: "test on the container before handing over to prod"</from>
+    <text>Nothing reaches a real store (the owner's desktop store, or any store holding designs) until it has run, in containers, against a store exactly as that real store is.
+
+For an upgrade or a migration, that store is installed from the commit of the earlier release. It is never rebuilt from today's files, because a test whose earlier store is made from the files it checks cannot fail. The test then runs the change on that store and compares the result with a fresh install dump to dump, with every difference printed whole.
+
+For an install, the test is a fresh container. A change of a schema file is a migration, and is tested both ways.
+
+The change is presented for merge with that container run named in the pull request, and the real store is changed only after the merge. Right after the change, tools/local/store_drift_check.py must report the real store equal to the repository.</text>
+    <breach>tools/local/test_install.py upgrading a store installed from an earlier release's commit; the pull request naming its container run; tools/local/store_drift_check.py after every change of a real store; review</breach>
+  </rule>
+
 </rules>
