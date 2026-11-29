@@ -12,6 +12,7 @@ use schema_forge_store::{Account, Store, StoreError};
 use tokio::sync::RwLock;
 use uuid::Uuid;
 
+use crate::design_links::Links;
 use crate::design_rows::{Change, ChangeAction, DesignRow, DesignSummary, DesignView};
 
 /// How many turns' changes a held design keeps; asked from before them, the canvas reads the design again.
@@ -33,6 +34,10 @@ pub(crate) struct Held {
     pub shape: Option<(i32, Arc<Shape>)>,
     /// Every object's SQL, written at the number it holds.
     pub sql: Option<(i32, Arc<BTreeMap<Uuid, String>>)>,
+    /// The number of the newest turn that changed anything but `ui`'s rows: links older than it are worked out again.
+    pub model_at: i32,
+    /// The design's links, as last worked out or read (`crates/server/src/design_links.rs`).
+    pub links: Option<Arc<Links>>,
 }
 
 /// What the canvas is told when it asks for the changes after a number.
@@ -84,6 +89,16 @@ async fn read(store: &Store, design: Uuid) -> Result<Option<Held>, StoreError> {
                 .collect();
             let main: Uuid = row.get(6);
             let read_at = summary.seq;
+            // the newest turn that changed anything but ui's rows: its links are current only from it on
+            let model_at: i32 = tx
+                .query_one(
+                    "SELECT coalesce(max(t.seq), 0) FROM cortex.row_changes r \
+                     JOIN cortex.operations o ON o.id = r.operation JOIN cortex.turns t ON t.id = o.turn \
+                     WHERE r.design = $1 AND r.tab NOT LIKE 'ui.%' AND t.seq IS NOT NULL",
+                    &[&design],
+                )
+                .await?
+                .get(0);
             let view = DesignView::read(tx, summary).await?;
             Ok(Some(Held {
                 view,
@@ -93,6 +108,8 @@ async fn read(store: &Store, design: Uuid) -> Result<Option<Held>, StoreError> {
                 log: VecDeque::new(),
                 shape: None,
                 sql: None,
+                model_at,
+                links: None,
             }))
         })
         .await
@@ -124,8 +141,16 @@ pub(crate) async fn list(store: &Store) -> Result<Vec<DesignSummary>, StoreError
         .await
 }
 
-/// The changes of the committed turns after `after`, in commit order, the rows the canvas draws only.
-async fn changes_after(store: &Store, design: Uuid, after: i32) -> Result<Vec<(i32, Vec<Change>)>, StoreError> {
+/// One committed turn, as the server follows it: its number, the rows it changed that the canvas draws, and whether it
+/// changed anything but `ui`'s rows (the model, or an engine's own rows, such as a body).
+struct Followed {
+    seq: i32,
+    changes: Vec<Change>,
+    model: bool,
+}
+
+/// The committed turns after `after`, in commit order: each turn that changed a row, with the rows the canvas draws.
+async fn changes_after(store: &Store, design: Uuid, after: i32) -> Result<Vec<Followed>, StoreError> {
     let rows = store
         .read(&Account::Service, async |tx| {
             Ok(tx
@@ -138,9 +163,21 @@ async fn changes_after(store: &Store, design: Uuid, after: i32) -> Result<Vec<(i
                 .await?)
         })
         .await?;
-    let mut out: Vec<(i32, Vec<Change>)> = Vec::new();
+    let mut out: Vec<Followed> = Vec::new();
     for row in rows {
         let (seq, table, action): (i32, String, String) = (row.get(0), row.get(1), row.get(2));
+        if out.last().is_none_or(|f| f.seq != seq) {
+            out.push(Followed {
+                seq,
+                changes: Vec::new(),
+                model: false,
+            });
+        }
+        if !table.starts_with("ui.")
+            && let Some(f) = out.last_mut()
+        {
+            f.model = true;
+        }
         let action = match action.as_str() {
             "insert" => ChangeAction::Insert,
             "update" => ChangeAction::Update,
@@ -161,14 +198,12 @@ async fn changes_after(store: &Store, design: Uuid, after: i32) -> Result<Vec<(i
             continue;
         };
         let row = parsed.map_err(|e| StoreError::Invalid(format!("a logged row of {table}: {e}")))?;
-        let change = Change {
-            turn_seq: seq,
-            action,
-            row,
-        };
-        match out.last_mut() {
-            Some((s, changes)) if *s == seq => changes.push(change),
-            _ => out.push((seq, vec![change])),
+        if let Some(f) = out.last_mut() {
+            f.changes.push(Change {
+                turn_seq: seq,
+                action,
+                row,
+            });
         }
     }
     Ok(out)
@@ -207,11 +242,19 @@ impl HeldDesigns {
             }
             return Ok(());
         }
-        for (turn, changes) in changes_after(store, design, at).await? {
+        for Followed {
+            seq: turn,
+            changes,
+            model,
+        } in changes_after(store, design, at).await?
+        {
             for c in &changes {
                 held.view.apply(c.action, &c.row);
             }
             held.view.summary.seq = turn;
+            if model {
+                held.model_at = turn;
+            }
             held.log.push_back((turn, changes));
             while held.log.len() > KEPT_TURNS {
                 if let Some((dropped, _)) = held.log.pop_front() {

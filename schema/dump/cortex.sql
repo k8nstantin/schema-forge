@@ -280,7 +280,9 @@ BEGIN
   -- the cortex's owner, for cortex.undo alone (it signs in as nobody; undo runs as it for the app and the agent)
   EXECUTE format('GRANT USAGE ON SCHEMA %I TO cortex_owner', p.namespace);
   EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA %I TO cortex_owner', p.namespace);
-  PERFORM cortex.attach_history(p.namespace, tabs);
+  IF p.logged THEN
+    PERFORM cortex.attach_history(p.namespace, tabs);
+  END IF;
   PERFORM cortex.fence(p.namespace, tabs);
 END $$;
 
@@ -291,7 +293,7 @@ ALTER FUNCTION cortex.fit_plugin(plugin text) OWNER TO cortex_owner;
 -- Name: FUNCTION fit_plugin(plugin text); Type: COMMENT; Schema: cortex; Owner: cortex_owner
 --
 
-COMMENT ON FUNCTION cortex.fit_plugin(plugin text) IS 'the plugin''s side of plugging in, run as its owner: its tables written by its service account alone, read by the cortex''s accounts, logged and fenced';
+COMMENT ON FUNCTION cortex.fit_plugin(plugin text) IS 'the plugin''s side of plugging in, run as its owner: its tables written by its service account alone, read by the cortex''s accounts, fenced, and logged unless the plugin is derived (cortex.plugins.logged)';
 
 
 --
@@ -1897,6 +1899,7 @@ CREATE TABLE cortex.plugins (
     owner text GENERATED ALWAYS AS ((namespace || '_owner'::text)) STORED,
     account text GENERATED ALWAYS AS ((namespace || '_service'::text)) STORED,
     installed_at timestamp with time zone DEFAULT now() NOT NULL,
+    logged boolean DEFAULT true NOT NULL,
     CONSTRAINT plugins_check CHECK (((kind <> 'engine'::text) OR (namespace = ('engine_'::text || id)))),
     CONSTRAINT plugins_check1 CHECK (((kind <> 'core'::text) OR ((id = 'cortex'::text) AND (namespace = 'cortex'::text)))),
     CONSTRAINT plugins_id_check CHECK ((id ~ '^[a-z][a-z0-9_]*$'::text)),
@@ -1978,6 +1981,13 @@ COMMENT ON COLUMN cortex.plugins.account IS 'its service account: the only write
 --
 
 COMMENT ON COLUMN cortex.plugins.installed_at IS 'when it was plugged in';
+
+
+--
+-- Name: COLUMN plugins.logged; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.plugins.logged IS 'true when every change of its rows is an operation of a turn, logged in cortex.row_changes; false for a derived plugin, whose rows are worked out again from the design (insight), never logged';
 
 
 --

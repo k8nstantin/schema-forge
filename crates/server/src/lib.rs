@@ -7,6 +7,7 @@
 mod api_routes;
 mod canvas_changes;
 mod canvas_files;
+mod design_links;
 mod design_rows;
 mod held_designs;
 mod request_guard;
@@ -25,6 +26,7 @@ use tokio::sync::broadcast;
 pub use api_routes::{ApiDoc, Changes, Committed, ObjectSql, Refusal, Ring};
 pub use canvas_changes::CanvasChange;
 pub use canvas_files::NOT_BUILT;
+pub use design_links::{LinkRow, Links};
 pub use design_rows::{Change, ChangeAction, DesignRow, DesignSummary, DesignView};
 pub use request_guard::{PROTOCOL_PREFIX, TOKEN_HEADER};
 /// The OpenAPI crate the description is made with, for `schema-forge openapi`.
@@ -40,6 +42,10 @@ pub struct Server {
     origins: Vec<String>,
     rings: broadcast::Sender<Ring>,
     writer: canvas_changes::Writer,
+    /// Held while a design's links are worked out, so one is worked out at a time.
+    link_builds: tokio::sync::Mutex<()>,
+    /// Where the links are read and written, as `insight_service`.
+    link_store: design_links::LinkStore,
 }
 
 /// A token for one launch: 244 random bits, from the system's secure source.
@@ -62,6 +68,8 @@ impl Server {
         let (rings, _) = broadcast::channel(1024);
         let writer =
             canvas_changes::Writer::start(cortex.store().endpoint().clone(), cortex.store().accounts().clone());
+        let link_store =
+            design_links::LinkStore::start(cortex.store().endpoint().clone(), cortex.store().accounts().clone());
         Arc::new(Server {
             cortex,
             registry,
@@ -70,6 +78,8 @@ impl Server {
             origins,
             rings,
             writer,
+            link_builds: tokio::sync::Mutex::new(()),
+            link_store,
         })
     }
 
@@ -84,6 +94,8 @@ impl Server {
                 "/api/designs/{design}/objects/{object}/sql",
                 get(api_routes::object_sql),
             )
+            .route("/api/designs/{design}/links", get(api_routes::links))
+            .route("/api/designs/{design}/impact/{object}", get(api_routes::impact))
             .route("/api/designs/{design}/canvas", post(api_routes::canvas_change))
             .route("/api/bell", get(api_routes::bell))
             .route("/api/openapi.json", get(api_routes::openapi))

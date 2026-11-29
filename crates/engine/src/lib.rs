@@ -98,6 +98,77 @@ pub struct Mapped {
     pub fidelity: Fidelity,
 }
 
+/// What one object does to another, as a body or the model states it (decision insight-layer); its word is
+/// `insight.links.verb`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum LinkVerb {
+    /// Calls a routine.
+    Calls,
+    /// Reads a table or view.
+    Reads,
+    /// Inserts into, updates, deletes from or empties a table.
+    Writes,
+    /// Makes a table.
+    Creates,
+    /// Changes a table: alters, renames, or makes or drops an index on it.
+    Alters,
+    /// Drops a table.
+    Drops,
+    /// Is on a table (a trigger).
+    On,
+    /// References a table by a foreign key.
+    References,
+    /// Uses an object as the engine declares (a library, a MERGE table's tables).
+    Uses,
+}
+
+impl LinkVerb {
+    /// Its word in `insight.links.verb`.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            LinkVerb::Calls => "calls",
+            LinkVerb::Reads => "reads",
+            LinkVerb::Writes => "writes",
+            LinkVerb::Creates => "creates",
+            LinkVerb::Alters => "alters",
+            LinkVerb::Drops => "drops",
+            LinkVerb::On => "on",
+            LinkVerb::References => "references",
+            LinkVerb::Uses => "uses",
+        }
+    }
+}
+
+/// Where in a body a fact was read: the evidence a person checks it against.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Evidence {
+    /// The line of the body it is on, from 1.
+    pub line: i32,
+    /// The statement it is in, as written, its runs of white space made one space.
+    pub statement: String,
+}
+
+/// One fact an object's body states about another object, as the engine reads it (task SF-158, step 10).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BodyLink {
+    /// The object whose body states it.
+    pub object: Uuid,
+    /// What it does to the other.
+    pub verb: LinkVerb,
+    /// The object it names, when the name resolves in the design.
+    pub target: Option<Uuid>,
+    /// The namespace of the name, as written or implied (the object's own); None when the name gives none and none
+    /// can be implied (a namespace built while it runs).
+    pub target_namespace: Option<String>,
+    /// The name as written, unquoted; None for a name built while it runs.
+    pub target_name: Option<String>,
+    /// For a name built while it runs, a LIKE pattern of its fixed parts (`log\_%`).
+    pub pattern: Option<String>,
+    /// Where in the body it was read; None for what the engine knows without reading a body (a trigger's table).
+    pub evidence: Option<Evidence>,
+}
+
 /// A database engine, as a plugin.
 #[async_trait]
 pub trait Engine: Send + Sync {
@@ -134,6 +205,12 @@ pub trait Engine: Send + Sync {
     /// memory so a screen never asks the store for one object's SQL (rule no-query-per-screen). An object the write
     /// gives nothing is absent.
     async fn write_objects(&self, store: &Store, design: Uuid) -> Result<BTreeMap<Uuid, String>, EngineError>;
+
+    /// Every fact the design's bodies state about its objects (what each routine, trigger, event and view calls,
+    /// reads, writes, makes, changes or drops, and the table each trigger is on), in the order each body states them,
+    /// read as the plugin's account (decision insight-layer). The model's own facts (declared dependencies, foreign
+    /// keys) are not the engine's to repeat.
+    async fn read_links(&self, store: &Store, design: Uuid) -> Result<Vec<BodyLink>, EngineError>;
 
     /// An engine column type as an Arrow type.
     fn arrow_type(&self, column_type: &str) -> Mapped;
@@ -204,6 +281,9 @@ mod tests {
         }
         async fn write_objects(&self, _: &Store, _: Uuid) -> Result<BTreeMap<Uuid, String>, EngineError> {
             Err(EngineError::Unsupported("a test engine writes nothing".into()))
+        }
+        async fn read_links(&self, _: &Store, _: Uuid) -> Result<Vec<BodyLink>, EngineError> {
+            Err(EngineError::Unsupported("a test engine reads nothing".into()))
         }
         fn arrow_type(&self, _: &str) -> Mapped {
             Mapped {

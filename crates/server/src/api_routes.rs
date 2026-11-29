@@ -9,7 +9,7 @@ use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use schema_forge_core::Shape;
+use schema_forge_core::{Direction, Impact, Shape, WalkLink, WalkObject, walk};
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
 use utoipa::{IntoParams, OpenApi, ToSchema};
@@ -17,6 +17,7 @@ use uuid::Uuid;
 
 use crate::Server;
 use crate::canvas_changes::CanvasChange;
+use crate::design_links::Links;
 use crate::design_rows::{Change, DesignSummary, DesignView};
 use crate::held_designs::Since;
 use crate::request_guard::PROTOCOL_PREFIX;
@@ -102,7 +103,7 @@ fn no_design(design: Uuid) -> ApiError {
         title = "SchemaForge",
         description = "schema-forge serve: the canvas's server (task SF-158, step 5)"
     ),
-    paths(designs, design, changes, shape, object_sql, canvas_change, bell),
+    paths(designs, design, changes, shape, object_sql, links, impact, canvas_change, bell),
     components(schemas(Ring))
 )]
 pub struct ApiDoc;
@@ -205,6 +206,123 @@ pub(crate) async fn object_sql(
         )
     })?;
     Ok(Json(ObjectSql { sql }))
+}
+
+/// The links of a held design that are current: from memory; else as last written, when no turn since changed
+/// anything but `ui`'s rows; else worked out again from the engine's reading of its bodies and the model, and written
+/// as `insight_service`. One design's links are worked out at a time.
+async fn current_links(
+    s: &Arc<Server>,
+    held: &Arc<tokio::sync::RwLock<crate::held_designs::Held>>,
+    design: Uuid,
+) -> Result<Arc<Links>, ApiError> {
+    let _one_at_a_time = s.link_builds.lock().await;
+    let (seq, model_at, engine) = {
+        let h = held.read().await;
+        if let Some(links) = h.links.as_ref().filter(|l| l.seq >= h.model_at) {
+            return Ok(links.clone());
+        }
+        (h.view.summary.seq, h.model_at, h.view.summary.engine.clone())
+    };
+    let links = match s.link_store.read(design).await? {
+        Some(stored) if stored.seq >= model_at => Arc::new(stored),
+        _ => {
+            let reader = s.registry.get(&engine).ok_or_else(|| {
+                ApiError(
+                    StatusCode::NOT_IMPLEMENTED,
+                    format!("this binary holds no engine {engine}"),
+                )
+            })?;
+            let body = reader.read_links(s.cortex.store(), design).await?;
+            let mut rows = crate::design_links::merged(&held.read().await.view, body);
+            rows.sort_by_key(|r| (r.object, r.position));
+            s.link_store.write(design, seq, rows.clone()).await?;
+            Arc::new(Links { seq, links: rows })
+        }
+    };
+    held.write().await.links = Some(links.clone());
+    Ok(links)
+}
+
+/// Every link of a design: what each object calls, reads, writes, makes, changes or drops, is on, references or uses,
+/// with the evidence of each fact read from a body (task SF-158, step 10).
+#[utoipa::path(get, path = "/api/designs/{design}/links", params(("design" = Uuid, Path, description = "the design")),
+    responses((status = 200, body = Links), (status = 404, body = Refusal)))]
+pub(crate) async fn links(State(s): State<Arc<Server>>, Path(design): Path<Uuid>) -> Result<Json<Links>, ApiError> {
+    let held = s
+        .designs
+        .get(s.cortex.store(), design)
+        .await?
+        .ok_or_else(|| no_design(design))?;
+    let links = current_links(&s, &held, design).await?;
+    Ok(Json((*links).clone()))
+}
+
+/// Which way and how far to walk.
+#[derive(Debug, Deserialize, IntoParams)]
+pub struct ImpactQuery {
+    /// `in` (what reaches the object), `out` (what it reaches) or `both`; both when not given.
+    pub direction: Option<Direction>,
+    /// How many links away, 1 to 6; 2 when not given.
+    pub depth: Option<u8>,
+}
+
+/// The impact walk from one object: what it reaches, what reaches it, or both, step by step (task SF-158, step 10).
+#[utoipa::path(get, path = "/api/designs/{design}/impact/{object}",
+    params(("design" = Uuid, Path, description = "the design"), ("object" = Uuid, Path, description = "the object walked from"), ImpactQuery),
+    responses((status = 200, body = Impact), (status = 404, body = Refusal)))]
+pub(crate) async fn impact(
+    State(s): State<Arc<Server>>,
+    Path((design, object)): Path<(Uuid, Uuid)>,
+    Query(q): Query<ImpactQuery>,
+) -> Result<Json<Impact>, ApiError> {
+    let held = s
+        .designs
+        .get(s.cortex.store(), design)
+        .await?
+        .ok_or_else(|| no_design(design))?;
+    let links = current_links(&s, &held, design).await?;
+    let h = held.read().await;
+    if !h.view.objects.iter().any(|o| o.id == object) {
+        return Err(ApiError(
+            StatusCode::NOT_FOUND,
+            format!("no object {object} in design {design}"),
+        ));
+    }
+    let namespaces: std::collections::HashMap<Uuid, &str> =
+        h.view.namespaces.iter().map(|n| (n.id, n.name.as_str())).collect();
+    let objects: Vec<WalkObject> = h
+        .view
+        .objects
+        .iter()
+        .map(|o| WalkObject {
+            id: o.id,
+            namespace: namespaces
+                .get(&o.namespace)
+                .map_or_else(String::new, |n| (*n).to_owned()),
+            name: o.name.clone(),
+            kind: o.kind.clone(),
+        })
+        .collect();
+    let walk_links: Vec<WalkLink> = links
+        .links
+        .iter()
+        .map(|l| WalkLink {
+            id: l.id,
+            object: l.object,
+            verb: l.verb.clone(),
+            target: l.target,
+            target_namespace: l.target_namespace.clone(),
+            pattern: l.pattern.clone(),
+        })
+        .collect();
+    Ok(Json(walk(
+        &objects,
+        &walk_links,
+        object,
+        q.direction.unwrap_or(Direction::Both),
+        q.depth.unwrap_or(2),
+    )))
 }
 
 /// The canvas's one write: a change a person made, as one turn of kind edit; answers the turn's number.

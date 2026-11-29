@@ -9,6 +9,7 @@
 
 mod design_model;
 mod design_shape;
+mod impact_walk;
 mod typed_ids;
 
 use std::time::Duration;
@@ -17,6 +18,7 @@ use schema_forge_store::{Account, Row, Store, StoreError, Transaction, begin_ope
 
 pub use design_model::{MODEL_TABLES, Model};
 pub use design_shape::{Copies, CopyKind, Family, FamilySource, Link, LinkSource, Shape, SharedKey, shape};
+pub use impact_walk::{Direction, Impact, ImpactEdge, ImpactNode, MAX_NODES, WalkLink, WalkObject, walk};
 pub use typed_ids::{BranchId, DesignId, LockedVersionId, OperationId, TurnId};
 
 /// What can go wrong in the core.

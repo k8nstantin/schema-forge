@@ -35,6 +35,15 @@ CREATE SCHEMA engine_mysql;
 ALTER SCHEMA engine_mysql OWNER TO engine_mysql_owner;
 
 --
+-- Name: insight; Type: SCHEMA; Schema: -; Owner: insight_owner
+--
+
+CREATE SCHEMA insight;
+
+
+ALTER SCHEMA insight OWNER TO insight_owner;
+
+--
 -- Name: ui; Type: SCHEMA; Schema: -; Owner: ui_owner
 --
 
@@ -298,7 +307,9 @@ BEGIN
   -- the cortex's owner, for cortex.undo alone (it signs in as nobody; undo runs as it for the app and the agent)
   EXECUTE format('GRANT USAGE ON SCHEMA %I TO cortex_owner', p.namespace);
   EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA %I TO cortex_owner', p.namespace);
-  PERFORM cortex.attach_history(p.namespace, tabs);
+  IF p.logged THEN
+    PERFORM cortex.attach_history(p.namespace, tabs);
+  END IF;
   PERFORM cortex.fence(p.namespace, tabs);
 END $$;
 
@@ -309,7 +320,7 @@ ALTER FUNCTION cortex.fit_plugin(plugin text) OWNER TO cortex_owner;
 -- Name: FUNCTION fit_plugin(plugin text); Type: COMMENT; Schema: cortex; Owner: cortex_owner
 --
 
-COMMENT ON FUNCTION cortex.fit_plugin(plugin text) IS 'the plugin''s side of plugging in, run as its owner: its tables written by its service account alone, read by the cortex''s accounts, logged and fenced';
+COMMENT ON FUNCTION cortex.fit_plugin(plugin text) IS 'the plugin''s side of plugging in, run as its owner: its tables written by its service account alone, read by the cortex''s accounts, fenced, and logged unless the plugin is derived (cortex.plugins.logged)';
 
 
 --
@@ -1976,6 +1987,7 @@ CREATE TABLE cortex.plugins (
     owner text GENERATED ALWAYS AS ((namespace || '_owner'::text)) STORED,
     account text GENERATED ALWAYS AS ((namespace || '_service'::text)) STORED,
     installed_at timestamp with time zone DEFAULT now() NOT NULL,
+    logged boolean DEFAULT true NOT NULL,
     CONSTRAINT plugins_check CHECK (((kind <> 'engine'::text) OR (namespace = ('engine_'::text || id)))),
     CONSTRAINT plugins_check1 CHECK (((kind <> 'core'::text) OR ((id = 'cortex'::text) AND (namespace = 'cortex'::text)))),
     CONSTRAINT plugins_id_check CHECK ((id ~ '^[a-z][a-z0-9_]*$'::text)),
@@ -2057,6 +2069,13 @@ COMMENT ON COLUMN cortex.plugins.account IS 'its service account: the only write
 --
 
 COMMENT ON COLUMN cortex.plugins.installed_at IS 'when it was plugged in';
+
+
+--
+-- Name: COLUMN plugins.logged; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.plugins.logged IS 'true when every change of its rows is an operation of a turn, logged in cortex.row_changes; false for a derived plugin, whose rows are worked out again from the design (insight), never logged';
 
 
 --
@@ -4750,6 +4769,191 @@ COMMENT ON COLUMN engine_mysql.views.flavor_options IS 'what only its flavor say
 
 
 --
+-- Name: link_builds; Type: TABLE; Schema: insight; Owner: insight_owner
+--
+
+CREATE TABLE insight.link_builds (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    design uuid NOT NULL,
+    seq integer NOT NULL,
+    links integer NOT NULL,
+    built_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT link_builds_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT link_builds_links_check CHECK ((links >= 0)),
+    CONSTRAINT link_builds_seq_check CHECK ((seq >= 0))
+);
+
+
+ALTER TABLE insight.link_builds OWNER TO insight_owner;
+
+--
+-- Name: TABLE link_builds; Type: COMMENT; Schema: insight; Owner: insight_owner
+--
+
+COMMENT ON TABLE insight.link_builds IS 'when a design''s links were last worked out: the turn they are current for, and how many there are; one row per design, rewritten with its links.';
+
+
+--
+-- Name: COLUMN link_builds.id; Type: COMMENT; Schema: insight; Owner: insight_owner
+--
+
+COMMENT ON COLUMN insight.link_builds.id IS 'a UUIDv7 made with its row';
+
+
+--
+-- Name: COLUMN link_builds.design; Type: COMMENT; Schema: insight; Owner: insight_owner
+--
+
+COMMENT ON COLUMN insight.link_builds.design IS 'the design';
+
+
+--
+-- Name: COLUMN link_builds.seq; Type: COMMENT; Schema: insight; Owner: insight_owner
+--
+
+COMMENT ON COLUMN insight.link_builds.seq IS 'the number of the design''s newest committed turn when its links were worked out (cortex.turns.seq); 0 before its first';
+
+
+--
+-- Name: COLUMN link_builds.links; Type: COMMENT; Schema: insight; Owner: insight_owner
+--
+
+COMMENT ON COLUMN insight.link_builds.links IS 'how many links were written';
+
+
+--
+-- Name: COLUMN link_builds.built_at; Type: COMMENT; Schema: insight; Owner: insight_owner
+--
+
+COMMENT ON COLUMN insight.link_builds.built_at IS 'when they were written';
+
+
+--
+-- Name: links; Type: TABLE; Schema: insight; Owner: insight_owner
+--
+
+CREATE TABLE insight.links (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    design uuid NOT NULL,
+    object uuid NOT NULL,
+    verb text NOT NULL,
+    target uuid,
+    target_namespace text,
+    target_name text,
+    pattern text,
+    source text NOT NULL,
+    line integer,
+    statement text,
+    "position" integer NOT NULL,
+    CONSTRAINT links_check CHECK (((target IS NOT NULL) OR (target_name IS NOT NULL) OR (pattern IS NOT NULL))),
+    CONSTRAINT links_check1 CHECK (((source = 'body'::text) = ((line IS NOT NULL) AND (statement IS NOT NULL)))),
+    CONSTRAINT links_check2 CHECK (((target_name IS NULL) OR (pattern IS NULL))),
+    CONSTRAINT links_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT links_line_check CHECK ((line >= 1)),
+    CONSTRAINT links_pattern_check CHECK ((length(pattern) >= 1)),
+    CONSTRAINT links_position_check CHECK (("position" >= 1)),
+    CONSTRAINT links_source_check CHECK ((source = ANY (ARRAY['body'::text, 'model'::text]))),
+    CONSTRAINT links_statement_check CHECK ((length(statement) >= 1)),
+    CONSTRAINT links_target_name_check CHECK ((length(target_name) >= 1)),
+    CONSTRAINT links_target_namespace_check CHECK ((length(target_namespace) >= 1)),
+    CONSTRAINT links_verb_check CHECK ((verb = ANY (ARRAY['calls'::text, 'reads'::text, 'writes'::text, 'creates'::text, 'alters'::text, 'drops'::text, 'on'::text, 'references'::text, 'uses'::text])))
+);
+
+
+ALTER TABLE insight.links OWNER TO insight_owner;
+
+--
+-- Name: TABLE links; Type: COMMENT; Schema: insight; Owner: insight_owner
+--
+
+COMMENT ON TABLE insight.links IS 'one fact an object states about another (what calls, reads, writes, makes, changes or drops what), read from its body with the line and the statement as evidence, or taken from the model; worked out again whenever a turn changes the design, never typed and never logged.';
+
+
+--
+-- Name: COLUMN links.id; Type: COMMENT; Schema: insight; Owner: insight_owner
+--
+
+COMMENT ON COLUMN insight.links.id IS 'a UUIDv7 made with its row';
+
+
+--
+-- Name: COLUMN links.design; Type: COMMENT; Schema: insight; Owner: insight_owner
+--
+
+COMMENT ON COLUMN insight.links.design IS 'the design';
+
+
+--
+-- Name: COLUMN links.object; Type: COMMENT; Schema: insight; Owner: insight_owner
+--
+
+COMMENT ON COLUMN insight.links.object IS 'the object that states it (a procedure, a trigger, a view, a table with a foreign key)';
+
+
+--
+-- Name: COLUMN links.verb; Type: COMMENT; Schema: insight; Owner: insight_owner
+--
+
+COMMENT ON COLUMN insight.links.verb IS 'what it does to the other: calls a routine; reads, writes, creates, alters or drops a table; is on its table (a trigger); references it by a foreign key; uses it as the engine declares (a library, a MERGE table''s tables)';
+
+
+--
+-- Name: COLUMN links.target; Type: COMMENT; Schema: insight; Owner: insight_owner
+--
+
+COMMENT ON COLUMN insight.links.target IS 'the object it names, when the name resolves in the design; NULL when it does not, or when that object has gone since the links were worked out';
+
+
+--
+-- Name: COLUMN links.target_namespace; Type: COMMENT; Schema: insight; Owner: insight_owner
+--
+
+COMMENT ON COLUMN insight.links.target_namespace IS 'the namespace of the name as the body gives it or implies it; NULL when the name says none and none is implied';
+
+
+--
+-- Name: COLUMN links.target_name; Type: COMMENT; Schema: insight; Owner: insight_owner
+--
+
+COMMENT ON COLUMN insight.links.target_name IS 'the name as written, unquoted; NULL for a name built while it runs';
+
+
+--
+-- Name: COLUMN links.pattern; Type: COMMENT; Schema: insight; Owner: insight_owner
+--
+
+COMMENT ON COLUMN insight.links.pattern IS 'for a name built while it runs, a LIKE pattern of its fixed parts (log\_%): every table it can reach; NULL otherwise';
+
+
+--
+-- Name: COLUMN links.source; Type: COMMENT; Schema: insight; Owner: insight_owner
+--
+
+COMMENT ON COLUMN insight.links.source IS 'body: read from the object''s definition; model: a dependency the engine declares, a foreign key or a trigger''s table';
+
+
+--
+-- Name: COLUMN links.line; Type: COMMENT; Schema: insight; Owner: insight_owner
+--
+
+COMMENT ON COLUMN insight.links.line IS 'for a fact read from a body, the line of the body it is on; NULL for the model''s';
+
+
+--
+-- Name: COLUMN links.statement; Type: COMMENT; Schema: insight; Owner: insight_owner
+--
+
+COMMENT ON COLUMN insight.links.statement IS 'for a fact read from a body, the statement it is in, as written; NULL for the model''s';
+
+
+--
+-- Name: COLUMN links."position"; Type: COMMENT; Schema: insight; Owner: insight_owner
+--
+
+COMMENT ON COLUMN insight.links."position" IS 'its place among its object''s links, in the order they were read';
+
+
+--
 -- Name: custom_perspectives; Type: TABLE; Schema: ui; Owner: ui_owner
 --
 
@@ -6055,6 +6259,54 @@ ALTER TABLE ONLY engine_mysql.views
 
 
 --
+-- Name: link_builds link_builds_design_id_key; Type: CONSTRAINT; Schema: insight; Owner: insight_owner
+--
+
+ALTER TABLE ONLY insight.link_builds
+    ADD CONSTRAINT link_builds_design_id_key UNIQUE (design, id);
+
+
+--
+-- Name: link_builds link_builds_design_key; Type: CONSTRAINT; Schema: insight; Owner: insight_owner
+--
+
+ALTER TABLE ONLY insight.link_builds
+    ADD CONSTRAINT link_builds_design_key UNIQUE (design);
+
+
+--
+-- Name: link_builds link_builds_pkey; Type: CONSTRAINT; Schema: insight; Owner: insight_owner
+--
+
+ALTER TABLE ONLY insight.link_builds
+    ADD CONSTRAINT link_builds_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: links links_design_id_key; Type: CONSTRAINT; Schema: insight; Owner: insight_owner
+--
+
+ALTER TABLE ONLY insight.links
+    ADD CONSTRAINT links_design_id_key UNIQUE (design, id);
+
+
+--
+-- Name: links links_design_object_position_key; Type: CONSTRAINT; Schema: insight; Owner: insight_owner
+--
+
+ALTER TABLE ONLY insight.links
+    ADD CONSTRAINT links_design_object_position_key UNIQUE (design, object, "position");
+
+
+--
+-- Name: links links_pkey; Type: CONSTRAINT; Schema: insight; Owner: insight_owner
+--
+
+ALTER TABLE ONLY insight.links
+    ADD CONSTRAINT links_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: custom_perspectives custom_perspectives_design_id_key; Type: CONSTRAINT; Schema: ui; Owner: ui_owner
 --
 
@@ -6444,6 +6696,20 @@ CREATE INDEX role_grants_role ON engine_mysql.role_grants USING btree (design, r
 --
 
 CREATE INDEX routine_parameters_routine ON engine_mysql.routine_parameters USING btree (design, routine);
+
+
+--
+-- Name: links_object; Type: INDEX; Schema: insight; Owner: insight_owner
+--
+
+CREATE INDEX links_object ON insight.links USING btree (design, object);
+
+
+--
+-- Name: links_target; Type: INDEX; Schema: insight; Owner: insight_owner
+--
+
+CREATE INDEX links_target ON insight.links USING btree (design, target);
 
 
 --
@@ -7660,6 +7926,38 @@ ALTER TABLE ONLY engine_mysql.views
 
 
 --
+-- Name: link_builds link_builds_design_fkey; Type: FK CONSTRAINT; Schema: insight; Owner: insight_owner
+--
+
+ALTER TABLE ONLY insight.link_builds
+    ADD CONSTRAINT link_builds_design_fkey FOREIGN KEY (design) REFERENCES cortex.designs(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: links links_design_fkey; Type: FK CONSTRAINT; Schema: insight; Owner: insight_owner
+--
+
+ALTER TABLE ONLY insight.links
+    ADD CONSTRAINT links_design_fkey FOREIGN KEY (design) REFERENCES cortex.designs(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: links links_design_object_fkey; Type: FK CONSTRAINT; Schema: insight; Owner: insight_owner
+--
+
+ALTER TABLE ONLY insight.links
+    ADD CONSTRAINT links_design_object_fkey FOREIGN KEY (design, object) REFERENCES cortex.objects(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: links links_design_target_fkey; Type: FK CONSTRAINT; Schema: insight; Owner: insight_owner
+--
+
+ALTER TABLE ONLY insight.links
+    ADD CONSTRAINT links_design_target_fkey FOREIGN KEY (design, target) REFERENCES cortex.objects(design, id) ON DELETE SET NULL (target) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
 -- Name: custom_perspectives custom_perspectives_design_fkey; Type: FK CONSTRAINT; Schema: ui; Owner: ui_owner
 --
 
@@ -8548,6 +8846,46 @@ ALTER TABLE engine_mysql.triggers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE engine_mysql.views ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: link_builds everyone; Type: POLICY; Schema: insight; Owner: insight_owner
+--
+
+CREATE POLICY everyone ON insight.link_builds TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+
+
+--
+-- Name: links everyone; Type: POLICY; Schema: insight; Owner: insight_owner
+--
+
+CREATE POLICY everyone ON insight.links TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+
+
+--
+-- Name: link_builds; Type: ROW SECURITY; Schema: insight; Owner: insight_owner
+--
+
+ALTER TABLE insight.link_builds ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: links; Type: ROW SECURITY; Schema: insight; Owner: insight_owner
+--
+
+ALTER TABLE insight.links ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: link_builds own_engine; Type: POLICY; Schema: insight; Owner: insight_owner
+--
+
+CREATE POLICY own_engine ON insight.link_builds USING ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of))) WITH CHECK ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of)));
+
+
+--
+-- Name: links own_engine; Type: POLICY; Schema: insight; Owner: insight_owner
+--
+
+CREATE POLICY own_engine ON insight.links USING ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of))) WITH CHECK ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of)));
+
+
+--
 -- Name: custom_perspectives; Type: ROW SECURITY; Schema: ui; Owner: ui_owner
 --
 
@@ -8676,6 +9014,8 @@ GRANT USAGE ON SCHEMA cortex TO cortex_reader;
 GRANT USAGE ON SCHEMA cortex TO cortex_service;
 GRANT USAGE ON SCHEMA cortex TO engine_mysql_owner;
 GRANT USAGE ON SCHEMA cortex TO engine_mysql_service;
+GRANT USAGE ON SCHEMA cortex TO insight_owner;
+GRANT USAGE ON SCHEMA cortex TO insight_service;
 GRANT USAGE ON SCHEMA cortex TO ui_owner;
 GRANT USAGE ON SCHEMA cortex TO ui_service;
 
@@ -8689,6 +9029,17 @@ GRANT USAGE ON SCHEMA engine_mysql TO cortex_owner;
 GRANT USAGE ON SCHEMA engine_mysql TO cortex_reader;
 GRANT USAGE ON SCHEMA engine_mysql TO cortex_service;
 GRANT USAGE ON SCHEMA engine_mysql TO engine_mysql_service;
+
+
+--
+-- Name: SCHEMA insight; Type: ACL; Schema: -; Owner: insight_owner
+--
+
+GRANT USAGE ON SCHEMA insight TO cortex_agent;
+GRANT USAGE ON SCHEMA insight TO cortex_owner;
+GRANT USAGE ON SCHEMA insight TO cortex_reader;
+GRANT USAGE ON SCHEMA insight TO cortex_service;
+GRANT USAGE ON SCHEMA insight TO insight_service;
 
 
 --
@@ -8715,6 +9066,7 @@ GRANT USAGE ON SCHEMA ui TO ui_service;
 
 REVOKE ALL ON FUNCTION cortex.attach_history(ns text, tabs text[]) FROM PUBLIC;
 GRANT ALL ON FUNCTION cortex.attach_history(ns text, tabs text[]) TO engine_mysql_owner;
+GRANT ALL ON FUNCTION cortex.attach_history(ns text, tabs text[]) TO insight_owner;
 GRANT ALL ON FUNCTION cortex.attach_history(ns text, tabs text[]) TO ui_owner;
 
 
@@ -8756,6 +9108,8 @@ GRANT ALL ON FUNCTION cortex.designs_of(asking name) TO cortex_reader;
 GRANT ALL ON FUNCTION cortex.designs_of(asking name) TO cortex_service;
 GRANT ALL ON FUNCTION cortex.designs_of(asking name) TO engine_mysql_owner;
 GRANT ALL ON FUNCTION cortex.designs_of(asking name) TO engine_mysql_service;
+GRANT ALL ON FUNCTION cortex.designs_of(asking name) TO insight_owner;
+GRANT ALL ON FUNCTION cortex.designs_of(asking name) TO insight_service;
 GRANT ALL ON FUNCTION cortex.designs_of(asking name) TO ui_owner;
 GRANT ALL ON FUNCTION cortex.designs_of(asking name) TO ui_service;
 
@@ -8766,6 +9120,7 @@ GRANT ALL ON FUNCTION cortex.designs_of(asking name) TO ui_service;
 
 REVOKE ALL ON FUNCTION cortex.fence(ns text, tabs text[]) FROM PUBLIC;
 GRANT ALL ON FUNCTION cortex.fence(ns text, tabs text[]) TO engine_mysql_owner;
+GRANT ALL ON FUNCTION cortex.fence(ns text, tabs text[]) TO insight_owner;
 GRANT ALL ON FUNCTION cortex.fence(ns text, tabs text[]) TO ui_owner;
 
 
@@ -8775,6 +9130,7 @@ GRANT ALL ON FUNCTION cortex.fence(ns text, tabs text[]) TO ui_owner;
 
 REVOKE ALL ON FUNCTION cortex.fit_plugin(plugin text) FROM PUBLIC;
 GRANT ALL ON FUNCTION cortex.fit_plugin(plugin text) TO engine_mysql_owner;
+GRANT ALL ON FUNCTION cortex.fit_plugin(plugin text) TO insight_owner;
 GRANT ALL ON FUNCTION cortex.fit_plugin(plugin text) TO ui_owner;
 
 
@@ -8784,6 +9140,7 @@ GRANT ALL ON FUNCTION cortex.fit_plugin(plugin text) TO ui_owner;
 
 REVOKE ALL ON FUNCTION cortex.log_row() FROM PUBLIC;
 GRANT ALL ON FUNCTION cortex.log_row() TO engine_mysql_owner;
+GRANT ALL ON FUNCTION cortex.log_row() TO insight_owner;
 GRANT ALL ON FUNCTION cortex.log_row() TO ui_owner;
 
 
@@ -8838,8 +9195,10 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.branches TO cortex_service;
 --
 
 GRANT REFERENCES ON TABLE cortex.columns TO engine_mysql_owner;
+GRANT REFERENCES ON TABLE cortex.columns TO insight_owner;
 GRANT REFERENCES ON TABLE cortex.columns TO ui_owner;
 GRANT SELECT ON TABLE cortex.columns TO cortex_reader;
+GRANT SELECT ON TABLE cortex.columns TO insight_service;
 GRANT SELECT ON TABLE cortex.columns TO ui_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.columns TO cortex_agent;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.columns TO cortex_service;
@@ -8851,8 +9210,10 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.columns TO engine_mysql_servic
 --
 
 GRANT REFERENCES ON TABLE cortex.constraint_columns TO engine_mysql_owner;
+GRANT REFERENCES ON TABLE cortex.constraint_columns TO insight_owner;
 GRANT REFERENCES ON TABLE cortex.constraint_columns TO ui_owner;
 GRANT SELECT ON TABLE cortex.constraint_columns TO cortex_reader;
+GRANT SELECT ON TABLE cortex.constraint_columns TO insight_service;
 GRANT SELECT ON TABLE cortex.constraint_columns TO ui_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.constraint_columns TO cortex_agent;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.constraint_columns TO cortex_service;
@@ -8864,8 +9225,10 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.constraint_columns TO engine_m
 --
 
 GRANT REFERENCES ON TABLE cortex.constraints TO engine_mysql_owner;
+GRANT REFERENCES ON TABLE cortex.constraints TO insight_owner;
 GRANT REFERENCES ON TABLE cortex.constraints TO ui_owner;
 GRANT SELECT ON TABLE cortex.constraints TO cortex_reader;
+GRANT SELECT ON TABLE cortex.constraints TO insight_service;
 GRANT SELECT ON TABLE cortex.constraints TO ui_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.constraints TO cortex_agent;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.constraints TO cortex_service;
@@ -8877,6 +9240,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.constraints TO engine_mysql_se
 --
 
 GRANT SELECT ON TABLE cortex.dependencies TO cortex_reader;
+GRANT SELECT ON TABLE cortex.dependencies TO insight_service;
 GRANT SELECT ON TABLE cortex.dependencies TO ui_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.dependencies TO cortex_agent;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.dependencies TO cortex_service;
@@ -8888,10 +9252,12 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.dependencies TO engine_mysql_s
 --
 
 GRANT REFERENCES ON TABLE cortex.designs TO engine_mysql_owner;
+GRANT REFERENCES ON TABLE cortex.designs TO insight_owner;
 GRANT REFERENCES ON TABLE cortex.designs TO ui_owner;
 GRANT SELECT ON TABLE cortex.designs TO cortex_agent;
 GRANT SELECT ON TABLE cortex.designs TO cortex_reader;
 GRANT SELECT ON TABLE cortex.designs TO engine_mysql_service;
+GRANT SELECT ON TABLE cortex.designs TO insight_service;
 GRANT SELECT ON TABLE cortex.designs TO ui_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.designs TO cortex_service;
 
@@ -8904,6 +9270,7 @@ GRANT SELECT ON TABLE cortex.engine_flavors TO cortex_agent;
 GRANT SELECT ON TABLE cortex.engine_flavors TO cortex_reader;
 GRANT SELECT ON TABLE cortex.engine_flavors TO cortex_service;
 GRANT SELECT ON TABLE cortex.engine_flavors TO engine_mysql_service;
+GRANT SELECT ON TABLE cortex.engine_flavors TO insight_service;
 GRANT SELECT ON TABLE cortex.engine_flavors TO ui_service;
 
 
@@ -8915,6 +9282,7 @@ GRANT SELECT ON TABLE cortex.engine_versions TO cortex_agent;
 GRANT SELECT ON TABLE cortex.engine_versions TO cortex_reader;
 GRANT SELECT ON TABLE cortex.engine_versions TO cortex_service;
 GRANT SELECT ON TABLE cortex.engine_versions TO engine_mysql_service;
+GRANT SELECT ON TABLE cortex.engine_versions TO insight_service;
 GRANT SELECT ON TABLE cortex.engine_versions TO ui_service;
 
 
@@ -8926,6 +9294,7 @@ GRANT SELECT ON TABLE cortex.engines TO cortex_agent;
 GRANT SELECT ON TABLE cortex.engines TO cortex_reader;
 GRANT SELECT ON TABLE cortex.engines TO cortex_service;
 GRANT SELECT ON TABLE cortex.engines TO engine_mysql_service;
+GRANT SELECT ON TABLE cortex.engines TO insight_service;
 GRANT SELECT ON TABLE cortex.engines TO ui_service;
 
 
@@ -8934,8 +9303,10 @@ GRANT SELECT ON TABLE cortex.engines TO ui_service;
 --
 
 GRANT REFERENCES ON TABLE cortex.index_parts TO engine_mysql_owner;
+GRANT REFERENCES ON TABLE cortex.index_parts TO insight_owner;
 GRANT REFERENCES ON TABLE cortex.index_parts TO ui_owner;
 GRANT SELECT ON TABLE cortex.index_parts TO cortex_reader;
+GRANT SELECT ON TABLE cortex.index_parts TO insight_service;
 GRANT SELECT ON TABLE cortex.index_parts TO ui_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.index_parts TO cortex_agent;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.index_parts TO cortex_service;
@@ -8947,8 +9318,10 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.index_parts TO engine_mysql_se
 --
 
 GRANT REFERENCES ON TABLE cortex.indexes TO engine_mysql_owner;
+GRANT REFERENCES ON TABLE cortex.indexes TO insight_owner;
 GRANT REFERENCES ON TABLE cortex.indexes TO ui_owner;
 GRANT SELECT ON TABLE cortex.indexes TO cortex_reader;
+GRANT SELECT ON TABLE cortex.indexes TO insight_service;
 GRANT SELECT ON TABLE cortex.indexes TO ui_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.indexes TO cortex_agent;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.indexes TO cortex_service;
@@ -8969,8 +9342,10 @@ GRANT SELECT,INSERT ON TABLE cortex.locked_versions TO cortex_service;
 --
 
 GRANT REFERENCES ON TABLE cortex.namespaces TO engine_mysql_owner;
+GRANT REFERENCES ON TABLE cortex.namespaces TO insight_owner;
 GRANT REFERENCES ON TABLE cortex.namespaces TO ui_owner;
 GRANT SELECT ON TABLE cortex.namespaces TO cortex_reader;
+GRANT SELECT ON TABLE cortex.namespaces TO insight_service;
 GRANT SELECT ON TABLE cortex.namespaces TO ui_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.namespaces TO cortex_agent;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.namespaces TO cortex_service;
@@ -8985,6 +9360,7 @@ GRANT SELECT ON TABLE cortex.object_kinds TO cortex_agent;
 GRANT SELECT ON TABLE cortex.object_kinds TO cortex_reader;
 GRANT SELECT ON TABLE cortex.object_kinds TO cortex_service;
 GRANT SELECT ON TABLE cortex.object_kinds TO engine_mysql_service;
+GRANT SELECT ON TABLE cortex.object_kinds TO insight_service;
 GRANT SELECT ON TABLE cortex.object_kinds TO ui_service;
 
 
@@ -8993,8 +9369,10 @@ GRANT SELECT ON TABLE cortex.object_kinds TO ui_service;
 --
 
 GRANT REFERENCES ON TABLE cortex.objects TO engine_mysql_owner;
+GRANT REFERENCES ON TABLE cortex.objects TO insight_owner;
 GRANT REFERENCES ON TABLE cortex.objects TO ui_owner;
 GRANT SELECT ON TABLE cortex.objects TO cortex_reader;
+GRANT SELECT ON TABLE cortex.objects TO insight_service;
 GRANT SELECT ON TABLE cortex.objects TO ui_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.objects TO cortex_agent;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.objects TO cortex_service;
@@ -9009,6 +9387,7 @@ GRANT SELECT ON TABLE cortex.operations TO cortex_reader;
 GRANT SELECT,INSERT ON TABLE cortex.operations TO cortex_agent;
 GRANT SELECT,INSERT ON TABLE cortex.operations TO cortex_service;
 GRANT SELECT,INSERT ON TABLE cortex.operations TO engine_mysql_service;
+GRANT SELECT,INSERT ON TABLE cortex.operations TO insight_service;
 GRANT SELECT,INSERT ON TABLE cortex.operations TO ui_service;
 
 
@@ -9020,6 +9399,7 @@ GRANT SELECT ON TABLE cortex.plugin_tables TO cortex_agent;
 GRANT SELECT ON TABLE cortex.plugin_tables TO cortex_reader;
 GRANT SELECT ON TABLE cortex.plugin_tables TO cortex_service;
 GRANT SELECT ON TABLE cortex.plugin_tables TO engine_mysql_owner;
+GRANT SELECT ON TABLE cortex.plugin_tables TO insight_owner;
 GRANT SELECT ON TABLE cortex.plugin_tables TO ui_owner;
 
 
@@ -9031,6 +9411,7 @@ GRANT SELECT ON TABLE cortex.plugins TO cortex_agent;
 GRANT SELECT ON TABLE cortex.plugins TO cortex_reader;
 GRANT SELECT ON TABLE cortex.plugins TO cortex_service;
 GRANT SELECT ON TABLE cortex.plugins TO engine_mysql_owner;
+GRANT SELECT ON TABLE cortex.plugins TO insight_owner;
 GRANT SELECT ON TABLE cortex.plugins TO ui_owner;
 
 
@@ -9323,6 +9704,28 @@ GRANT SELECT ON TABLE engine_mysql.views TO cortex_reader;
 GRANT SELECT ON TABLE engine_mysql.views TO cortex_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.views TO cortex_owner;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.views TO engine_mysql_service;
+
+
+--
+-- Name: TABLE link_builds; Type: ACL; Schema: insight; Owner: insight_owner
+--
+
+GRANT SELECT ON TABLE insight.link_builds TO cortex_agent;
+GRANT SELECT ON TABLE insight.link_builds TO cortex_reader;
+GRANT SELECT ON TABLE insight.link_builds TO cortex_service;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE insight.link_builds TO cortex_owner;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE insight.link_builds TO insight_service;
+
+
+--
+-- Name: TABLE links; Type: ACL; Schema: insight; Owner: insight_owner
+--
+
+GRANT SELECT ON TABLE insight.links TO cortex_agent;
+GRANT SELECT ON TABLE insight.links TO cortex_reader;
+GRANT SELECT ON TABLE insight.links TO cortex_service;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE insight.links TO cortex_owner;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE insight.links TO insight_service;
 
 
 --
