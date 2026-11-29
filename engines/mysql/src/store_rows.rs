@@ -79,6 +79,12 @@ macro_rules! tables {
                     $( self.$col.push(row.$col); )+
                 }
 
+                /// The rows again, one struct each, as the store gives them back (a test's fixture, read by the writer).
+                #[cfg(test)]
+                pub(crate) fn rows(&self) -> Vec<$row> {
+                    (0..self.len()).map(|i| $row { $( $col: self.$col[i].clone() ),+ }).collect()
+                }
+
                 fn lengths(&self) -> Vec<(&'static str, usize)> {
                     vec![ $( (stringify!($col), self.$col.len()) ),+ ]
                 }
@@ -168,6 +174,12 @@ macro_rules! tables {
             /// How many rows in all.
             pub(crate) fn count(&self) -> usize {
                 0 $( + self.$field.len() )+
+            }
+
+            /// The rows as the store gives them back: what the writer reads (a test's fixture).
+            #[cfg(test)]
+            pub(crate) fn loaded(&self) -> Loaded {
+                Loaded { $( $field: self.$field.rows(), )+ }
             }
         }
 

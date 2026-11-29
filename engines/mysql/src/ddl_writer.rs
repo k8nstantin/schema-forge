@@ -17,6 +17,7 @@
 //! A string written inside a program's own session is written as that session's SQL mode reads it. A value a statement
 //! needs that the design lacks is an error naming the object, never a placeholder.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::sync::LazyLock;
@@ -67,6 +68,35 @@ fn character_set_of(collation: &str) -> &str {
 
 /// The SQL of a design.
 pub(crate) fn write(design: &Design) -> Result<String, EngineError> {
+    Ok(write_tagged(design)?.0)
+}
+
+/// One object's statements, word for word as the whole write gives them, in their order there: the same writer, its
+/// output cut at the places it marked as that object's (with the `USE` and session settings each statement is
+/// written under). A grant and a default role are its grantee's. Empty for an object the write gives nothing.
+pub(crate) fn write_object(design: &Design, object: Uuid) -> Result<String, EngineError> {
+    let (sql, spans) = write_tagged(design)?;
+    Ok(spans
+        .iter()
+        .filter(|s| s.object == object)
+        .map(|s| &sql[s.start..s.end])
+        .collect())
+}
+
+/// A stretch of the whole write that belongs to one object.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Span {
+    /// The object.
+    pub object: Uuid,
+    /// Where it starts in the write.
+    pub start: usize,
+    /// Where it ends.
+    pub end: usize,
+}
+
+/// The SQL of a design, and every stretch of it that belongs to one object, in order. What no span covers is the
+/// design's own: the session's settings, the databases, the delimiters, a read-only database closed last.
+pub(crate) fn write_tagged(design: &Design) -> Result<(String, Vec<Span>), EngineError> {
     let w = Writer::new(design);
     let mut out = String::new();
     out.push_str("SET NAMES utf8mb4;\nSET FOREIGN_KEY_CHECKS = 0;\nSET UNIQUE_CHECKS = 0;\n");
@@ -82,13 +112,15 @@ pub(crate) fn write(design: &Design) -> Result<String, EngineError> {
     w.components(&mut out)?;
     w.read_only(&mut out);
     out.push_str("SET UNIQUE_CHECKS = 1;\n");
-    Ok(out)
+    Ok((out, w.spans.into_inner()))
 }
 
 struct Writer<'a> {
     d: &'a Design,
     /// A database's name, by its namespace's id.
     database: HashMap<Uuid, &'a str>,
+    /// The stretches of the output written for each object, in order (`write_object`).
+    spans: RefCell<Vec<Span>>,
 }
 
 impl<'a> Writer<'a> {
@@ -99,7 +131,22 @@ impl<'a> Writer<'a> {
             .iter()
             .map(|&i| (d.rows.namespaces[i].id, d.rows.namespaces[i].name.as_str()))
             .collect();
-        Writer { d, database }
+        Writer {
+            d,
+            database,
+            spans: RefCell::new(Vec::new()),
+        }
+    }
+
+    /// Marks what was written since `start` as the object's.
+    fn tag(&self, object: Uuid, start: usize, out: &str) {
+        if out.len() > start {
+            self.spans.borrow_mut().push(Span {
+                object,
+                start,
+                end: out.len(),
+            });
+        }
     }
 
     /// The objects of a kind, database by database in their order, then the server's own.
@@ -172,6 +219,7 @@ impl<'a> Writer<'a> {
         let r = &self.d.rows;
         let m = &self.d.maps;
         for o in self.objects_of("tablespace") {
+            let start = out.len();
             let t = m
                 .mysql_tablespace
                 .get(&o.id)
@@ -190,8 +238,10 @@ impl<'a> Writer<'a> {
                 let _ = write!(out, " ENCRYPTION = '{}'", if encryption { "Y" } else { "N" });
             }
             let _ = writeln!(out, " ENGINE = {};", t.engine);
+            self.tag(o.id, start, out);
         }
         for o in self.objects_of("spatial_reference_system") {
+            let start = out.len();
             let s = m
                 .mysql_spatial_reference_system
                 .get(&o.id)
@@ -214,8 +264,10 @@ impl<'a> Writer<'a> {
                 let _ = write!(out, " DESCRIPTION {}", sql_quoting::string(description));
             }
             out.push_str(";\n");
+            self.tag(o.id, start, out);
         }
         for o in self.objects_of("compression_dictionary") {
+            let start = out.len();
             let c = m
                 .mysql_compression_dictionary
                 .get(&o.id)
@@ -227,8 +279,10 @@ impl<'a> Writer<'a> {
                 sql_quoting::ident(&o.name),
                 sql_quoting::string(&c.data)
             );
+            self.tag(o.id, start, out);
         }
         for o in self.objects_of("server") {
+            let start = out.len();
             let s = m
                 .mysql_server
                 .get(&o.id)
@@ -266,8 +320,10 @@ impl<'a> Writer<'a> {
                 s.wrapper,
                 options.join(", ")
             );
+            self.tag(o.id, start, out);
         }
         for o in self.objects_of("loadable_function") {
+            let start = out.len();
             let f = m
                 .mysql_loadable_function
                 .get(&o.id)
@@ -281,8 +337,10 @@ impl<'a> Writer<'a> {
                 f.returns,
                 sql_quoting::string(&f.library)
             );
+            self.tag(o.id, start, out);
         }
         for o in self.objects_of("resource_group") {
+            let start = out.len();
             let g = m
                 .mysql_resource_group
                 .get(&o.id)
@@ -303,6 +361,7 @@ impl<'a> Writer<'a> {
                 g.thread_priority,
                 if g.enabled { "ENABLE" } else { "DISABLE" }
             );
+            self.tag(o.id, start, out);
         }
         Ok(())
     }
@@ -320,9 +379,11 @@ impl<'a> Writer<'a> {
                 .is_some_and(|l| l.iter().any(|&i| self.d.rows.dependencies[i].r#as == "union"))
         });
         for o in plain.into_iter().chain(merge) {
+            let start = out.len();
             let _ = writeln!(out, "USE {};", sql_quoting::ident(self.database_of(o)?));
             out.push_str(&self.table(o)?);
             out.push_str(";\n");
+            self.tag(o.id, start, out);
         }
         Ok(())
     }
@@ -784,6 +845,7 @@ impl<'a> Writer<'a> {
         }
         let _ = writeln!(out, "DELIMITER {END}");
         for o in libraries {
+            let start = out.len();
             let l = m
                 .mysql_library
                 .get(&o.id)
@@ -802,9 +864,11 @@ impl<'a> Writer<'a> {
                 l.language,
                 l.source
             );
+            self.tag(o.id, start, out);
         }
         for (kind, list) in [("PROCEDURE", procedures), ("FUNCTION", functions)] {
             for o in list {
+                let start = out.len();
                 let rt = m
                     .mysql_routine
                     .get(&o.id)
@@ -852,6 +916,7 @@ impl<'a> Writer<'a> {
                     let _ = write!(out, "\n    LANGUAGE {}", rt.language);
                 }
                 let _ = writeln!(out, "\n{}{END}", rt.body);
+                self.tag(o.id, start, out);
             }
         }
         let _ = writeln!(
@@ -908,6 +973,7 @@ impl<'a> Writer<'a> {
             pending = blocked;
         }
         for o in order {
+            let start = out.len();
             let v = self
                 .d
                 .maps
@@ -934,6 +1000,7 @@ impl<'a> Writer<'a> {
                 let _ = write!(out, " WITH {option} CHECK OPTION");
             }
             out.push_str(";\n");
+            self.tag(o.id, start, out);
         }
         out.push_str("SET NAMES utf8mb4;\n");
         Ok(())
@@ -969,6 +1036,7 @@ impl<'a> Writer<'a> {
         let _ = writeln!(out, "DELIMITER {END}");
         let mut previous: Option<(&str, &str, &str, &str)> = None;
         for (table_name, o, t) in &ordered {
+            let start = out.len();
             let table = o
                 .parent
                 .and_then(|p| self.object(p))
@@ -1006,8 +1074,10 @@ impl<'a> Writer<'a> {
                 t.event.as_str(),
                 o.name.as_str(),
             ));
+            self.tag(o.id, start, out);
         }
         for o in &events {
+            let start = out.len();
             let e = m
                 .mysql_event
                 .get(&o.id)
@@ -1051,6 +1121,7 @@ impl<'a> Writer<'a> {
                 e.status,
                 e.body
             );
+            self.tag(o.id, start, out);
         }
         let _ = writeln!(
             out,
@@ -1072,6 +1143,7 @@ impl<'a> Writer<'a> {
         };
         // roles first, so a grant of one to an account finds it
         for o in self.objects_of("role") {
+            let start = out.len();
             let a = m
                 .mysql_account
                 .get(&o.id)
@@ -1087,8 +1159,10 @@ impl<'a> Writer<'a> {
             });
             let _ = writeln!(out, "CREATE ROLE {name};");
             let _ = writeln!(out, "ALTER USER {name}{plugin}{};", settings(a));
+            self.tag(o.id, start, out);
         }
         for o in self.objects_of("account") {
+            let start = out.len();
             let a = m
                 .mysql_account
                 .get(&o.id)
@@ -1110,10 +1184,12 @@ impl<'a> Writer<'a> {
             }
             sql.push_str(&settings(a));
             let _ = writeln!(out, "{sql};");
+            self.tag(o.id, start, out);
         }
-        // role grants, and the default roles
-        let mut defaults: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        // role grants, and the default roles; each is its grantee's (write_object)
+        let mut defaults: BTreeMap<String, (Uuid, Vec<String>)> = BTreeMap::new();
         for g in &r.mysql_role_grants {
+            let start = out.len();
             let _ = writeln!(
                 out,
                 "GRANT {} TO {}{};",
@@ -1121,12 +1197,17 @@ impl<'a> Writer<'a> {
                 who(g.grantee)?,
                 if g.admin_option { " WITH ADMIN OPTION" } else { "" }
             );
+            self.tag(g.grantee, start, out);
             if g.is_default {
-                defaults.entry(who(g.grantee)?).or_default().push(who(g.role)?);
+                defaults
+                    .entry(who(g.grantee)?)
+                    .or_insert_with(|| (g.grantee, Vec::new()))
+                    .1
+                    .push(who(g.role)?);
             }
         }
-        // privileges, grouped by grantee, target and grant option
-        let mut grants: BTreeMap<(String, String, bool), Vec<String>> = BTreeMap::new();
+        // privileges, grouped by grantee, target and grant option, each group with its grantee's id
+        let mut grants: BTreeMap<(String, String, bool), (Uuid, Vec<String>)> = BTreeMap::new();
         for p in &r.mysql_privileges {
             let grantee = who(p.grantee)?;
             let what = format!("a privilege of {grantee}");
@@ -1194,10 +1275,12 @@ impl<'a> Writer<'a> {
             };
             grants
                 .entry((grantee, target, p.grant_option))
-                .or_default()
+                .or_insert_with(|| (p.grantee, Vec::new()))
+                .1
                 .push(privilege);
         }
-        for ((grantee, target, grant_option), privileges) in grants {
+        for ((grantee, target, grant_option), (grantee_id, privileges)) in grants {
+            let start = out.len();
             // a column privilege is written once per privilege, with its columns: SELECT (a, b)
             let mut merged: Vec<String> = Vec::new();
             for privilege in privileges {
@@ -1220,15 +1303,19 @@ impl<'a> Writer<'a> {
                 merged.join(", "),
                 if grant_option { " WITH GRANT OPTION" } else { "" }
             );
+            self.tag(grantee_id, start, out);
         }
-        for (grantee, roles) in defaults {
+        for (grantee, (grantee_id, roles)) in defaults {
+            let start = out.len();
             let _ = writeln!(out, "SET DEFAULT ROLE {} TO {grantee};", roles.join(", "));
+            self.tag(grantee_id, start, out);
         }
         Ok(())
     }
 
     fn components(&self, out: &mut String) -> Result<(), EngineError> {
         for o in self.objects_of("component") {
+            let start = out.len();
             let c = self
                 .d
                 .maps
@@ -1237,6 +1324,7 @@ impl<'a> Writer<'a> {
                 .map(|&j| &self.d.rows.mysql_components[j])
                 .ok_or_else(|| fail(format!("component {}: no row of its own", o.name)))?;
             let _ = writeln!(out, "INSTALL COMPONENT {};", sql_quoting::string(&c.urn));
+            self.tag(o.id, start, out);
         }
         Ok(())
     }
@@ -1371,6 +1459,8 @@ fn partition_options(p: &MysqlPartitionRow) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::*;
     use crate::design_loader::Maps;
     use crate::store_rows::{
@@ -1746,5 +1836,141 @@ mod tests {
             sql.contains("CREATE USER 'native'@'%' IDENTIFIED WITH 'caching_sha2_password' AS '*9DC251FAD1B8F4FF61C82DDF149351CE221960DC'"),
             "{sql}"
         );
+    }
+
+    #[test]
+    fn write_object_gives_each_kind_of_object_s_statements_as_the_whole_write_gives_them() {
+        // one object of every kind: the import's own fixture, and the function and library it leaves out
+        let design = Uuid::now_v7();
+        let mut l = crate::store_writer::tests::rows(design, 0).loaded();
+        let db = l
+            .namespaces
+            .iter()
+            .find(|n| n.name == "shop")
+            .map(|n| n.id)
+            .expect("the database");
+        let (function, library) = (Uuid::now_v7(), Uuid::now_v7());
+        for (id, kind, name) in [(function, "function", "price"), (library, "library", "lib")] {
+            l.objects.push(ObjectRow {
+                id,
+                design,
+                engine: "mysql".into(),
+                namespace: db,
+                kind: kind.into(),
+                name: name.into(),
+                parent: None,
+                position: 10.0,
+                comment: None,
+            });
+        }
+        l.mysql_routines.push(MysqlRoutineRow {
+            id: function,
+            design,
+            parameter_list: String::new(),
+            returns: Some("int".into()),
+            deterministic: true,
+            data_access: "CONTAINS SQL".into(),
+            security: "DEFINER".into(),
+            definer: "`root`@`localhost`".into(),
+            language: "SQL".into(),
+            body: "RETURN 1".into(),
+            sql_mode: String::new(),
+            character_set_client: "utf8mb4".into(),
+            collation_connection: "utf8mb4_0900_ai_ci".into(),
+            database_collation: "utf8mb4_unicode_ci".into(),
+        });
+        l.mysql_libraries.push(crate::store_rows::MysqlLibraryRow {
+            id: library,
+            design,
+            language: "JAVASCRIPT".into(),
+            source: "export function f() { return 1; }".into(),
+            sql_mode: String::new(),
+        });
+        let maps = Maps::of(&l);
+        let design = Design { rows: l, maps };
+        let (sql, spans) = write_tagged(&design).expect("the SQL");
+        assert_eq!(
+            write(&design).expect("the SQL"),
+            sql,
+            "the whole write is unchanged by its marks"
+        );
+        // each kind's own statement, which its stretch of the write must hold
+        let made_by = BTreeMap::from([
+            ("table", "CREATE TABLE"),
+            ("view", " VIEW "),
+            ("procedure", " PROCEDURE "),
+            ("function", " FUNCTION "),
+            ("library", "CREATE LIBRARY"),
+            ("trigger", " TRIGGER "),
+            ("event", " EVENT "),
+            ("tablespace", "CREATE TABLESPACE"),
+            ("spatial_reference_system", "CREATE SPATIAL REFERENCE SYSTEM"),
+            ("compression_dictionary", "CREATE COMPRESSION_DICTIONARY"),
+            ("server", "CREATE SERVER"),
+            ("loadable_function", " SONAME "),
+            ("resource_group", "CREATE RESOURCE GROUP"),
+            ("account", "CREATE USER"),
+            ("role", "CREATE ROLE"),
+            ("component", "INSTALL COMPONENT"),
+        ]);
+        let kinds: BTreeSet<&str> = design.rows.objects.iter().map(|o| o.kind.as_str()).collect();
+        assert_eq!(kinds, made_by.keys().copied().collect(), "the fixture holds every kind");
+        for o in &design.rows.objects {
+            let one = write_object(&design, o.id).expect("one object's SQL");
+            let marked: String = spans
+                .iter()
+                .filter(|s| s.object == o.id)
+                .map(|s| &sql[s.start..s.end])
+                .collect();
+            assert_eq!(
+                one, marked,
+                "{} {}: word for word, its stretches of the whole write",
+                o.kind, o.name
+            );
+            assert!(one.contains(made_by[o.kind.as_str()]), "{} {}: {one}", o.kind, o.name);
+            for other in design.rows.objects.iter().filter(|x| x.id != o.id && x.kind == o.kind) {
+                let mine = &one;
+                assert_ne!(
+                    mine,
+                    &write_object(&design, other.id).expect("its SQL"),
+                    "{} {}",
+                    o.kind,
+                    o.name
+                );
+            }
+        }
+        // the stretches lie in order and never overlap; outside them is the design's own, which makes no object
+        let mut sorted = spans.clone();
+        sorted.sort_by_key(|s| s.start);
+        assert_eq!(sorted, spans, "in the write's order");
+        assert!(spans.windows(2).all(|w| w[0].end <= w[1].start), "no overlap");
+        let mut outside = String::new();
+        let mut at = 0;
+        for s in &spans {
+            outside.push_str(&sql[at..s.start]);
+            at = s.end;
+        }
+        outside.push_str(&sql[at..]);
+        for statement in [
+            "CREATE TABLE",
+            "CREATE USER",
+            "GRANT ",
+            "INSTALL COMPONENT",
+            " TRIGGER ",
+            " VIEW ",
+        ] {
+            assert!(
+                !outside.contains(statement),
+                "{statement} outside every object's stretch:\n{outside}"
+            );
+        }
+        // a grant is its grantee's
+        let account = design
+            .rows
+            .objects
+            .iter()
+            .find(|o| o.kind == "account")
+            .expect("an account");
+        assert!(write_object(&design, account.id).expect("its SQL").contains("GRANT "));
     }
 }
