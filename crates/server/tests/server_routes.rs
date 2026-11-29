@@ -507,4 +507,27 @@ async fn a_canvas_change_is_one_turn_of_kind_edit_and_undoing_it_removes_it_from
         Some(0),
         "the undone note is gone from the next answer"
     );
+    // a pin, then the same table pinned again in the same drawing: one row, at the second place (the drawing's unique key
+    // is deferrable, so the change cannot lean on ON CONFLICT; found by the canvas's browser proofs)
+    let mut last = 0;
+    for (x, y) in [(10.0, 20.0), (300.0, 400.0)] {
+        let pin = serde_json::json!({"change": "pin", "object": orders, "drawing": "family", "family": "shop", "centre": null, "x": x, "y": y});
+        let request = Request::post(format!("/api/designs/{}/canvas", d.id))
+            .header(TOKEN_HEADER, TOKEN)
+            .header("origin", ORIGIN)
+            .header("content-type", "application/json")
+            .body(Body::from(pin.to_string()))
+            .expect("a request");
+        let (status, committed) = answer(&s, request).await;
+        assert_eq!(status, StatusCode::OK, "{committed}");
+        last = i32::try_from(committed["seq"].as_i64().expect("its number")).expect("an i32");
+    }
+    rung(&mut rings, d.id, last).await;
+    let view = get(&s, &format!("/api/designs/{}", d.id)).await.1;
+    let pins = view["layout_pins"].as_array().expect("pins");
+    assert_eq!(pins.len(), 1, "one pin per table and drawing");
+    assert_eq!(
+        (pins[0]["x"].as_f64(), pins[0]["y"].as_f64()),
+        (Some(300.0), Some(400.0))
+    );
 }

@@ -96,6 +96,8 @@ enum Command {
         #[arg(long, default_value = "~/schema-forge-lab-private/local-accounts.env")]
         accounts_file: String,
     },
+    /// Prints the server's OpenAPI description, which the canvas's types are generated from; needs no store.
+    Openapi,
     /// Prints the SQL that makes a design.
     Write {
         /// The name of the design.
@@ -176,6 +178,16 @@ async fn main() -> ExitCode {
             store_port,
             accounts_file,
         } => serve(&host, port, store_host, store_port, &accounts_file).await,
+        Command::Openapi => {
+            use schema_forge_server::utoipa::OpenApi;
+            match schema_forge_server::ApiDoc::openapi().to_pretty_json() {
+                Ok(json) => {
+                    println!("{json}");
+                    Ok(true)
+                }
+                Err(e) => Err(anyhow!(e)),
+            }
+        }
     };
     match result {
         Ok(true) => ExitCode::SUCCESS,

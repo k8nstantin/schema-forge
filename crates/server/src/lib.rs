@@ -27,6 +27,8 @@ pub use canvas_changes::CanvasChange;
 pub use canvas_files::NOT_BUILT;
 pub use design_rows::{Change, ChangeAction, DesignRow, DesignSummary, DesignView};
 pub use request_guard::{PROTOCOL_PREFIX, TOKEN_HEADER};
+/// The OpenAPI crate the description is made with, for `schema-forge openapi`.
+pub use utoipa;
 
 /// The server: the cortex it reads and writes through, the engines it holds, the designs in memory, this launch's
 /// token, the origins it answers, and the rings it passes to every open websocket.

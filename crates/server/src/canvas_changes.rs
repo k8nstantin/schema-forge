@@ -101,10 +101,15 @@ impl CanvasChange {
                 x,
                 y,
             } => {
+                // the pin moved if the table already has one in this drawing, else made: ON CONFLICT cannot take the
+                // drawing's unique key, which is deferrable (schema/ui/layout_pins.sql), as its arbiter
                 tx.execute(
-                    "INSERT INTO ui.layout_pins (design, object, drawing, family, centre, x, y) \
-                     VALUES ($1, $2, $3, $4, $5, $6::float8, $7::float8) \
-                     ON CONFLICT (design, object, drawing, family, centre) DO UPDATE SET x = EXCLUDED.x, y = EXCLUDED.y",
+                    "WITH moved AS ( \
+                       UPDATE ui.layout_pins SET x = $6::float8, y = $7::float8 \
+                       WHERE design = $1 AND object = $2 AND drawing = $3 \
+                         AND family IS NOT DISTINCT FROM $4 AND centre IS NOT DISTINCT FROM $5 RETURNING id) \
+                     INSERT INTO ui.layout_pins (design, object, drawing, family, centre, x, y) \
+                     SELECT $1, $2, $3, $4, $5, $6::float8, $7::float8 WHERE NOT EXISTS (SELECT 1 FROM moved)",
                     &[&design, object, drawing, family, centre, x, y],
                 )
                 .await?;
