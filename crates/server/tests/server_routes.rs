@@ -312,13 +312,19 @@ async fn a_turn_committed_by_another_session_reaches_the_websocket_and_the_next_
         .insert("origin", format!("http://127.0.0.1:{port}").parse().expect("a header"));
     let (mut socket, _) = tokio_tungstenite::connect_async(request).await.expect("the websocket");
     let turn = add(&c, &d, "billing", 2).await;
-    let message = tokio::time::timeout(Duration::from_secs(10), socket.next())
-        .await
-        .expect("a ring within ten seconds")
-        .expect("a message")
-        .expect("no error");
-    let ring: Ring = serde_json::from_str(message.to_text().expect("text")).expect("a Ring");
-    assert_eq!((ring.design, Some(ring.seq)), (d.id.0, turn.seq));
+    // the bell rings every design's turns, the other tests' too: this design's ring is waited for
+    let ring = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let message = socket.next().await.expect("a message").expect("no error");
+            let ring: Ring = serde_json::from_str(message.to_text().expect("text")).expect("a Ring");
+            if ring.design == d.id.0 {
+                return ring;
+            }
+        }
+    })
+    .await
+    .expect("this design's ring within ten seconds");
+    assert_eq!(Some(ring.seq), turn.seq);
     let view = get_from(&s, &format!("/api/designs/{}", d.id), &origin).await.1;
     assert_eq!(view["summary"]["seq"], 2);
     assert!(
