@@ -34,7 +34,9 @@ pub(crate) struct Held {
     pub shape: Option<(i32, Arc<Shape>)>,
     /// Every object's SQL, written at the number it holds.
     pub sql: Option<(i32, Arc<BTreeMap<Uuid, String>>)>,
-    /// The number of the newest turn that changed anything but `ui`'s rows: links older than it are worked out again.
+    /// The number of the newest turn followed since the design was read that changed anything but `ui`'s rows (0
+    /// when none has): links held from before it are worked out again. Turns from before the read are judged against
+    /// the links as written, when they are first asked for (`crates/server/src/design_links.rs`).
     pub model_at: i32,
     /// The design's links, as last worked out or read (`crates/server/src/design_links.rs`).
     pub links: Option<Arc<Links>>,
@@ -89,16 +91,6 @@ async fn read(store: &Store, design: Uuid) -> Result<Option<Held>, StoreError> {
                 .collect();
             let main: Uuid = row.get(6);
             let read_at = summary.seq;
-            // the newest turn that changed anything but ui's rows: its links are current only from it on
-            let model_at: i32 = tx
-                .query_one(
-                    "SELECT coalesce(max(t.seq), 0) FROM cortex.row_changes r \
-                     JOIN cortex.operations o ON o.id = r.operation JOIN cortex.turns t ON t.id = o.turn \
-                     WHERE r.design = $1 AND r.tab NOT LIKE 'ui.%' AND t.seq IS NOT NULL",
-                    &[&design],
-                )
-                .await?
-                .get(0);
             let view = DesignView::read(tx, summary).await?;
             Ok(Some(Held {
                 view,
@@ -108,7 +100,7 @@ async fn read(store: &Store, design: Uuid) -> Result<Option<Held>, StoreError> {
                 log: VecDeque::new(),
                 shape: None,
                 sql: None,
-                model_at,
+                model_at: 0,
                 links: None,
             }))
         })

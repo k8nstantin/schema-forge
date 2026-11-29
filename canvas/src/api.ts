@@ -92,6 +92,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/designs/{design}/impact/{object}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The impact walk from one object: what it reaches, what reaches it, or both, step by step (task SF-158, step 10). */
+        get: operations["impact"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/designs/{design}/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every link of a design: what each object calls, reads, writes, makes, changes or drops, is on, references or uses,
+         *     with the evidence of each fact read from a body (task SF-158, step 10).
+         */
+        get: operations["links"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/designs/{design}/objects/{object}/sql": {
         parameters: {
             query?: never;
@@ -461,6 +498,11 @@ export interface components {
             /** @description The design. */
             summary: components["schemas"]["DesignSummary"];
         };
+        /**
+         * @description Which way to walk.
+         * @enum {string}
+         */
+        Direction: "in" | "out" | "both";
         /** @description A family of objects, drawn together. */
         Family: {
             /**
@@ -485,6 +527,55 @@ export interface components {
          * @enum {string}
          */
         FamilySource: "area" | "namespace" | "prefix" | "word" | "ungrouped";
+        /** @description The walk's answer. */
+        Impact: {
+            /** @description Every link the walk followed. */
+            edges: components["schemas"]["ImpactEdge"][];
+            /** @description Every object reached, the root first, then by step. */
+            nodes: components["schemas"]["ImpactNode"][];
+            /**
+             * Format: uuid
+             * @description The object walked from.
+             */
+            root: string;
+            /** @description True when the walk stopped at [`MAX_NODES`] objects before the depth asked. */
+            truncated: boolean;
+        };
+        /** @description A link the walk followed. */
+        ImpactEdge: {
+            /** @description True when it reaches `to` by a pattern of a name built while it runs. */
+            by_pattern: boolean;
+            /**
+             * Format: uuid
+             * @description The object that states it.
+             */
+            from: string;
+            /**
+             * Format: uuid
+             * @description The link (`insight.links.id`).
+             */
+            link: string;
+            /**
+             * Format: uuid
+             * @description The object it reaches.
+             */
+            to: string;
+            /** @description What it does to it. */
+            verb: string;
+        };
+        /** @description An object the walk reached. */
+        ImpactNode: {
+            /**
+             * Format: uuid
+             * @description The object.
+             */
+            object: string;
+            /**
+             * Format: int32
+             * @description How many links away: positive for what the root reaches, negative for what reaches it, 0 for the root.
+             */
+            step: number;
+        };
         IndexPartRow: {
             /** Format: uuid */
             column?: string | null;
@@ -548,11 +639,64 @@ export interface components {
              */
             to: string;
         };
+        /** @description One link: a row of `insight.links`. */
+        LinkRow: {
+            /**
+             * Format: uuid
+             * @description Its id.
+             */
+            id: string;
+            /**
+             * Format: int32
+             * @description For a fact read from a body, the line of the body it is on.
+             */
+            line?: number | null;
+            /**
+             * Format: uuid
+             * @description The object that states it.
+             */
+            object: string;
+            /** @description For a name built while it runs, the LIKE pattern of its fixed parts. */
+            pattern?: string | null;
+            /**
+             * Format: int32
+             * @description Its place among its object's links.
+             */
+            position: number;
+            /**
+             * @description `body`, read from the object's definition; `model`, a dependency the engine declares, a foreign key or a
+             *     trigger's table.
+             */
+            source: string;
+            /** @description For a fact read from a body, the statement it is in. */
+            statement?: string | null;
+            /**
+             * Format: uuid
+             * @description The object it names, when it resolved.
+             */
+            target?: string | null;
+            /** @description The name as written; none for a name built while it runs. */
+            target_name?: string | null;
+            /** @description The namespace of the name, as written or implied. */
+            target_namespace?: string | null;
+            /** @description What it does to the other: calls, reads, writes, creates, alters, drops, on, references or uses. */
+            verb: string;
+        };
         /**
          * @description Where a link comes from.
          * @enum {string}
          */
         LinkSource: "declared" | "named" | "described";
+        /** @description A design's links, and the turn they are current for. */
+        Links: {
+            /** @description Every link. */
+            links: components["schemas"]["LinkRow"][];
+            /**
+             * Format: int32
+             * @description The number of the design's newest turn they are current for.
+             */
+            seq: number;
+        };
         NamespaceRow: {
             comment?: string | null;
             /** Format: uuid */
@@ -814,6 +958,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Changes"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    impact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the design */
+                design: string;
+                /** @description the object walked from */
+                object: string;
+                /** @description `in` (what reaches the object), `out` (what it reaches) or `both`; both when not given. */
+                direction: components["schemas"]["Direction"] | null;
+                /** @description How many links away, 1 to 6; 2 when not given. */
+                depth: number | null;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Impact"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    links: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the design */
+                design: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Links"];
                 };
             };
             404: {

@@ -15,8 +15,8 @@ work with tools); the architect watches every change land on a live canvas, stee
 the agent's and the architect's, is checked against **rules**: the team's design standards, written down once.
 
 > **Status:** being built in the open, every database a plugin. What works on main today is below under *What works
-> today*; everything else on this page is planned, and *Where it stands* gives the order. Next: the canvas, then the
-> server with the MCP, then editing, then PostgreSQL. A working prototype proved the whole loop (tag
+> today*; everything else on this page is planned, and *Where it stands* gives the order. Next: the owner tests the
+> canvas; then the agent loop, the server with the MCP, editing, then PostgreSQL. A working prototype proved the whole loop (tag
 > [`prototype`](https://github.com/k8nstantin/schema-forge/tree/prototype)); the design is on
 > [the site](https://k8nstantin.github.io/schema-forge/).
 
@@ -36,11 +36,17 @@ the agent's and the architect's, is checked against **rules**: the team's design
   - **Objects** lists every object under its namespace: its tables, then its procedures, functions, triggers, events and the server's own objects.
   - **Object** opens any of them with its definition word for word, and draws a table's link diagram with its columns, keys, triggers and copies.
   - **Categories** groups tables into families; **Map** shows how the families refer to each other.
+  - **Relations**: what each object calls, reads, writes, makes, changes or drops, and what does any of that to it, read
+    from every procedure, function, trigger, event and view, each fact with the line and the statement it was read from.
+    A table name a procedure builds while it runs (`CONCAT('INSERT INTO log_', m)`) is kept as a pattern that reaches
+    every table it matches.
+  - **Impact** charts it: one object in the middle, what reaches it to the left and what it reaches to the right, as
+    many steps away as asked.
 
-  A table dragged in a drawing stays where it is put, notes can be pinned to tables, and every change lands live in every open browser. A design of 2,608 objects opens and draws in about a fifth of a second.
+  A table dragged in a drawing stays where it is put, notes can be pinned to tables, and every change lands live in every open browser. A generated design of 2,608 objects opens and draws in about a fifth of a second, and a production schema of the same size in under a second.
 - **A store that always matches the repository.** `tools/local/schema_forge_install.py` installs the `schema_forge`
   database, and `--upgrade` brings an installed one forward, migration by migration, proven from stores each installed
-  by an earlier release. Every one of its 1,636 objects (tables, columns, keys, indexes, functions, triggers, policies,
+  by an earlier release. Every one of its 1,713 objects (tables, columns, keys, indexes, functions, triggers, policies,
   grants, comments and the rows the repository writes) is compared with the repository: `schema-forge check` names any
   that differs, `import` and `write` refuse a store that differs, and `tools/local/store_drift_check.py` writes a log of
   every object to review.
@@ -302,8 +308,8 @@ The database is **designed first and locked**, so coding agents fall into it ins
 ### Constraints are the coding agent's harness
 
 SchemaForge is built with coding agents, and the schema came first: designed, reviewed and locked before the first
-line of app code. Today `schema_forge` holds 51 tables with 116 foreign keys (103 of them checked at commit), 185 CHECK
-constraints and 133 primary and unique keys (counted in
+line of app code. Today `schema_forge` holds 53 tables with 120 foreign keys (107 of them checked at commit), 200 CHECK
+constraints and 139 primary and unique keys (counted in
 [schema/dump/schema_forge_inventory.tsv](schema/dump/schema_forge_inventory.tsv), every object of the store CI builds).
 Every line an agent writes has to fit through them. A prompt can be misread and a README skipped; a foreign key cannot.
 
@@ -345,7 +351,7 @@ each with its own issue, ETA, branch and PR, merged before the next starts and d
 | 3 | `engine_mysql`: MySQL 5.7, 8.0, 8.4, 9.7 and its subsets Percona Server, Cloud SQL, RDS and Aurora | [#140](https://github.com/k8nstantin/schema-forge/issues/140) | 2026-11-27 18:00 | merged ([#149](https://github.com/k8nstantin/schema-forge/pull/149), [#151](https://github.com/k8nstantin/schema-forge/pull/151), [#152](https://github.com/k8nstantin/schema-forge/pull/152)) |
 | 4 | The app's store and core in Rust: turns, undo, the turn bell, `schema-forge check` | [#155](https://github.com/k8nstantin/schema-forge/issues/155) | 2026-11-29 06:00 | merged ([#163](https://github.com/k8nstantin/schema-forge/pull/163)) |
 | 5 | The `Engine` trait, and `engine_mysql` in Rust (the Python kept as its oracle); import and write | [#156](https://github.com/k8nstantin/schema-forge/issues/156) | 2026-12-01 06:00 | merged ([#171](https://github.com/k8nstantin/schema-forge/pull/171), [#172](https://github.com/k8nstantin/schema-forge/pull/172), [#173](https://github.com/k8nstantin/schema-forge/pull/173)) |
-| 6 | The `ui` schema, `schema-forge serve` read-only, and the React and TypeScript canvas that draws a design, live | [#158](https://github.com/k8nstantin/schema-forge/issues/158) | 2026-12-03 06:00 | under way: `ui` and the upgrade ([#180](https://github.com/k8nstantin/schema-forge/pull/180), [#181](https://github.com/k8nstantin/schema-forge/pull/181)), the store kept equal to the repository ([#182](https://github.com/k8nstantin/schema-forge/pull/182), [#183](https://github.com/k8nstantin/schema-forge/pull/183)), the review and the shape ([#184](https://github.com/k8nstantin/schema-forge/pull/184), [#185](https://github.com/k8nstantin/schema-forge/pull/185)); then the canvas; then the owner tests it |
+| 6 | The `ui` schema, `schema-forge serve` read-only, and the React and TypeScript canvas that draws a design, live | [#158](https://github.com/k8nstantin/schema-forge/issues/158) | 2026-12-03 06:00 | under way: `ui` and the upgrade ([#180](https://github.com/k8nstantin/schema-forge/pull/180), [#181](https://github.com/k8nstantin/schema-forge/pull/181)), the store kept equal to the repository ([#182](https://github.com/k8nstantin/schema-forge/pull/182), [#183](https://github.com/k8nstantin/schema-forge/pull/183)), the review and the shape ([#184](https://github.com/k8nstantin/schema-forge/pull/184), [#185](https://github.com/k8nstantin/schema-forge/pull/185)), the canvas ([#186](https://github.com/k8nstantin/schema-forge/pull/186)); then relations, what calls, reads and writes what; then the owner tests it |
 | 7 | The server whole: the write routes, the MCP for agents, read-only SQL on Apache DataFusion | [#157](https://github.com/k8nstantin/schema-forge/issues/157) | 2026-12-05 06:00 | after #158 |
 | 8 | Editing on the canvas: a complete product on its first engine | [#159](https://github.com/k8nstantin/schema-forge/issues/159) | 2026-12-07 06:00 | after #157 |
 | 9 | `engine_postgresql`: PostgreSQL 15 to 18 and its subsets Cloud SQL, RDS, Aurora and AlloyDB | [#141](https://github.com/k8nstantin/schema-forge/issues/141) | 2026-12-10 06:00 | after #159 |
@@ -382,7 +388,12 @@ process that died is ended by the next writer, its work undone and recoverable. 
 from MySQL 8.0 and a generated design of 2,608 objects are served by `schema-forge serve`. Every object opens with its
 definition, a dragged table stays pinned after a reload, and a change from another session appears in under a second.
 The 2,608-object design opens and draws in about a fifth of a second, and no frame of a pan or zoom takes more than
-17 ms. The same proofs pass on the owner's own production schema.
+17 ms. The same proofs pass on the owner's own production schema, also of 2,608 objects, which opens and draws in
+about 0.8 seconds. Relations: every procedure, function, trigger,
+event and view is read for what it calls, reads, writes, makes, changes and drops, each fact with its line and
+statement, into `insight`, an owner whose rows are worked out from the design and never logged (the cortex's version
+5); on the samples, a procedure shows the table it writes with the statement that writes it, and the impact chart of
+a table shows the procedure, function, triggers and view that reach it.
 
 To try the canvas on main, with a store installed by `tools/local/schema_forge_install.py` and a design imported by
 `schema-forge import`:

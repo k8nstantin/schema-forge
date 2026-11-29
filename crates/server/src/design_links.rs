@@ -193,7 +193,7 @@ impl LinkStore {
         LinkStore { jobs }
     }
 
-    /// A design's links as they were last written; `None` when they never were.
+    /// A design's links as they were last written, when no turn since changed its model; else `None`.
     pub(crate) async fn read(&self, design: Uuid) -> Result<Option<Links>, String> {
         let (answer, answered) = oneshot::channel();
         self.jobs
@@ -269,16 +269,27 @@ async fn write(store: &Store, design: Uuid, seq: i32, rows: &[LinkRow]) -> Resul
         .await
 }
 
-/// A design's links as they were last written, and the turn they are current for; `None` when they never were.
+/// A design's links as they were last written, and the turn they are current for; `None` when they never were, or
+/// when a committed turn after them changed anything but `ui`'s rows (only the turns after them are looked at).
 async fn read(store: &Store, design: Uuid) -> Result<Option<Links>, StoreError> {
     store
         .read(&Account::Service, async |tx| {
             let Some(build) = tx
-                .query_opt("SELECT seq FROM insight.link_builds WHERE design = $1", &[&design])
+                .query_opt(
+                    "SELECT b.seq, EXISTS (SELECT 1 FROM cortex.turns t \
+                       JOIN cortex.operations o ON o.design = t.design AND o.turn = t.id \
+                       JOIN cortex.row_changes r ON r.design = o.design AND r.operation = o.id \
+                      WHERE t.design = b.design AND t.seq > b.seq AND r.tab NOT LIKE 'ui.%') \
+                     FROM insight.link_builds b WHERE b.design = $1",
+                    &[&design],
+                )
                 .await?
             else {
                 return Ok(None);
             };
+            if build.get::<_, bool>(1) {
+                return Ok(None);
+            }
             let links = tx
                 .query(
                     "SELECT id, object, verb, target, target_namespace, target_name, pattern, source, line, statement, position \

@@ -1,0 +1,195 @@
+// Impact (task SF-158, step 10; decision insight-layer): one object in the middle, what it reaches to its right and
+// what reaches it to its left, a column per step, each line named by its verb, a line reached by the pattern of a name
+// built while it runs drawn dashed and named so (never by colour alone). The direction and the depth are chosen; a
+// node clicked becomes the middle; the walk is the server's (GET /api/designs/{design}/impact/{object}).
+import { useEffect, useMemo, useState } from "react";
+
+import type { Context } from "./canvas_context.ts";
+import type { Direction, Impact } from "./server_client.ts";
+
+const COLUMN = 250;
+const NODE_W = 200;
+const NODE_H = 30;
+const GAP = 8;
+const TOP = 36;
+/** The most nodes a column draws; the rest are counted. */
+const SHOWN = 60;
+
+export function ImpactView({ ctx, object }: { ctx: Context; object?: string }) {
+  const first = ctx.ix.view.objects.find((o) => (ctx.relationsOut.get(o.id)?.length ?? 0) > 0)?.id ?? ctx.ix.view.objects[0]?.id;
+  const id = object && ctx.ix.objects.has(object) ? object : first;
+  const [direction, setDirection] = useState<Direction>("both");
+  const [depth, setDepth] = useState(2);
+  const [impact, setImpact] = useState<Impact | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const seq = ctx.links?.seq ?? -1;
+
+  useEffect(() => {
+    if (!id) return;
+    setImpact(null);
+    ctx.client
+      .impact(ctx.design, id, direction, depth)
+      .then((i) => {
+        setImpact(i);
+        setError(null);
+      })
+      .catch((e: unknown) => setError(String(e)));
+  }, [id, direction, depth, seq, ctx.client, ctx.design]);
+
+  const drawing = useMemo(() => {
+    if (!impact) return null;
+    const steps = impact.nodes.map((n) => n.step);
+    const low = Math.min(0, ...steps);
+    const high = Math.max(0, ...steps);
+    const columns = new Map<number, string[]>();
+    for (const n of impact.nodes) columns.set(n.step, [...(columns.get(n.step) ?? []), n.object]);
+    const name = (o: string) => ctx.ix.objects.get(o)?.name ?? o;
+    const kind = (o: string) => ctx.ix.objects.get(o)?.kind ?? "";
+    const place = new Map<string, { x: number; y: number }>();
+    const more: { step: number; x: number; y: number; count: number }[] = [];
+    let tallest = 1;
+    for (const [step, objects] of columns) {
+      objects.sort((a, b) => kind(a).localeCompare(kind(b)) || name(a).localeCompare(name(b)));
+      const x = (step - low) * COLUMN + 16;
+      objects.slice(0, SHOWN).forEach((o, i) => place.set(o, { x, y: TOP + i * (NODE_H + GAP) }));
+      if (objects.length > SHOWN) more.push({ step, x, y: TOP + SHOWN * (NODE_H + GAP), count: objects.length - SHOWN });
+      tallest = Math.max(tallest, Math.min(objects.length, SHOWN) + (objects.length > SHOWN ? 1 : 0));
+    }
+    const width = (high - low + 1) * COLUMN + 16;
+    const height = TOP + tallest * (NODE_H + GAP) + 16;
+    return { low, high, place, more, width, height, name, kind };
+  }, [impact, ctx.ix]);
+
+  if (!id) return <section className="perspective">This design has no object yet.</section>;
+  const o = ctx.ix.objects.get(id);
+
+  return (
+    <section className="perspective impact">
+      <div className="toolbar">
+        <h1 data-testid="impact-root">{o?.name}</h1>
+        <span className="badge">{o?.kind}</span>
+        <button type="button" className="link-button" onClick={() => ctx.navigate("table", id)}>
+          open it
+        </button>
+        <fieldset className="choice" aria-label="Direction">
+          {(
+            [
+              ["in", "what reaches it"],
+              ["both", "both"],
+              ["out", "what it reaches"],
+            ] as const
+          ).map(([d, label]) => (
+            <label key={d}>
+              <input type="radio" name="direction" value={d} checked={direction === d} onChange={() => setDirection(d)} /> {label}
+            </label>
+          ))}
+        </fieldset>
+        <label>
+          Depth{" "}
+          <select value={depth} onChange={(e) => setDepth(Number(e.target.value))} aria-label="Depth">
+            {[1, 2, 3, 4, 5, 6].map((d) => (
+              <option key={d} value={d}>
+                {d}
+              </option>
+            ))}
+          </select>
+        </label>
+        {impact ? (
+          <span className="muted" data-testid="impact-count">
+            {impact.nodes.length - 1} objects, {impact.edges.length} links{impact.truncated ? " (stopped at the most a chart draws)" : ""}
+          </span>
+        ) : null}
+      </div>
+      {error ? <p className="error">{error}</p> : null}
+      {ctx.links === null ? <p className="muted">Working out what calls, reads and writes what…</p> : null}
+      {impact && drawing ? (
+        <div className="impact-scroll">
+          <svg
+            className="impact-chart"
+            width={drawing.width}
+            height={drawing.height}
+            role="img"
+            aria-label={`What ${o?.name ?? "the object"} reaches and what reaches it`}
+          >
+            <defs>
+              <marker id="impact-arrow" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 0 L 10 5 L 0 10 z" className="impact-arrowhead" />
+              </marker>
+            </defs>
+            {Array.from({ length: drawing.high - drawing.low + 1 }, (_, i) => drawing.low + i).map((step) => (
+              <text key={step} x={(step - drawing.low) * COLUMN + 16} y={20} className="impact-step">
+                {step === 0 ? "this object" : step < 0 ? `${-step} ${-step === 1 ? "step" : "steps"} in` : `${step} ${step === 1 ? "step" : "steps"} out`}
+              </text>
+            ))}
+            {impact.edges.map((e) => {
+              const a = drawing.place.get(e.from);
+              const b = drawing.place.get(e.to);
+              if (!a || !b) return null;
+              const forward = a.x < b.x;
+              const x1 = forward ? a.x + NODE_W : a.x;
+              const x2 = forward ? b.x : b.x + NODE_W;
+              const y1 = a.y + NODE_H / 2;
+              const y2 = b.y + NODE_H / 2;
+              const bend = forward ? 60 : -60;
+              const label = e.by_pattern ? `${e.verb} (pattern)` : e.verb;
+              return (
+                <g
+                  key={`${e.link}:${e.to}`}
+                  className={e.by_pattern ? "impact-edge by-pattern" : "impact-edge"}
+                  data-impact-edge={`${drawing.name(e.from)}->${drawing.name(e.to)}`}
+                  data-verb={e.verb}
+                >
+                  <path d={`M ${x1} ${y1} C ${x1 + bend} ${y1}, ${x2 - bend} ${y2}, ${x2} ${y2}`} markerEnd="url(#impact-arrow)" />
+                  <text x={(x1 + x2) / 2} y={(y1 + y2) / 2 - 4} className="impact-verb">
+                    {label}
+                  </text>
+                </g>
+              );
+            })}
+            {impact.nodes.map((n) => {
+              const p = drawing.place.get(n.object);
+              if (!p) return null;
+              const name = drawing.name(n.object);
+              return (
+                <g
+                  key={n.object}
+                  className={n.step === 0 ? "impact-node root" : "impact-node"}
+                  transform={`translate(${p.x}, ${p.y})`}
+                  data-impact-node={name}
+                  data-step={n.step}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`${drawing.kind(n.object)} ${name}`}
+                  onClick={() => ctx.navigate("impact", n.object)}
+                  onKeyDown={(ev) => {
+                    if (ev.key === "Enter") ctx.navigate("impact", n.object);
+                  }}
+                  onPointerEnter={() => ctx.point(n.object)}
+                >
+                  <rect width={NODE_W} height={NODE_H} rx={6} />
+                  <text x={8} y={19} className="impact-name">
+                    {name.length > 22 ? `${name.slice(0, 21)}…` : name}
+                  </text>
+                  <text x={NODE_W - 8} y={19} className="impact-kind" textAnchor="end">
+                    {drawing.kind(n.object)}
+                  </text>
+                  <title>{`${drawing.kind(n.object)} ${name}`}</title>
+                </g>
+              );
+            })}
+            {drawing.more.map((m) => (
+              <text key={m.step} x={m.x + 8} y={m.y + 19} className="impact-more">
+                and {m.count} more
+              </text>
+            ))}
+          </svg>
+        </div>
+      ) : null}
+      {impact && impact.nodes.length === 1 ? (
+        <p className="muted impact-none">
+          {direction === "in" ? "Nothing in the design reaches it." : direction === "out" ? "It reaches nothing in the design." : "Nothing reaches it, and it reaches nothing."}
+        </p>
+      ) : null}
+    </section>
+  );
+}

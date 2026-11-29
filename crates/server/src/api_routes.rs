@@ -104,7 +104,8 @@ fn no_design(design: Uuid) -> ApiError {
         description = "schema-forge serve: the canvas's server (task SF-158, step 5)"
     ),
     paths(designs, design, changes, shape, object_sql, links, impact, canvas_change, bell),
-    components(schemas(Ring))
+    // what only a query names, the walk's direction, is described here: a route's own types are found from it
+    components(schemas(Ring, Direction))
 )]
 pub struct ApiDoc;
 
@@ -224,6 +225,8 @@ async fn current_links(
         }
         (h.view.summary.seq, h.model_at, h.view.summary.engine.clone())
     };
+    // the links as written, unless a turn after them changed the model: those before the design was read are judged
+    // by the store, those followed since by model_at
     let links = match s.link_store.read(design).await? {
         Some(stored) if stored.seq >= model_at => Arc::new(stored),
         _ => {

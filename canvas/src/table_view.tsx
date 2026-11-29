@@ -5,6 +5,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import type { Context } from "./canvas_context.ts";
+import type { LinkRow } from "./server_client.ts";
 import { type Card, cardHeight, linkLayout } from "./diagram_layout.ts";
 import { type DiagramLine, LinkDiagram } from "./link_diagram.tsx";
 import { tableCard } from "./table_cards.ts";
@@ -187,24 +188,63 @@ export function TableView({ ctx, table }: { ctx: Context; table?: string }) {
   );
 }
 
-/** What the model already holds of an object's ties: the objects on it (a table's triggers), what it uses and what
- * uses it (a view's tables, a MERGE table's, a routine's libraries), each a link to open. Calls, reads and writes read
- * from bodies come with the relations (decision insight-layer). */
+/** The order verbs are listed in, and how each reads when an object is reached by it. */
+const VERBS: [string, string][] = [
+  ["calls", "called by"],
+  ["reads", "read by"],
+  ["writes", "written by"],
+  ["creates", "made by"],
+  ["alters", "changed by"],
+  ["drops", "dropped by"],
+  ["on", "has on it"],
+  ["references", "referenced by"],
+  ["uses", "used by"],
+];
+
+/** A fact's evidence: the line of the body it was read on and the statement, or that the model states it. */
+function Evidence({ link }: { link: LinkRow }) {
+  if (link.source !== "body") return <span className="muted"> · from the model</span>;
+  return (
+    <code className="evidence" data-testid="evidence">
+      line {link.line}: {link.statement}
+    </code>
+  );
+}
+
+/** An object's relations, both ways (task SF-158, step 10): what it calls, reads, writes, makes, changes, drops, is on,
+ * references or uses, and what does any of that to it, grouped by verb, each with its evidence and a link to open; a
+ * name that resolves to nothing, or one built while it runs (a pattern), shown as it is. */
 function Relations({ ctx, id }: { ctx: Context; id: string }) {
   const on = ctx.ix.view.objects.filter((x) => x.parent === id);
-  const uses = ctx.ix.view.dependencies.filter((d) => d.object === id);
-  const usedBy = ctx.ix.view.dependencies.filter((d) => d.uses === id);
-  const open = (target: string, text?: string) => (
+  const out = ctx.relationsOut.get(id) ?? [];
+  const into = ctx.relationsIn.get(id) ?? [];
+  const open = (target: string) => (
     <button type="button" className="link-button" onClick={() => ctx.navigate("table", target)} onPointerEnter={() => ctx.point(target)}>
-      {text ?? ctx.ix.objects.get(target)?.name ?? target}
+      {ctx.ix.objects.get(target)?.name ?? target}
     </button>
   );
-  if (on.length === 0 && uses.length === 0 && usedBy.length === 0) return null;
+  const named = (l: LinkRow) => {
+    if (l.target && ctx.ix.objects.has(l.target)) return open(l.target);
+    if (l.pattern) return <code title="a name built while it runs: every table whose name matches">{l.pattern} <span className="muted">(pattern)</span></code>;
+    return (
+      <span title="a name the design has no object of">
+        {l.target_namespace && l.target_namespace !== ctx.ix.namespaces.get(ctx.ix.objects.get(id)?.namespace ?? "")?.name ? `${l.target_namespace}.` : ""}
+        {l.target_name} <span className="muted">(not in the design)</span>
+      </span>
+    );
+  };
   return (
     <div className="relations" data-testid="relations">
+      <div className="relations-head">
+        <h2>Relations</h2>
+        <button type="button" onClick={() => ctx.navigate("impact", id)}>
+          Impact chart
+        </button>
+      </div>
+      {ctx.links === null ? <p className="muted">Working out what calls, reads and writes what…</p> : null}
       {on.length ? (
         <>
-          <h2>On it</h2>
+          <h3>On it</h3>
           <ul>
             {on.map((x) => (
               <li key={x.id}>
@@ -214,28 +254,52 @@ function Relations({ ctx, id }: { ctx: Context; id: string }) {
           </ul>
         </>
       ) : null}
-      {uses.length ? (
+      {ctx.links && out.length === 0 && into.length === 0 && on.length === 0 ? (
+        <p className="muted">Nothing in the design calls, reads or writes it, and it names nothing.</p>
+      ) : null}
+      {out.length ? (
         <>
-          <h2>Uses</h2>
-          <ul>
-            {uses.map((d) => (
-              <li key={d.id}>
-                {open(d.uses)} <span className="muted">{d.as}</span>
-              </li>
-            ))}
-          </ul>
+          <h3>What it does</h3>
+          {VERBS.map(([verb]) => {
+            const these = out.filter((l) => l.verb === verb);
+            if (these.length === 0) return null;
+            return (
+              <div key={verb} className="verb-group">
+                <h4>{verb}</h4>
+                <ul>
+                  {these.map((l) => (
+                    <li key={l.id} data-link-verb={l.verb} data-link-target={l.target_name ?? l.pattern ?? ""}>
+                      {named(l)}
+                      <Evidence link={l} />
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            );
+          })}
         </>
       ) : null}
-      {usedBy.length ? (
+      {into.length ? (
         <>
-          <h2>Used by</h2>
-          <ul>
-            {usedBy.map((d) => (
-              <li key={d.id}>
-                {open(d.object)} <span className="muted">{d.as}</span>
-              </li>
-            ))}
-          </ul>
+          <h3>What reaches it</h3>
+          {VERBS.map(([verb, by]) => {
+            const these = into.filter((r) => r.link.verb === verb);
+            if (these.length === 0) return null;
+            return (
+              <div key={verb} className="verb-group">
+                <h4>{by}</h4>
+                <ul>
+                  {these.map((r) => (
+                    <li key={r.link.id} data-reached-by={ctx.ix.objects.get(r.link.object)?.name ?? ""} data-link-verb={r.link.verb}>
+                      {open(r.link.object)}
+                      {r.byPattern ? <span className="muted"> (by the pattern {r.link.pattern})</span> : null}
+                      <Evidence link={r.link} />
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            );
+          })}
         </>
       ) : null}
     </div>

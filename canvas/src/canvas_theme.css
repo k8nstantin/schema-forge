@@ -118,6 +118,29 @@ select, input { background: var(--panel); color: var(--text); border: 1px solid 
 .columns th, .columns td { text-align: left; padding: 3px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
 .sql { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px; overflow: auto; max-height: 520px; font-size: 12px; white-space: pre; }
 .notes { padding-left: 18px; }
+/* relations: grouped by verb, each with its evidence */
+.relations-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.relations h3 { font-size: 13px; margin: 10px 0 4px; }
+.relations h4 { font-size: 12px; margin: 6px 0 2px; color: var(--muted); font-weight: 600; text-transform: lowercase; }
+.relations li { margin: 3px 0; }
+.evidence { display: block; font-size: 11px; color: var(--muted); white-space: pre-wrap; word-break: break-word; max-height: 4.5em; overflow: hidden; }
+/* the impact chart */
+.impact .choice { border: 0; padding: 0; margin: 0; display: flex; gap: 10px; }
+.impact-scroll { flex: 1; overflow: auto; border-top: 1px solid var(--line); background: var(--bg); }
+.impact-chart { display: block; }
+.impact-step { fill: var(--muted); font-size: 12px; font-weight: 600; }
+.impact-node { cursor: pointer; }
+.impact-node rect { fill: var(--panel); stroke: var(--line); }
+.impact-node.root rect { stroke: var(--accent); stroke-width: 2; fill: var(--accent-soft); }
+.impact-node:hover rect, .impact-node:focus rect { stroke: var(--accent); }
+.impact-name { fill: var(--text); font-size: 12px; }
+.impact-kind { fill: var(--muted); font-size: 10px; }
+.impact-edge path { fill: none; stroke: var(--link); stroke-width: 1.4; }
+.impact-edge.by-pattern path { stroke-dasharray: 5 4; }
+.impact-arrowhead { fill: var(--link); }
+.impact-verb { fill: var(--muted); font-size: 10px; text-anchor: middle; paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
+.impact-more { fill: var(--muted); font-size: 12px; }
+.impact-none { padding: 8px 16px; }
 @media (max-width: 800px) {
   .activity { display: none; }
   .table-details { grid-template-columns: 1fr; }

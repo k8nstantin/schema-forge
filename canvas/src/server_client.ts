@@ -10,6 +10,10 @@ export type Shape = Schemas["Shape"];
 export type Changes = Schemas["Changes"];
 export type CanvasChange = Schemas["CanvasChange"];
 export type Ring = Schemas["Ring"];
+export type Links = Schemas["Links"];
+export type LinkRow = Schemas["LinkRow"];
+export type Impact = Schemas["Impact"];
+export type Direction = Schemas["Direction"];
 
 const KEPT = "schema-forge-token";
 
@@ -73,6 +77,16 @@ export class Client {
 
   async sql(id: string, object: string): Promise<string> {
     return (await this.get<Schemas["ObjectSql"]>(`/api/designs/${id}/objects/${object}/sql`)).sql;
+  }
+
+  /** Every link of a design: what each object calls, reads, writes, makes, changes or drops, with its evidence. */
+  links(id: string): Promise<Links> {
+    return this.get(`/api/designs/${id}/links`);
+  }
+
+  /** The impact walk from one object: what it reaches, what reaches it, or both, `depth` links away. */
+  impact(id: string, object: string, direction: Direction, depth: number): Promise<Impact> {
+    return this.get(`/api/designs/${id}/impact/${object}?direction=${direction}&depth=${depth}`);
   }
 
   /** The canvas's one write: answers the turn's number. */

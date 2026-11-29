@@ -675,6 +675,12 @@ async fn serve_writes_a_design_s_links_when_it_holds_it_and_again_after_a_turn_c
     let (_, links) = get(&s, &format!("/api/designs/{}/links", d.id)).await;
     assert_eq!(links["seq"], seq);
     assert_eq!(built(&c, d.id).await.map(|b| b.0), Some(seq));
+    // a turn that changes the model while no server follows the design: a server started after it works them out again
+    let later = add(&c, &d, "later", 3).await.seq.expect("its number");
+    let fresh = server();
+    let (_, links) = get(&fresh, &format!("/api/designs/{}/links", d.id)).await;
+    assert_eq!(links["seq"], later);
+    assert_eq!(built(&c, d.id).await.map(|b| b.0), Some(later));
 }
 
 #[tokio::test]
