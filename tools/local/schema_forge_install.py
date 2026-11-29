@@ -129,14 +129,8 @@ def main():
     # the service accounts reach schema_forge alone: the default databases are closed to PUBLIC (their owners keep them)
     db.sql("REVOKE CONNECT ON DATABASE postgres, template1 FROM PUBLIC;", db="postgres")
     db.sql("REVOKE ALL ON SCHEMA public FROM PUBLIC; REVOKE TEMPORARY ON DATABASE schema_forge FROM PUBLIC; GRANT CREATE ON DATABASE schema_forge TO cortex_owner;")
-    # SF_CORTEX_UPTO installs an earlier release's store (the cortex to that version, the plugins it takes), for the
-    # upgrade's proof alone (tools/local/test_install.py); a DBA never sets it
-    upto = int(os.environ["SF_CORTEX_UPTO"]) if os.environ.get("SF_CORTEX_UPTO") else None
-    cards = install_all(db, secrets_out, upto)
+    cards = install_all(db, secrets_out)
     print(f"  installed the cortex and plugged in {', '.join(c['namespace'] for c in cards)}, each with its owner and service account")
-    if upto is not None:
-        print(f"  an earlier release's store: the cortex at version {upto}, the lock not compared")
-        return 0
     return finish(db, (cards, secrets_out))
 
 

@@ -8,11 +8,16 @@ password, holding an earlier install (the old schema_forge and its sf_ roles), a
   4. with --fresh again, the same: 0 findings
   and the accounts file is mode 600, with a password for every service account; and tools/local/installed_schema_qa.py, run on the
   installed database, passes every probe
-  5. the upgrade (decision upgrade-by-migration): --upgrade on a server with no schema_forge stops; a store installed as an earlier
-     release made it (the cortex at version 1, no ui) and holding a design, upgraded: the cortex at version 2 with its checksum, ui
-     plugged in, the design's model unchanged to the byte, ui_service reading it and pinning a table of it, the upgraded store locked
-     in (its dump the fresh install's); a second --upgrade changes nothing; an applied migration whose file changed is refused, and
-     nothing changes
+  5. the upgrade (decision upgrade-by-migration, rule container-before-prod): --upgrade on a server with no schema_forge stops;
+     each earlier store is installed by its release's own commit (git worktree), never from today's files, and holds a design:
+       A  installed before PR #179, upgraded to this release
+       B  the owner's path: installed before PR #179, upgraded by main after PR #181 (its lock fails on cortex.undo, reproduced),
+          then by this release, then refreshed with --fresh; tools/local/store_drift_check.py finds the store equal to the
+          repository after each, and finds a store changed by hand
+       C  installed by main after PR #181, upgraded
+     each upgraded store: the cortex at the newest version with every migration's checksum, ui plugged in, the safe undo, the
+     design's model unchanged to the byte, locked in (its dump the fresh install's); then ui_service pins a table of the
+     design; a second --upgrade changes nothing; an applied migration whose file changed is refused, and nothing changes
 
   python3 tools/local/test_install.py
 """
@@ -24,11 +29,16 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from sf.store_container import IMAGE, docker  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+# the earlier releases an upgrade is proven from, each installed by its own commit (rule container-before-prod)
+EARLIER = {"before-179": ("3809769", "main before PR #179 (the safe undo), as the owner's desktop store was installed"),
+           "after-181": ("1752632", "main after PR #181 (the cortex at version 2, ui plugged in)")}
 
 
 def free_port():
@@ -42,7 +52,7 @@ def main():
     r = docker("run", "-d", "--name", name, "-p", f"127.0.0.1:{port}:5432", "-e", f"POSTGRES_PASSWORD={password}", IMAGE)
     if r.returncode:
         raise SystemExit(f"docker run: {r.stderr.strip()}")
-    bad = []
+    bad, trees = [], []
 
     def check(ok, what, out=""):
         print(f"  {'pass' if ok else 'FAIL'}  {what}")
@@ -63,11 +73,9 @@ def main():
         with tempfile.TemporaryDirectory() as tmp:
             accounts = os.path.join(tmp, "accounts.env")
 
-            def install(*extra, user="postgres", pw=password, answer="", upto=None):
+            def install(*extra, user="postgres", pw=password, answer=""):
                 # the confirmation is typed at the prompt, as the DBA types it; never given by SF_CONFIRM here
-                env = {k: v for k, v in os.environ.items() if k not in ("SF_CONFIRM", "SF_CORTEX_UPTO")}
-                if upto:
-                    env["SF_CORTEX_UPTO"] = str(upto)
+                env = {k: v for k, v in os.environ.items() if k != "SF_CONFIRM"}
                 return subprocess.run([sys.executable, os.path.join(HERE, "schema_forge_install.py"), "--port", port, "--user", user, "--accounts-file", accounts, *extra],
                                       input=answer, capture_output=True, text=True, env=dict(env, SF_ROOT_PASSWORD=pw))
             out = install("--upgrade")
@@ -108,13 +116,57 @@ def main():
             passed = len(re.findall(r"^  pass ", out.stdout, re.M))
             check(out.returncode == 0 and last.startswith("pass"), f"tools/local/installed_schema_qa.py on the installed database: {passed} probes passed; {last}", out.stdout[-3000:] + out.stderr[-1000:])
 
-            # 5. the upgrade: a store as an earlier release made it (the cortex at version 1, no ui), holding a design
-            out = install("--fresh", answer="drop\n", upto=1)
-            check(out.returncode == 0 and "at version 1" in out.stdout, "an earlier release's store installed (the cortex at version 1, no ui)", out.stdout + out.stderr)
-
+            # 5. the upgrade (rule container-before-prod): each earlier store is installed by its release's own commit,
+            # never built from today's files, which would hold today's edits and so could not fail
             def sf(sql):
                 return psql("\\c schema_forge\n" + sql)
-            sf("""BEGIN; SET ROLE cortex_service;
+
+            def clean():
+                psql("DROP DATABASE IF EXISTS schema_forge WITH (FORCE);")
+                psql("DO $$ DECLARE r text; BEGIN FOR r IN SELECT rolname FROM pg_roles WHERE rolname ~ '^(cortex|engine_[a-z0-9_]+|ui)_(owner|service|agent|reader)$' "
+                     "LOOP EXECUTE format('DROP OWNED BY %I CASCADE', r); EXECUTE format('DROP ROLE %I', r); END LOOP; END $$;")
+
+            def release(key, *extra, answer=""):
+                commit, _ = EARLIER[key]
+                tree = os.path.join(tmp, f"release-{commit}")
+                if not os.path.exists(tree):
+                    r = subprocess.run(["git", "worktree", "add", "--detach", tree, commit], cwd=ROOT, capture_output=True, text=True)
+                    if r.returncode:
+                        raise SystemExit(f"git worktree add {commit}: {r.stderr.strip()}")
+                    trees.append(tree)
+                env = {k: v for k, v in os.environ.items() if k != "SF_CONFIRM"}
+                return subprocess.run([sys.executable, os.path.join(tree, "tools", "local", "schema_forge_install.py"), "--port", port, "--user", "postgres",
+                                       "--accounts-file", accounts, *extra], input=answer, capture_output=True, text=True, env=dict(env, SF_ROOT_PASSWORD=password))
+
+            def earlier_store(key):
+                clean()
+                out = release(key, "--fresh", answer="drop\n")
+                check(out.returncode == 0, f"{key}: a store installed by {EARLIER[key][1]}", out.stdout + out.stderr)
+                keep_design()
+                return sf(model).stdout.split()[-1]
+
+            def upgraded(key, before):
+                out = install("--upgrade")
+                last = (out.stdout.strip().splitlines() or ["(nothing)"])[-1]
+                check(out.returncode == 0 and last.startswith("pass") and "pass  locked in" in out.stdout,
+                      f"{key}: --upgrade: {last}, locked in (its dump the fresh install's, whole)", out.stdout + out.stderr)
+                newest = tomllib.load(open(os.path.join(ROOT, "schema", "cortex", "owner.toml"), "rb"))["version"]
+                state = sf("SELECT (SELECT version FROM cortex.plugins WHERE id = 'cortex') || ' ' || (SELECT count(*) FROM cortex.schema_migrations WHERE plugin = 'cortex' AND version > 1 AND checksum IS NOT NULL) "
+                           "|| ' ' || (SELECT count(*) FROM cortex.plugins WHERE id = 'ui');").stdout.split()[-3:]
+                check(state == [str(newest), str(newest - 1), "1"], f"{key}: the cortex at version {newest}, each migration with its checksum, ui plugged in ({' '.join(state)})")
+                safe = sf("SELECT position('has changed since' IN prosrc) > 0 FROM pg_proc WHERE oid = 'cortex.undo(uuid)'::regprocedure;").stdout.split()[-1]
+                check(safe == "t", f"{key}: cortex.undo is the safe one (migration 3: refuses a turn a later turn changed)")
+                check(sf(model).stdout.split()[-1] == before, f"{key}: the design's model unchanged to the byte by the upgrade")
+
+            def drift(what, expect_same):
+                out = subprocess.run([sys.executable, os.path.join(HERE, "store_drift_check.py"), "--host", "127.0.0.1", "--port", port, "--user", "postgres"],
+                                     capture_output=True, text=True, env=dict(os.environ, PGPASSWORD=password))
+                last = (out.stdout.strip().splitlines() or ["(nothing)"])[-1]
+                check((out.returncode == 0) == expect_same and last.startswith("pass" if expect_same else "FAIL"), f"{what}: tools/local/store_drift_check.py says {last}",
+                      out.stdout + out.stderr)
+
+            def keep_design():
+                sf("""BEGIN; SET ROLE cortex_service;
                 INSERT INTO cortex.designs (name, engine, engine_version, flavor) VALUES ('kept', 'mysql', '8.0', 'mysql');
                 INSERT INTO cortex.branches (design, name) SELECT id, 'main' FROM cortex.designs WHERE name = 'kept';
                 WITH t AS (INSERT INTO cortex.turns (design, branch, kind, author) SELECT d.id, b.id, 'import', 'test' FROM cortex.designs d JOIN cortex.branches b ON b.design = d.id WHERE d.name = 'kept' RETURNING id, design)
@@ -127,15 +179,31 @@ def main():
                 COMMIT;""")
             model = ("SELECT md5(string_agg(t, '' ORDER BY t)) FROM (SELECT to_jsonb(n)::text t FROM cortex.namespaces n UNION ALL SELECT to_jsonb(o)::text FROM cortex.objects o "
                      "UNION ALL SELECT to_jsonb(r)::text FROM cortex.row_changes r UNION ALL SELECT to_jsonb(x)::text FROM cortex.turns x) s;")
-            before = sf(model).stdout.split()[-1]
-            out = install("--upgrade")
+
+            # A: a store from before PR #179 (the safe undo), upgraded straight to this release
+            before = earlier_store("before-179")
+            upgraded("before-179", before)
+
+            # B: the owner's desktop store, step by step: installed before PR #179, upgraded by main after PR #181 (which
+            # leaves the old undo and fails its lock, as the owner's run did), then upgraded by this release
+            before = earlier_store("before-179")
+            out = release("after-181", "--upgrade")
+            said = out.stdout + out.stderr
+            check(out.returncode != 0 and "differs from the locked dump" in said and "current_row" in said,
+                  "owner's path: main after PR #181 upgrades a store from before PR #179 and fails its lock on cortex.undo, as the owner's run did (reproduced)", said)
+            upgraded("owner's path", before)
+            drift("owner's path, upgraded", True)
+            # the refresh the owner runs next, rehearsed on that store: --fresh, then the store compared with the repository
+            out = install("--fresh", answer="drop\n")
             last = (out.stdout.strip().splitlines() or ["(nothing)"])[-1]
-            check(out.returncode == 0 and last.startswith("pass") and "pass  locked in" in out.stdout,
-                  f"--upgrade on the earlier release's store: {last}, locked in (its dump the fresh install's)", out.stdout + out.stderr)
-            state = sf("SELECT (SELECT version FROM cortex.plugins WHERE id = 'cortex') || ' ' || (SELECT count(*) FROM cortex.schema_migrations WHERE plugin = 'cortex' AND version = 2 AND checksum IS NOT NULL) "
-                       "|| ' ' || (SELECT count(*) FROM cortex.plugins WHERE id = 'ui');").stdout.split()[-3:]
-            check(state == ["2", "1", "1"], f"the cortex at version 2 with its checksum, ui plugged in ({' '.join(state)})")
-            check(sf(model).stdout.split()[-1] == before, "the design's model unchanged to the byte by the upgrade")
+            check(out.returncode == 0 and last.startswith("pass") and "pass  locked in" in out.stdout, f"owner's refresh: --fresh on that store: {last}", out.stdout + out.stderr)
+            drift("owner's refresh, after --fresh", True)
+            sf("COMMENT ON FUNCTION cortex.undo(uuid) IS 'changed by hand';")
+            drift("a store changed by hand", False)
+
+            # C: a store installed by main after PR #181 (the cortex at version 2, ui plugged in), upgraded
+            before = earlier_store("after-181")
+            upgraded("after-181", before)
             pinned = sf("""BEGIN; SET ROLE cortex_service;
                 WITH t AS (INSERT INTO cortex.turns (design, branch, kind, author) SELECT d.id, b.id, 'edit', 'test' FROM cortex.designs d JOIN cortex.branches b ON b.design = d.id WHERE d.name = 'kept' RETURNING id, design)
                 SELECT set_config('sf.turn', id::text, true), set_config('sf.design', design::text, true) FROM t;
@@ -157,6 +225,9 @@ def main():
                   out.stdout + out.stderr)
     finally:
         docker("rm", "-f", "-v", name)
+        for tree in trees:
+            subprocess.run(["git", "worktree", "remove", "--force", tree], cwd=ROOT, capture_output=True)
+        subprocess.run(["git", "worktree", "prune"], cwd=ROOT, capture_output=True)
     print(f"{'pass' if not bad else 'FAIL'}  install: {len(bad)} findings")
     return 1 if bad else 0
 

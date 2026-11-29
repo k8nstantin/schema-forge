@@ -80,21 +80,19 @@ def migration_parts(folder, plugin, after):
     return parts
 
 
-def cortex_sql(upto=None):
+def cortex_sql():
     """The whole cortex install, run as cortex_owner in the one database schema_forge: its version-1 tables and
-    functions, its own row among the plugins, its plug-in (grants, history, the fence), then every migration in order
-    (upto stops after that version: a store as an earlier release made it, which only the upgrade's proof asks for).
-    A fresh store and an upgraded one take the same path, so they are the same (decision upgrade-by-migration)."""
+    functions, its own row among the plugins, its plug-in (grants, history, the fence), then every migration in order.
+    A fresh store and an upgraded one take the same path, so they are the same (decision upgrade-by-migration). An
+    earlier release's store is never built from these files: the upgrade's proof installs it with that release's own
+    commit (rule container-before-prod)."""
     _, parts = install_sql("schema/cortex")
     parts.append(("schema/cortex/owner.toml plugin",
                   "INSERT INTO cortex.plugins (id, kind, namespace, name, version, requires_cortex) "
                   "VALUES ('cortex', 'core', 'cortex', 'SchemaForge cortex', 1, 1);\n"
                   "INSERT INTO cortex.schema_migrations (plugin, version) VALUES ('cortex', 1);\n"
                   "SELECT cortex.plug_in('cortex');"))
-    for label, sql in migration_parts("schema/cortex", "cortex", 1):
-        version = int(re.search(r"/migrations/(\d+)_", label).group(1))
-        if upto is None or version <= upto:
-            parts.append((label, sql))
+    parts += migration_parts("schema/cortex", "cortex", 1)
     return parts
 
 
