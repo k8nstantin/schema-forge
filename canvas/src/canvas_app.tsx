@@ -15,9 +15,9 @@ import { TableView } from "./table_view.tsx";
 import { TablesView } from "./tables_view.tsx";
 
 const PERSPECTIVES = [
-  { id: "tables", name: "Tables", key: "1" },
+  { id: "tables", name: "Objects", key: "1" },
   { id: "categories", name: "Categories", key: "2" },
-  { id: "table", name: "Table", key: "3" },
+  { id: "table", name: "Object", key: "3" },
   { id: "map", name: "Map", key: "4" },
 ] as const;
 

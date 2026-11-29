@@ -70,6 +70,9 @@ select, input { background: var(--panel); color: var(--text); border: 1px solid 
 .scroller { flex: 1; overflow: auto; position: relative; border-top: 1px solid var(--line); }
 .list-namespace, .list-table { position: absolute; left: 0; right: 0; height: 30px; display: flex; align-items: center; padding: 0 16px; }
 .list-namespace { font-weight: 600; background: var(--accent-soft); }
+.list-group { position: absolute; left: 0; right: 0; height: 30px; display: flex; align-items: center; padding: 0 16px 0 28px; font-weight: 600; color: var(--muted); border-bottom: 1px dashed var(--line); }
+.list-object { border-left-color: var(--line); }
+.relations ul { padding-left: 18px; margin: 4px 0; }
 .list-table { display: grid; grid-template-columns: 2fr 1fr 110px 90px 110px; gap: 8px; border: 0; background: none; text-align: left; cursor: pointer; border-left: 4px solid var(--t0); }
 .list-table:hover { background: var(--accent-soft); }
 .badge { font-size: 11px; border: 1px solid var(--line); border-radius: 10px; padding: 0 6px; justify-self: start; }

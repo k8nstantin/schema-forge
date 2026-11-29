@@ -36,6 +36,15 @@ export interface DiagramLine {
   label?: string;
 }
 
+/** A card being dragged: where the pointer took hold of it, and where it is now. */
+interface Drag {
+  id: string;
+  dx: number;
+  dy: number;
+  x: number;
+  y: number;
+}
+
 interface Props {
   cards: DiagramCard[];
   boxes: Map<string, Box>;
@@ -58,7 +67,10 @@ function anchor(box: Box, rowIndex: number | undefined, side: "left" | "right"):
 export function LinkDiagram({ cards, boxes, lines, onOpen, onPoint, onPin, label }: Props) {
   const [view, setView] = useState({ x: -40, y: -40, scale: 1 });
   const [size, setSize] = useState({ w: 1200, h: 800 });
-  const [dragging, setDragging] = useState<{ id: string; dx: number; dy: number; x: number; y: number } | null>(null);
+  // the card being dragged: kept in a ref, so a quick move counts from its very first event, before React has drawn the
+  // drag (a fast drag once opened the card instead of pinning it); the state only redraws it
+  const drag = useRef<Drag | null>(null);
+  const [dragging, setDragging] = useState<Drag | null>(null);
   const panning = useRef<{ x: number; y: number; vx: number; vy: number } | null>(null);
   const svg = useRef<SVGSVGElement | null>(null);
 
@@ -79,6 +91,13 @@ export function LinkDiagram({ cards, boxes, lines, onOpen, onPoint, onPin, label
   const toDrawing = (clientX: number, clientY: number) => {
     const rect = svg.current?.getBoundingClientRect();
     return { x: view.x + (clientX - (rect?.left ?? 0)) / view.scale, y: view.y + (clientY - (rect?.top ?? 0)) / view.scale };
+  };
+  const moveDrag = (clientX: number, clientY: number) => {
+    const d = drag.current;
+    if (!d) return;
+    const at = toDrawing(clientX, clientY);
+    drag.current = { ...d, x: at.x - d.dx, y: at.y - d.dy };
+    setDragging(drag.current);
   };
 
   return (
@@ -106,22 +125,25 @@ export function LinkDiagram({ cards, boxes, lines, onOpen, onPoint, onPin, label
         }
       }}
       onPointerMove={(e) => {
-        if (dragging) {
-          const at = toDrawing(e.clientX, e.clientY);
-          setDragging({ ...dragging, x: at.x - dragging.dx, y: at.y - dragging.dy });
+        if (drag.current) {
+          moveDrag(e.clientX, e.clientY);
         } else if (panning.current) {
           const p = panning.current;
           setView({ ...view, x: p.vx - (e.clientX - p.x) / view.scale, y: p.vy - (e.clientY - p.y) / view.scale });
         }
       }}
-      onPointerUp={() => {
-        if (dragging) {
-          const box = boxes.get(dragging.id);
-          const moved = box !== undefined && (Math.abs(box.x - dragging.x) > 2 || Math.abs(box.y - dragging.y) > 2);
+      onPointerUp={(e) => {
+        // where the pointer is let go counts too, if no move came before it
+        moveDrag(e.clientX, e.clientY);
+        const d = drag.current;
+        if (d) {
+          const box = boxes.get(d.id);
+          const moved = box !== undefined && (Math.abs(box.x - d.x) > 2 || Math.abs(box.y - d.y) > 2);
           // a card dragged is pinned where it is dropped; a card clicked is opened
-          if (moved && onPin) onPin(dragging.id, Math.round(dragging.x), Math.round(dragging.y));
-          else if (!moved && onOpen) onOpen(dragging.id);
+          if (moved && onPin) onPin(d.id, Math.round(d.x), Math.round(d.y));
+          else if (!moved && onOpen) onOpen(d.id);
         }
+        drag.current = null;
         setDragging(null);
         panning.current = null;
       }}
@@ -160,7 +182,8 @@ export function LinkDiagram({ cards, boxes, lines, onOpen, onPoint, onPin, label
               onPointerDown={(e) => {
                 e.stopPropagation();
                 const at = toDrawing(e.clientX, e.clientY);
-                setDragging({ id: card.id, dx: at.x - box.x, dy: at.y - box.y, x: box.x, y: box.y });
+                drag.current = { id: card.id, dx: at.x - box.x, dy: at.y - box.y, x: box.x, y: box.y };
+                setDragging(drag.current);
                 (e.currentTarget.ownerSVGElement as SVGSVGElement).setPointerCapture(e.pointerId);
               }}
             >

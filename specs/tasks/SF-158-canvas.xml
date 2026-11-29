@@ -142,6 +142,7 @@
       <prove step="7">the same design gives the same picture</prove>
       <prove step="7">a pin moves only its table</prove>
       <prove step="8">the imported design opens, every table of the samples is listed, and a table's columns and SQL show</prove>
+      <prove step="8">every object of the samples is listed and opens with its definition, whatever its kind (the owner, 2026-11-29: all objects, their definitions, are the whole point; their relations, what calls, reads and writes what, charted, come in the next pull request, decision insight-layer)</prove>
       <prove step="8">a table dragged in its family's drawing stays there after a reload, as a row of ui.layout_pins</prove>
       <prove step="8">a turn committed by another session appears without a reload in under a second</prove>
       <prove step="8">the canvas without the token, and from another Origin, is refused</prove>

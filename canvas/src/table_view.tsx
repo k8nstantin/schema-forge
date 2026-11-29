@@ -71,6 +71,9 @@ export function TableView({ ctx, table }: { ctx: Context; table?: string }) {
 
   if (!id || !drawing) return <section className="perspective">This design has no table yet.</section>;
   const o = ctx.ix.objects.get(id);
+  // an object with no columns to draw (a routine, a trigger, an event, an account): its definition and what it is tied to
+  const drawn = ctx.familyOf.has(id) || ctx.shape.copies.some((c) => c.copies.includes(id));
+  if (!drawn) return <ObjectView ctx={ctx} id={id} sql={sql} />;
   const tables = ctx.shape.families.filter((f) => f.namespace === namespace).flatMap((f) => f.objects);
   const notes = ctx.ix.notesOf.get(id) ?? [];
   const copies = ctx.copiesUnder.get(id) ?? [];
@@ -141,6 +144,7 @@ export function TableView({ ctx, table }: { ctx: Context; table?: string }) {
               ))}
             </tbody>
           </table>
+          <Relations ctx={ctx} id={id} />
           {copies.length ? (
             <>
               <h2>Copies</h2>
@@ -173,9 +177,102 @@ export function TableView({ ctx, table }: { ctx: Context; table?: string }) {
           </form>
         </div>
         <div>
-          <h2>SQL</h2>
+          <h2>Definition</h2>
           <pre className="sql" data-testid="sql">
             {sql === null ? "…" : sql || "No SQL for this table."}
+          </pre>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** What the model already holds of an object's ties: the objects on it (a table's triggers), what it uses and what
+ * uses it (a view's tables, a MERGE table's, a routine's libraries), each a link to open. Calls, reads and writes read
+ * from bodies come with the relations (decision insight-layer). */
+function Relations({ ctx, id }: { ctx: Context; id: string }) {
+  const on = ctx.ix.view.objects.filter((x) => x.parent === id);
+  const uses = ctx.ix.view.dependencies.filter((d) => d.object === id);
+  const usedBy = ctx.ix.view.dependencies.filter((d) => d.uses === id);
+  const open = (target: string, text?: string) => (
+    <button type="button" className="link-button" onClick={() => ctx.navigate("table", target)} onPointerEnter={() => ctx.point(target)}>
+      {text ?? ctx.ix.objects.get(target)?.name ?? target}
+    </button>
+  );
+  if (on.length === 0 && uses.length === 0 && usedBy.length === 0) return null;
+  return (
+    <div className="relations" data-testid="relations">
+      {on.length ? (
+        <>
+          <h2>On it</h2>
+          <ul>
+            {on.map((x) => (
+              <li key={x.id}>
+                {open(x.id)} <span className="muted">{x.kind}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+      {uses.length ? (
+        <>
+          <h2>Uses</h2>
+          <ul>
+            {uses.map((d) => (
+              <li key={d.id}>
+                {open(d.uses)} <span className="muted">{d.as}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+      {usedBy.length ? (
+        <>
+          <h2>Used by</h2>
+          <ul>
+            {usedBy.map((d) => (
+              <li key={d.id}>
+                {open(d.object)} <span className="muted">{d.as}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+/** Any object that has no columns to draw: its kind, namespace and comment, what it is on, its ties, its definition. */
+function ObjectView({ ctx, id, sql }: { ctx: Context; id: string; sql: string | null }) {
+  const o = ctx.ix.objects.get(id);
+  const parent = o?.parent ? ctx.ix.objects.get(o.parent) : undefined;
+  return (
+    <section className="perspective table object">
+      <div className="toolbar">
+        <h1 data-testid="table-name">{o?.name}</h1>
+        <span className="badge" data-testid="object-kind">
+          {o?.kind}
+        </span>
+        <span className="muted">{ctx.ix.namespaces.get(o?.namespace ?? "")?.name}</span>
+        {parent ? (
+          <span className="muted">
+            on{" "}
+            <button type="button" className="link-button" onClick={() => ctx.navigate("table", parent.id)}>
+              {parent.name}
+            </button>
+          </span>
+        ) : null}
+      </div>
+      <div className="table-details">
+        <div>
+          {o?.comment ? <p data-testid="object-comment">{o.comment}</p> : null}
+          {o?.signature ? <p className="muted">{o.signature}</p> : null}
+          <Relations ctx={ctx} id={id} />
+        </div>
+        <div>
+          <h2>Definition</h2>
+          <pre className="sql" data-testid="sql">
+            {sql === null ? "…" : sql || "No definition for this object."}
           </pre>
         </div>
       </div>

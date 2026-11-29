@@ -71,6 +71,36 @@ test("the imported design opens, every table of the samples is listed, and a tab
   await expect(page.locator("svg.diagram g.card").first()).toBeVisible();
 });
 
+test("every object of the samples is listed and opens with its definition, whatever its kind", async ({ page }) => {
+  const view = await api<View>(`/api/designs/${SAMPLES()}`);
+  // every object has its definition, as the whole design's SQL gives it
+  const empty: string[] = [];
+  for (const o of view.objects) {
+    const response = await fetch(`${BASE()}/api/designs/${SAMPLES()}/objects/${o.id}/sql`, { headers: { "X-Schema-Forge-Token": TOKEN() } });
+    const sql = response.ok ? ((await response.json()) as { sql: string }).sql : "";
+    if (!sql.trim()) empty.push(`${o.kind} ${o.name}`);
+  }
+  expect(empty, "objects without a definition").toEqual([]);
+  // every object is in the list, and one of each kind opens with its definition in the browser
+  await open(page, `#/${SAMPLES()}/tables`);
+  const kinds = new Map<string, View["objects"][number]>();
+  for (const o of view.objects) if (!kinds.has(o.kind)) kinds.set(o.kind, o);
+  for (const [kind, o] of kinds) {
+    await page.getByLabel("Search tables and columns").fill(o.name);
+    const row = page.locator(`[data-object="${o.name}"], [data-table="${o.name}"]`).first();
+    await expect(row, `${kind} ${o.name} is listed`).toBeVisible();
+    await page.evaluate((a) => {
+      window.location.hash = a;
+    }, `#/${SAMPLES()}/table/${o.id}`);
+    await expect(page.getByTestId("table-name")).toHaveText(o.name);
+    await expect(page.getByTestId("sql"), `${kind} ${o.name} shows its definition`).not.toHaveText(/^(…|No definition)/);
+    await page.evaluate((a) => {
+      window.location.hash = a;
+    }, `#/${SAMPLES()}/tables`);
+  }
+  console.log(`${view.objects.length} objects of ${kinds.size} kinds, every one with its definition`);
+});
+
 test("a table dragged in its family's drawing stays there after a reload, as a row of ui.layout_pins", async ({ page }) => {
   const shape = await api<Shape>(`/api/designs/${SAMPLES()}/shape`);
   const family = shape.families.find((f) => f.objects.length >= 2) ?? shape.families[0];
@@ -89,7 +119,8 @@ test("a table dragged in its family's drawing stays there after a reload, as a r
   const start = { x: (box?.x ?? 0) + 30, y: (box?.y ?? 0) + 12 };
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
-  await page.mouse.move(start.x + 120, start.y + 90, { steps: 8 });
+  // one quick move, no steps between: a fast drag once opened the card instead of pinning it
+  await page.mouse.move(start.x + 120, start.y + 90, { steps: 1 });
   await page.mouse.up();
   // the pin lands as a row of ui.layout_pins, as the server reads it back
   await expect
