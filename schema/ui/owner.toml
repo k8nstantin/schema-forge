@@ -1,0 +1,23 @@
+# The canvas's own state (issue #158, decision canvas-state): what the canvas keeps of each design, beside the cortex
+# and treated as it is. Every row belongs to one design; a row that belongs to a part of the design goes when that part
+# goes and comes back when it is undone; every change is an operation of a turn, logged and undone with the design. The
+# layouts themselves are worked out afresh every time, so only what a person chose is kept. Its tables load in this
+# order, as ui_owner; every column's trailing comment becomes its comment in the database, every file's first line its
+# table's. Its service account, ui_service, is the only writer of them, for every design (a feature's fence: no engine).
+id = "ui"
+kind = "feature"
+namespace = "ui"
+name = "Canvas"
+version = 1
+requires_cortex = 2            # version 2 lets a feature's account see every design (task SF-158, step 1)
+
+tables = [
+  # what belongs together, by hand
+  "subject_areas", "object_places",
+  # where a person fixed an object, and what they wrote on the design
+  "layout_pins", "pinned_notes",
+  # perspectives a person or the agent chose and saved
+  "custom_perspectives", "perspective_members",
+]
+
+seeds = ["feature"]   # its tables as plugs, in cortex.plugin_tables
