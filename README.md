@@ -37,7 +37,7 @@ the agent's and the architect's, is checked against **rules**: the team's design
   - **Object** opens any of them with its definition word for word, and draws a table's link diagram with its columns, keys, triggers and copies.
   - **Categories** groups tables into families; **Map** shows how the families refer to each other.
 
-  A table dragged in a drawing stays where it is put, notes can be pinned to tables, and every change lands live in every open browser. A design of 2,608 objects opens and draws in a fifth of a second.
+  A table dragged in a drawing stays where it is put, notes can be pinned to tables, and every change lands live in every open browser. A design of 2,608 objects opens and draws in about a fifth of a second.
 - **A store that always matches the repository.** `tools/local/schema_forge_install.py` installs the `schema_forge`
   database, and `--upgrade` brings an installed one forward, migration by migration, proven from stores each installed
   by an earlier release. Every one of its 1,636 objects (tables, columns, keys, indexes, functions, triggers, policies,
@@ -381,7 +381,7 @@ repository object by object, at install, by `schema-forge check`, and every day 
 process that died is ended by the next writer, its work undone and recoverable. In a browser, the samples imported
 from MySQL 8.0 and a generated design of 2,608 objects are served by `schema-forge serve`. Every object opens with its
 definition, a dragged table stays pinned after a reload, and a change from another session appears in under a second.
-The 2,608-object design opens and draws in under a fifth of a second, and no frame of a pan or zoom takes more than
+The 2,608-object design opens and draws in about a fifth of a second, and no frame of a pan or zoom takes more than
 17 ms. The same proofs pass on the owner's own production schema.
 
 To try the canvas on main, with a store installed by `tools/local/schema_forge_install.py` and a design imported by
