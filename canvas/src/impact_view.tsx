@@ -7,8 +7,24 @@ import { useEffect, useMemo, useState } from "react";
 import type { Context } from "./canvas_context.ts";
 import type { Direction, Impact } from "./server_client.ts";
 
-const COLUMN = 250;
-const NODE_W = 200;
+const COLUMN = 330;
+const NODE_W = 230;
+/** About how wide one character of a node's text is, for cutting a name to fit beside its kind. */
+const CHAR_W = 6.6;
+
+/** A name cut to the room its node leaves beside its kind. */
+function fitted(name: string, kind: string): string {
+  const room = Math.floor((NODE_W - 24 - kind.length * 5.6) / CHAR_W);
+  return name.length > room ? `${name.slice(0, Math.max(4, room - 1))}…` : name;
+}
+
+/** A point on the cubic curve from (x1, y1) to (x2, y2) bent by `bend`, at `t` from its start. */
+function along(x1: number, y1: number, x2: number, y2: number, bend: number, t: number): [number, number] {
+  const u = 1 - t;
+  const x = u * u * u * x1 + 3 * u * u * t * (x1 + bend) + 3 * u * t * t * (x2 - bend) + t * t * t * x2;
+  const y = u * u * u * y1 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y2;
+  return [x, y];
+}
 const NODE_H = 30;
 const GAP = 8;
 const TOP = 36;
@@ -132,6 +148,8 @@ export function ImpactView({ ctx, object }: { ctx: Context; object?: string }) {
               const y2 = b.y + NODE_H / 2;
               const bend = forward ? 60 : -60;
               const label = e.by_pattern ? `${e.verb} (pattern)` : e.verb;
+              // the verb near the line's start, where lines meeting one node are still apart
+              const [lx, ly] = along(x1, y1, x2, y2, bend, 0.22);
               return (
                 <g
                   key={`${e.link}:${e.to}`}
@@ -140,7 +158,7 @@ export function ImpactView({ ctx, object }: { ctx: Context; object?: string }) {
                   data-verb={e.verb}
                 >
                   <path d={`M ${x1} ${y1} C ${x1 + bend} ${y1}, ${x2 - bend} ${y2}, ${x2} ${y2}`} markerEnd="url(#impact-arrow)" />
-                  <text x={(x1 + x2) / 2} y={(y1 + y2) / 2 - 4} className="impact-verb">
+                  <text x={lx} y={ly - 4} className="impact-verb">
                     {label}
                   </text>
                 </g>
@@ -168,7 +186,7 @@ export function ImpactView({ ctx, object }: { ctx: Context; object?: string }) {
                 >
                   <rect width={NODE_W} height={NODE_H} rx={6} />
                   <text x={8} y={19} className="impact-name">
-                    {name.length > 22 ? `${name.slice(0, 21)}…` : name}
+                    {fitted(name, drawing.kind(n.object))}
                   </text>
                   <text x={NODE_W - 8} y={19} className="impact-kind" textAnchor="end">
                     {drawing.kind(n.object)}
