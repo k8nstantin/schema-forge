@@ -522,6 +522,9 @@ mod tests {
         async fn write(&self, _: &Store, _: Uuid) -> Result<String, EngineError> {
             Ok(String::new())
         }
+        async fn write_object(&self, _: &Store, _: Uuid, _: Uuid) -> Result<String, EngineError> {
+            Ok(String::new())
+        }
         fn arrow_type(&self, _: &str) -> Mapped {
             Mapped {
                 data_type: arrow_schema::DataType::Utf8,

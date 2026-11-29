@@ -63,7 +63,7 @@ pub(crate) async fn store_rows(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::path::Path;
 
     use schema_forge_core::{Cortex, NewDesign, TurnKind};
@@ -76,9 +76,10 @@ mod tests {
         std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set: run python3 tools/app/app_proofs.py"))
     }
 
-    /// One row of every table an import stores, with the keys between them, and a number of tables besides.
+    /// One row of every table an import stores, with the keys between them, and a number of tables besides (the
+    /// writer's tests read it too, through `Rows::loaded`).
     #[allow(clippy::too_many_lines)]
-    fn rows(design: Uuid, tables: usize) -> Rows {
+    pub(crate) fn rows(design: Uuid, tables: usize) -> Rows {
         let mut r = Rows::default();
         let id = |_: &str| Uuid::now_v7();
         let (server, db) = (id("server"), id("db"));

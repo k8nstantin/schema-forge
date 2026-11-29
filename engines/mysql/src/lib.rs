@@ -124,6 +124,11 @@ impl Engine for Mysql {
         ddl_writer::write(&design)
     }
 
+    async fn write_object(&self, store: &Store, design: Uuid, object: Uuid) -> Result<String, EngineError> {
+        let design = design_loader::load(store, &Account::Plugin(NAMESPACE.into()), design).await?;
+        ddl_writer::write_object(&design, object)
+    }
+
     fn arrow_type(&self, column_type: &str) -> Mapped {
         column_type_map::arrow_type(column_type)
     }

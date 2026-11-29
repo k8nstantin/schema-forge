@@ -8,11 +8,13 @@
 //! and branch switch are turns too, each a single transaction.
 
 mod design_model;
+mod design_shape;
 mod typed_ids;
 
 use schema_forge_store::{Account, Row, Store, StoreError, Transaction, begin_operation};
 
 pub use design_model::{MODEL_TABLES, Model};
+pub use design_shape::{Copies, CopyKind, Family, FamilySource, Link, LinkSource, Shape, SharedKey, shape};
 pub use typed_ids::{BranchId, DesignId, LockedVersionId, OperationId, TurnId};
 
 /// What can go wrong in the core.

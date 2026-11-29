@@ -125,6 +125,11 @@ pub trait Engine: Send + Sync {
     /// Loads the design's rows as the plugin's account and returns the SQL that makes it.
     async fn write(&self, store: &Store, design: Uuid) -> Result<String, EngineError>;
 
+    /// One object's statements, word for word as [`Engine::write`] gives them for that object, in their order there,
+    /// with the session settings each is written under; taken from the same writer, never a second one. Empty for an
+    /// object the write gives nothing.
+    async fn write_object(&self, store: &Store, design: Uuid, object: Uuid) -> Result<String, EngineError>;
+
     /// An engine column type as an Arrow type.
     fn arrow_type(&self, column_type: &str) -> Mapped;
 }
@@ -187,6 +192,9 @@ mod tests {
             Err(EngineError::Unsupported("a test engine reads nothing".into()))
         }
         async fn write(&self, _: &Store, _: Uuid) -> Result<String, EngineError> {
+            Err(EngineError::Unsupported("a test engine writes nothing".into()))
+        }
+        async fn write_object(&self, _: &Store, _: Uuid, _: Uuid) -> Result<String, EngineError> {
             Err(EngineError::Unsupported("a test engine writes nothing".into()))
         }
         fn arrow_type(&self, _: &str) -> Mapped {
