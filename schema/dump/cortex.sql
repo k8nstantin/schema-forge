@@ -120,6 +120,34 @@ COMMENT ON FUNCTION cortex.check_object() IS 'refuses an object of a kind its de
 
 
 --
+-- Name: check_operation(); Type: FUNCTION; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE FUNCTION cortex.check_operation() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'cortex'
+    AS $$
+DECLARE
+  st text := (SELECT state FROM cortex.turns WHERE id = NEW.turn AND design = NEW.design);
+BEGIN
+  IF st IS DISTINCT FROM 'open' THEN
+    RAISE EXCEPTION 'operation: turn % is not open (it is %): its holder opens a new turn', NEW.turn, coalesce(st, 'missing')
+      USING ERRCODE = 'object_not_in_prerequisite_state';
+  END IF;
+  RETURN NEW;
+END $$;
+
+
+ALTER FUNCTION cortex.check_operation() OWNER TO cortex_owner;
+
+--
+-- Name: FUNCTION check_operation(); Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON FUNCTION cortex.check_operation() IS 'refuses an operation on a turn that is not open (decision turn-lease): runs as the cortex''s owner, since a plugin''s account may not read the turns';
+
+
+--
 -- Name: check_plugin(text); Type: FUNCTION; Schema: cortex; Owner: cortex_owner
 --
 
@@ -2106,12 +2134,14 @@ CREATE TABLE cortex.turns (
     name text,
     started_at timestamp with time zone DEFAULT now() NOT NULL,
     ended_at timestamp with time zone,
+    lease_until timestamp with time zone DEFAULT (now() + '00:00:30'::interval),
     CONSTRAINT turns_author_check CHECK ((length(author) >= 1)),
     CONSTRAINT turns_check CHECK (((state = 'open'::text) = (ended_at IS NULL))),
     CONSTRAINT turns_check1 CHECK (((seq IS NULL) = (state = ANY (ARRAY['open'::text, 'rejected'::text])))),
     CONSTRAINT turns_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT turns_kind_check CHECK ((kind = ANY (ARRAY['import'::text, 'edit'::text, 'agent'::text, 'undo'::text, 'restore'::text, 'switch'::text]))),
     CONSTRAINT turns_name_check CHECK (((length(name) >= 1) AND (length(name) <= 100))),
+    CONSTRAINT turns_open_has_lease CHECK (((state <> 'open'::text) OR (lease_until IS NOT NULL))),
     CONSTRAINT turns_seq_check CHECK ((seq >= 1)),
     CONSTRAINT turns_state_check CHECK ((state = ANY (ARRAY['open'::text, 'committed'::text, 'rejected'::text, 'undone'::text])))
 );
@@ -2215,6 +2245,13 @@ COMMENT ON COLUMN cortex.turns.started_at IS 'when it began';
 --
 
 COMMENT ON COLUMN cortex.turns.ended_at IS 'when it ended; NULL while open';
+
+
+--
+-- Name: COLUMN turns.lease_until; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.turns.lease_until IS 'while open, until when its holder holds it: set when it opens and pushed forward by its holder, by the database''s clock; past it the turn is stale and the next opener ends it (decision turn-lease)';
 
 
 --
@@ -2870,6 +2907,13 @@ CREATE CONSTRAINT TRIGGER check_design AFTER INSERT OR UPDATE OF engine_version,
 --
 
 CREATE CONSTRAINT TRIGGER check_object AFTER INSERT OR UPDATE OF kind ON cortex.objects DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION cortex.check_object();
+
+
+--
+-- Name: operations check_operation; Type: TRIGGER; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE TRIGGER check_operation BEFORE INSERT ON cortex.operations FOR EACH ROW EXECUTE FUNCTION cortex.check_operation();
 
 
 --
@@ -3626,6 +3670,13 @@ REVOKE ALL ON FUNCTION cortex.check_design() FROM PUBLIC;
 --
 
 REVOKE ALL ON FUNCTION cortex.check_object() FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION check_operation(); Type: ACL; Schema: cortex; Owner: cortex_owner
+--
+
+REVOKE ALL ON FUNCTION cortex.check_operation() FROM PUBLIC;
 
 
 --

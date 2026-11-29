@@ -26,7 +26,7 @@ GENERIC = {"sql", "show", "build", "read", "load", "rows", "store", "types", "qu
            "catalog", "helpers", "misc", "data", "config", "index", "main", "lib", "check", "test", "tests", "mod", "owner"}
 # the names a tool or a hook finds by name, kept as they are
 NAMED_BY_TOOLS = {"lib.rs", "main.rs", "mod.rs", "__init__.py", "owner.toml", "README.md", "README.xml"}
-NAMED_PATHS = {"tools/check.py", ".github/ISSUE_TEMPLATE/config.yml"}
+NAMED_PATHS = {"tools/check.py", ".github/ISSUE_TEMPLATE/config.yml", "canvas/index.html"}
 
 
 def brief_problems():

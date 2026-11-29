@@ -19,6 +19,7 @@ mod store_rows;
 mod store_rows_builder;
 mod store_writer;
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -127,6 +128,16 @@ impl Engine for Mysql {
     async fn write_object(&self, store: &Store, design: Uuid, object: Uuid) -> Result<String, EngineError> {
         let design = design_loader::load(store, &Account::Plugin(NAMESPACE.into()), design).await?;
         ddl_writer::write_object(&design, object)
+    }
+
+    async fn write_objects(&self, store: &Store, design: Uuid) -> Result<BTreeMap<Uuid, String>, EngineError> {
+        let design = design_loader::load(store, &Account::Plugin(NAMESPACE.into()), design).await?;
+        let (sql, spans) = ddl_writer::write_tagged(&design)?;
+        let mut out: BTreeMap<Uuid, String> = BTreeMap::new();
+        for s in spans {
+            out.entry(s.object).or_default().push_str(&sql[s.start..s.end]);
+        }
+        Ok(out)
     }
 
     fn arrow_type(&self, column_type: &str) -> Mapped {

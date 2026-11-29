@@ -83,6 +83,25 @@ jobs:
       - run: docker pull -q postgres:18-alpine
       - run: python3 tools/app/mysql_round_trip.py --server ${{ matrix.server }}
 
+  # the canvas (task SF-158, steps 6 to 9): its types generated from the server's OpenAPI and compared with the
+  # committed file (the gate api-types), its checks and unit tests, then the canvas in a browser: the samples imported
+  # from MySQL 8.0, a generated design of 2,608 objects, schema-forge serve, and every Playwright test, the speed among them
+  canvas:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: rustup toolchain install && rustup show active-toolchain
+      - uses: Swatinem/rust-cache@v2
+      - run: docker pull -q postgres:18-alpine && docker pull -q mysql:8.0
+      - run: python3 tools/ui/canvas_build.py --install --api-check
+      - run: python3 tools/ui/canvas_proofs.py
+
   engine-mysql:
     runs-on: ubuntu-latest
     steps:

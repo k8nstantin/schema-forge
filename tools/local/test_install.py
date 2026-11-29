@@ -38,7 +38,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 # the earlier releases an upgrade is proven from, each installed by its own commit (rule container-before-prod)
 EARLIER = {"before-179": ("3809769", "main before PR #179 (the safe undo), as the owner's desktop store was installed"),
-           "after-181": ("1752632", "main after PR #181 (the cortex at version 2, ui plugged in)")}
+           "after-181": ("1752632", "main after PR #181 (the cortex at version 2, ui plugged in)"),
+           "after-185": ("51aee0d", "main after PR #185 (the cortex at version 3), as the owner's desktop store is installed")}
 
 
 def free_port():
@@ -185,7 +186,9 @@ def main():
                 UPDATE cortex.turns SET state = 'committed', ended_at = now() WHERE id = current_setting('sf.turn')::uuid;
                 COMMIT;""")
             model = ("SELECT md5(string_agg(t, '' ORDER BY t)) FROM (SELECT to_jsonb(n)::text t FROM cortex.namespaces n UNION ALL SELECT to_jsonb(o)::text FROM cortex.objects o "
-                     "UNION ALL SELECT to_jsonb(r)::text FROM cortex.row_changes r UNION ALL SELECT to_jsonb(x)::text FROM cortex.turns x) s;")
+                     "UNION ALL SELECT to_jsonb(r)::text FROM cortex.row_changes r UNION ALL SELECT (to_jsonb(x) - 'lease_until')::text FROM cortex.turns x) s;")
+            # every value the design held before is compared; a column a migration adds (the turns' lease_until,
+            # migration 4) is not a value the design held
 
             # A: a store from before PR #179 (the safe undo), upgraded straight to this release
             before = earlier_store("before-179")
@@ -232,6 +235,22 @@ def main():
             out = install("--upgrade")
             check(out.returncode != 0 and "changed since applied" in out.stdout + out.stderr, "an applied migration whose file changed is refused, before anything runs",
                   out.stdout + out.stderr)
+
+            # D: a store installed by main after PR #185 (the cortex at version 3, as the owner's desktop store is), holding
+            # a design and a turn left open, upgraded: the turn lease (migration 4)
+            earlier_store("after-185")
+            sf("""BEGIN; SET ROLE cortex_service;
+                INSERT INTO cortex.turns (design, branch, kind, author) SELECT d.id, b.id, 'edit', 'left open' FROM cortex.designs d JOIN cortex.branches b ON b.design = d.id WHERE d.name = 'kept';
+                COMMIT;""")
+            upgraded("after-185", sf(model).stdout.split()[-1])
+            leased = sf("SELECT count(*) FILTER (WHERE lease_until IS NOT NULL) || ' ' || count(*) FROM cortex.turns WHERE state = 'open';").stdout.split()[-2:]
+            check(leased == ["1", "1"], f"after-185: the turn left open has a lease from the upgrade, so it is not stale at once ({' '.join(leased)})")
+            refused = sf("""BEGIN; SET ROLE cortex_service;
+                INSERT INTO cortex.operations (design, turn, position, kind, summary)
+                  SELECT design, id, 9, 'edit', 'late' FROM cortex.turns WHERE state = 'committed' LIMIT 1;
+                COMMIT;""")
+            check(refused.returncode != 0 and "is not open" in refused.stderr, "after-185: the upgraded store refuses an operation on a turn that is not open",
+                  refused.stdout + refused.stderr)
     finally:
         docker("rm", "-f", "-v", name)
         for tree in trees:

@@ -16,6 +16,7 @@ path = "src/main.rs"
 schema-forge-core.workspace = true
 schema-forge-engine.workspace = true
 schema-forge-engine-mysql.workspace = true
+schema-forge-server.workspace = true
 schema-forge-store.workspace = true
 anyhow.workspace = true
 clap.workspace = true
