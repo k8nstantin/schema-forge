@@ -255,8 +255,12 @@ async fn run_import(cortex: &Cortex, engine: &dyn Engine, request: &ImportReques
             None,
         )
         .await?;
-    let report = match engine
-        .import(cortex.store(), &request.source, design.id.0, turn.id.0)
+    // the import is one long operation: its turn's lease is pushed forward while it runs (decision turn-lease)
+    let report = match cortex
+        .holding(
+            &turn,
+            engine.import(cortex.store(), &request.source, design.id.0, turn.id.0),
+        )
         .await
     {
         Ok(report) => report,

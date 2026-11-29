@@ -128,9 +128,9 @@ async fn a_second_open_turn_is_refused_and_names_who_holds_it() {
         )
         .await;
     match refused {
-        Err(CoreError::TurnHeld { turn, author, .. }) => {
-            assert_eq!(turn, first.id);
-            assert_eq!(author, "test");
+        Err(CoreError::TurnHeld(holder)) => {
+            assert_eq!(holder.turn, first.id);
+            assert_eq!(holder.author, "test");
         }
         other => panic!("expected the design held, got {other:?}"),
     }
@@ -621,5 +621,230 @@ async fn the_store_is_the_schema_this_binary_was_built_from_object_by_object_as_
             drift.differences.first()
         );
         assert_eq!(drift.checked, schema_forge_store::built_objects(), "{account}");
+    }
+}
+
+// --- the turn lease (decision turn-lease) ---------------------------------------------------------------------------
+
+/// A cortex whose turns are held for `millis` from each push.
+fn leased(millis: u64) -> Cortex {
+    cortex().with_lease(Duration::from_millis(millis))
+}
+
+/// Seconds from now until the turn's lease runs out, by the database's clock.
+async fn lease_left(c: &Cortex, t: &Turn) -> f64 {
+    let id = t.id;
+    c.store()
+        .read(&Account::Reader, async |tx| {
+            Ok(tx
+                .query_one(
+                    "SELECT extract(epoch FROM lease_until - now())::float8 FROM cortex.turns WHERE id = $1",
+                    &[&id],
+                )
+                .await?
+                .get::<_, f64>(0))
+        })
+        .await
+        .expect("the lease")
+}
+
+#[tokio::test]
+#[ignore = "needs a store in a container: python3 tools/app/app_proofs.py runs it"]
+async fn a_turn_opened_carries_a_lease_and_each_operation_of_it_pushes_the_lease_forward() {
+    let c = leased(10_000);
+    let d = design(&c).await;
+    let t = turn(&c, &d, TurnKind::Edit).await;
+    let opened = lease_left(&c, &t).await;
+    assert!(opened > 9.0 && opened <= 10.0, "a fresh lease of ten seconds: {opened}");
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let waited = lease_left(&c, &t).await;
+    assert!(waited < opened - 1.0, "the lease runs down: {waited}");
+    add_namespace(&c, &Account::Service, &t, "shop", 1).await.unwrap();
+    let pushed = lease_left(&c, &t).await;
+    assert!(pushed > 9.0, "an operation pushes it forward: {pushed}");
+}
+
+#[tokio::test]
+#[ignore = "needs a store in a container: python3 tools/app/app_proofs.py runs it"]
+async fn a_long_operation_keeps_its_turn_s_lease_by_its_heartbeat() {
+    let (c, other) = (leased(1500), leased(1500));
+    let d = design(&c).await;
+    let t = turn(&c, &d, TurnKind::Import).await;
+    // the work runs four seconds, past two and a half leases; another opener tries halfway through
+    let (_, tried) = tokio::join!(c.holding(&t, tokio::time::sleep(Duration::from_secs(4))), async {
+        tokio::time::sleep(Duration::from_millis(3000)).await;
+        other
+            .open_turn(&Account::Agent, d.id, d.main, TurnKind::Agent, "agent", None)
+            .await
+    });
+    match tried {
+        Err(CoreError::TurnHeld(holder)) => assert_eq!(holder.turn, t.id),
+        other => panic!("the held turn should refuse the other opener, got {other:?}"),
+    }
+    assert_eq!(c.turn(t.id).await.unwrap().state, "open");
+    c.reject(&Account::Service, &t).await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs a store in a container: python3 tools/app/app_proofs.py runs it"]
+async fn a_stale_turn_with_no_operation_is_rejected_by_the_next_opener_who_opens_theirs() {
+    let c = leased(1000);
+    let d = design(&c).await;
+    let stale = turn(&c, &d, TurnKind::Edit).await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let next = c
+        .open_turn(&Account::Agent, d.id, d.main, TurnKind::Agent, "agent", None)
+        .await
+        .expect("the next opener opens its turn");
+    assert_eq!(next.state, "open");
+    assert_eq!(c.turn(stale.id).await.unwrap().state, "rejected");
+}
+
+#[tokio::test]
+#[ignore = "needs a store in a container: python3 tools/app/app_proofs.py runs it"]
+async fn a_stale_turn_with_operations_is_committed_and_undone_by_the_next_opener_the_design_s_model_as_before_it() {
+    let c = leased(1000);
+    let d = design(&c).await;
+    committed(&c, &d, "kept", 1).await;
+    let before = c.model(d.id).await.unwrap().hash();
+    let stale = turn(&c, &d, TurnKind::Edit).await;
+    add_namespace(&c, &Account::Service, &stale, "left_behind", 2)
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let next = c
+        .open_turn(&Account::Agent, d.id, d.main, TurnKind::Agent, "agent", None)
+        .await
+        .expect("the next opener opens its turn");
+    assert_eq!(next.state, "open");
+    // committed, then undone: its work is out of the model and can be brought back by undoing the undo
+    assert_eq!(c.turn(stale.id).await.unwrap().state, "undone");
+    assert_eq!(
+        c.model(d.id).await.unwrap().hash(),
+        before,
+        "the model as before the stale turn"
+    );
+    let undid = count(
+        &c,
+        "SELECT count(*) FROM cortex.turns WHERE design = $1 AND kind = 'undo' AND state = 'committed' AND summary LIKE 'undid stale turn%'",
+        &d,
+    )
+    .await;
+    assert_eq!(undid, 1, "an undo turn names the stale turn it undid");
+}
+
+#[tokio::test]
+#[ignore = "needs a store in a container: python3 tools/app/app_proofs.py runs it"]
+async fn the_holder_of_a_turn_ended_as_stale_is_refused_its_next_operation_and_its_commit() {
+    let (c, other) = (leased(1000), leased(1000));
+    let d = design(&c).await;
+    let stale = turn(&c, &d, TurnKind::Edit).await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    other
+        .open_turn(&Account::Agent, d.id, d.main, TurnKind::Agent, "agent", None)
+        .await
+        .expect("the next opener ends the stale turn");
+    let refused = add_namespace(&c, &Account::Service, &stale, "late", 1).await;
+    assert_eq!(
+        refused.as_ref().err().and_then(code),
+        Some("55000"),
+        "the database refuses the operation: {refused:?}"
+    );
+    assert!(
+        c.commit(&Account::Service, &stale, None).await.is_err(),
+        "and the commit"
+    );
+    assert_eq!(
+        count(&c, "SELECT count(*) FROM cortex.namespaces WHERE design = $1", &d).await,
+        0
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs a store in a container: python3 tools/app/app_proofs.py runs it"]
+async fn the_database_refuses_an_operation_on_a_turn_that_is_not_open_committed_rejected_or_undone() {
+    let c = cortex();
+    let d = design(&c).await;
+    let done = committed(&c, &d, "a", 1).await;
+    let undone = committed(&c, &d, "b", 2).await;
+    c.undo(&Account::Service, d.main, &undone, "test").await.unwrap();
+    let rejected = turn(&c, &d, TurnKind::Edit).await;
+    c.reject(&Account::Service, &rejected).await.unwrap();
+    for (what, t) in [("committed", &done), ("undone", &undone), ("rejected", &rejected)] {
+        let state = c.turn(t.id).await.unwrap().state;
+        assert_eq!(state, what);
+        let (design, id) = (t.design, t.id);
+        let refused = c
+            .store()
+            .write(&Account::Service, async |tx| {
+                begin_operation(tx, design.0, id.0, "add_namespace", "late").await
+            })
+            .await;
+        assert_eq!(
+            refused.as_ref().err().and_then(StoreError::code),
+            Some("55000"),
+            "{what}: {refused:?}"
+        );
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs a store in a container: python3 tools/app/app_proofs.py runs it"]
+async fn an_operation_still_running_when_its_turn_is_ended_as_stale_fails_rather_than_landing() {
+    let (c, other) = (leased(1000), leased(1000));
+    let d = design(&c).await;
+    let stale = turn(&c, &d, TurnKind::Edit).await;
+    let design_id = d.id;
+    // the operation writes its row, then works on past its lease; meanwhile the next opener ends its turn
+    let (ran, opened) = tokio::join!(
+        c.operate(&Account::Service, &stale, "add_namespace", "slow", async |tx, _| {
+            tx.execute(
+                "INSERT INTO cortex.namespaces (design, name, position) VALUES ($1, 'slow', 1)",
+                &[&design_id],
+            )
+            .await?;
+            tokio::time::sleep(Duration::from_millis(3000)).await;
+            Ok(())
+        }),
+        async {
+            tokio::time::sleep(Duration::from_millis(1800)).await;
+            other
+                .open_turn(&Account::Agent, d.id, d.main, TurnKind::Agent, "agent", None)
+                .await
+        }
+    );
+    opened.expect("the next opener opens its turn");
+    assert!(ran.is_err(), "the operation fails rather than landing: {ran:?}");
+    assert_eq!(
+        count(&c, "SELECT count(*) FROM cortex.namespaces WHERE design = $1", &d).await,
+        0
+    );
+    let state = c.turn(stale.id).await.unwrap().state;
+    assert!(
+        state == "rejected" || state == "undone",
+        "the stale turn ended: {state}"
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs a store in a container: python3 tools/app/app_proofs.py runs it"]
+async fn while_a_live_turn_holds_the_design_a_second_opener_is_told_who_holds_it_and_until_when() {
+    let c = cortex();
+    let d = design(&c).await;
+    let first = turn(&c, &d, TurnKind::Edit).await;
+    let refused = c
+        .open_turn(&Account::Agent, d.id, d.main, TurnKind::Agent, "agent", None)
+        .await;
+    match refused {
+        Err(CoreError::TurnHeld(holder)) => {
+            assert_eq!((holder.turn, holder.author.as_str()), (first.id, "test"));
+            let message = CoreError::TurnHeld(holder.clone()).to_string();
+            assert!(
+                message.contains("its lease until") && message.contains(&holder.until),
+                "{message}"
+            );
+            assert!(holder.until > holder.since, "{} after {}", holder.until, holder.since);
+        }
+        other => panic!("expected the design held, got {other:?}"),
     }
 }

@@ -11,6 +11,8 @@ mod design_model;
 mod design_shape;
 mod typed_ids;
 
+use std::time::Duration;
+
 use schema_forge_store::{Account, Row, Store, StoreError, Transaction, begin_operation};
 
 pub use design_model::{MODEL_TABLES, Model};
@@ -23,20 +25,10 @@ pub enum CoreError {
     /// The store refused or failed.
     #[error(transparent)]
     Store(#[from] StoreError),
-    /// The design already has an open turn: who holds it, and since when.
-    #[error("the design {design} is held by turn {turn}, a {kind} turn of {author} open since {since}")]
-    TurnHeld {
-        /// The design.
-        design: DesignId,
-        /// The open turn.
-        turn: TurnId,
-        /// Who opened it.
-        author: String,
-        /// What kind of turn it is.
-        kind: String,
-        /// When it was opened.
-        since: String,
-    },
+    /// The design already has an open turn whose holder is alive: who holds it, since when, and until when its lease
+    /// runs (decision turn-lease); past that, the next opener ends it.
+    #[error("{0}")]
+    TurnHeld(Box<Holder>),
     /// A turn with operations cannot be rejected: its rows are in the model. Commit it, then undo it.
     #[error("turn {0} has operations: commit it, then undo it")]
     NotEmpty(TurnId),
@@ -51,6 +43,26 @@ pub enum CoreError {
         /// What it tried.
         what: &'static str,
     },
+}
+
+/// Who holds a design: its open turn, whose holder is alive.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error(
+    "the design {design} is held by turn {turn}, a {kind} turn of {author} open since {since}, its lease until {until}"
+)]
+pub struct Holder {
+    /// The design.
+    pub design: DesignId,
+    /// The open turn.
+    pub turn: TurnId,
+    /// Who opened it.
+    pub author: String,
+    /// What kind of turn it is.
+    pub kind: String,
+    /// When it was opened.
+    pub since: String,
+    /// Until when its holder holds it, unless it pushes its lease forward.
+    pub until: String,
 }
 
 /// What made a turn.
@@ -165,16 +177,84 @@ pub struct LockedVersion {
     pub hash: String,
 }
 
+/// How long a turn's lease runs from each push, unless the cortex is given another (decision turn-lease).
+pub const LEASE: Duration = Duration::from_secs(30);
+
 /// The cortex, as the app and the agent use it.
 pub struct Cortex {
     store: Store,
+    /// How long a turn's lease runs from each push; the heartbeat pushes it every third of that.
+    lease: Duration,
 }
 
 impl Cortex {
-    /// The cortex of a store.
+    /// The cortex of a store, with the standard lease ([`LEASE`]).
     #[must_use]
     pub fn new(store: Store) -> Cortex {
-        Cortex { store }
+        Cortex { store, lease: LEASE }
+    }
+
+    /// The same cortex with another lease: a turn it opens is held that long from each push, and its heartbeat
+    /// pushes every third of it.
+    #[must_use]
+    pub fn with_lease(mut self, lease: Duration) -> Cortex {
+        self.lease = lease;
+        self
+    }
+
+    /// The lease in seconds, as the database's interval takes it.
+    fn lease_seconds(&self) -> f64 {
+        self.lease.as_secs_f64()
+    }
+
+    /// The account that pushes a turn's lease for work done as `account`: itself when it opens turns, else the app
+    /// (or the agent, in a process that holds no app account).
+    fn renewer(&self, account: &Account) -> Account {
+        match account {
+            Account::Service | Account::Agent => account.clone(),
+            _ if self.store.accounts().accounts().any(|a| *a == Account::Service) => Account::Service,
+            _ => Account::Agent,
+        }
+    }
+
+    /// Pushes an open turn's lease forward, in a transaction of its own. False when the turn is no longer open (it
+    /// was ended, perhaps as stale).
+    pub async fn renew(&self, by: &Account, turn: &Turn) -> Result<bool, CoreError> {
+        opener(by, "push a turn's lease")?;
+        let (id, seconds) = (turn.id, self.lease_seconds());
+        let n = self
+            .store
+            .write(by, async |tx| {
+                Ok(tx
+                    .execute(
+                        "UPDATE cortex.turns SET lease_until = now() + make_interval(secs => $2) WHERE id = $1 AND state = 'open'",
+                        &[&id, &seconds],
+                    )
+                    .await?)
+            })
+            .await?;
+        Ok(n == 1)
+    }
+
+    /// Runs `work` while holding the turn: its lease is pushed forward every third of the lease until `work` ends, so
+    /// a long operation (an import) never lets its turn go stale. If the process dies, the pushes stop, and the next
+    /// opener ends the turn once its lease has passed.
+    pub async fn holding<T>(&self, turn: &Turn, work: impl Future<Output = T>) -> T {
+        let by = self.renewer(&Account::Service);
+        let beat = self.lease / 3;
+        let heartbeat = async {
+            loop {
+                tokio::time::sleep(beat).await;
+                if let Err(e) = self.renew(&by, turn).await {
+                    tracing::warn!(turn = %turn.id, error = %e, "a turn's lease could not be pushed forward");
+                }
+            }
+        };
+        tokio::pin!(work);
+        tokio::select! {
+            out = &mut work => out,
+            () = heartbeat => unreachable!("the heartbeat never ends"),
+        }
     }
 
     /// The store.
@@ -239,9 +319,12 @@ impl Cortex {
         prompt: Option<&str>,
     ) -> Result<Turn, CoreError> {
         opener(by, "open a turn")?;
+        let lease = self.lease_seconds();
         let opened = self
             .store
-            .write(by, async |tx| open(tx, design, branch, kind, author, prompt).await)
+            .write(by, async |tx| {
+                open(tx, design, branch, kind, author, prompt, lease).await
+            })
             .await;
         match opened {
             Err(StoreError::TurnHeld { .. }) => Err(self.held(design).await),
@@ -261,6 +344,9 @@ impl Cortex {
         mut work: impl AsyncFnMut(&Transaction<'_>, OperationId) -> Result<T, StoreError>,
     ) -> Result<(OperationId, T), CoreError> {
         let (design, id) = (turn.design, turn.id);
+        // the lease pushed forward first, in a transaction of its own: the operation's own transaction never writes its
+        // turn, so it never holds the turn's row against the heartbeat or the next opener (decision turn-lease)
+        self.renew(&self.renewer(account), turn).await?;
         Ok(self
             .store
             .write(account, async |tx| {
@@ -326,11 +412,11 @@ impl Cortex {
     /// row changes, newest first (cortex.undo), committed. Undoing an undo is a redo. Returns the undo turn.
     pub async fn undo(&self, by: &Account, branch: BranchId, target: &Turn, author: &str) -> Result<Turn, CoreError> {
         opener(by, "undo")?;
-        let (design, target_id) = (target.design, target.id);
+        let (design, target_id, lease) = (target.design, target.id, self.lease_seconds());
         let done = self
             .store
             .write(by, async |tx| {
-                let turn = open(tx, design, branch, TurnKind::Undo, author, None).await?;
+                let turn = open(tx, design, branch, TurnKind::Undo, author, None, lease).await?;
                 begin_operation(tx, design.0, turn.id.0, "undo", &format!("undo turn {target_id}")).await?;
                 tx.execute("SELECT cortex.undo($1)", &[&target_id]).await?;
                 finish(tx, turn.id, &format!("undid turn {target_id}")).await
@@ -350,10 +436,11 @@ impl Cortex {
         let Some(to_seq) = to.seq else {
             return Err(CoreError::NotFound(format!("committed turn {}", to.id)));
         };
+        let lease = self.lease_seconds();
         let done = self
             .store
             .write(by, async |tx| {
-                let turn = open(tx, design, branch, TurnKind::Restore, author, None).await?;
+                let turn = open(tx, design, branch, TurnKind::Restore, author, None, lease).await?;
                 // each undo may bring back turns an earlier undo had undone; the loop goes on until none after `to`
                 // is in effect; every pass undoes one turn, and a design has finitely many
                 for _ in 0..100_000 {
@@ -447,20 +534,21 @@ impl Cortex {
             .read(&Account::Reader, async |tx| {
                 Ok(tx
                     .query_opt(
-                        "SELECT id, author, kind, started_at::text FROM cortex.turns WHERE design = $1 AND state = 'open'",
+                        "SELECT id, author, kind, started_at::text, lease_until::text FROM cortex.turns WHERE design = $1 AND state = 'open'",
                         &[&design],
                     )
                     .await?)
             })
             .await;
         match holder {
-            Ok(Some(r)) => CoreError::TurnHeld {
+            Ok(Some(r)) => CoreError::TurnHeld(Box::new(Holder {
                 design,
                 turn: r.get(0),
                 author: r.get(1),
                 kind: r.get(2),
                 since: r.get(3),
-            },
+                until: r.get(4),
+            })),
             Ok(None) => CoreError::Store(StoreError::TurnHeld {
                 design: design.to_string(),
             }),
@@ -480,7 +568,9 @@ fn opener(by: &Account, what: &'static str) -> Result<(), CoreError> {
     }
 }
 
-/// Opens a turn in a transaction; its parent is the branch's head, the newest numbered turn of the branch.
+/// Opens a turn in a transaction, held for `lease` seconds; its parent is the branch's head, the newest numbered turn
+/// of the branch. A stale turn the design still has open is ended first, in the same transaction (decision
+/// turn-lease).
 async fn open(
     tx: &Transaction<'_>,
     design: DesignId,
@@ -488,18 +578,82 @@ async fn open(
     kind: TurnKind,
     author: &str,
     prompt: Option<&str>,
+    lease: f64,
+) -> Result<Turn, StoreError> {
+    end_stale(tx, design, author, lease).await?;
+    insert_turn(tx, design, branch, kind, author, prompt, lease).await
+}
+
+/// The turn's row, held for `lease` seconds from now.
+async fn insert_turn(
+    tx: &Transaction<'_>,
+    design: DesignId,
+    branch: BranchId,
+    kind: TurnKind,
+    author: &str,
+    prompt: Option<&str>,
+    lease: f64,
 ) -> Result<Turn, StoreError> {
     let row = tx
         .query_one(
             &format!(
-                "INSERT INTO cortex.turns (design, branch, parent, kind, author, prompt) VALUES ($1, $2, \
+                "INSERT INTO cortex.turns (design, branch, parent, kind, author, prompt, lease_until) VALUES ($1, $2, \
                  (SELECT id FROM cortex.turns WHERE design = $1 AND branch = $2 AND seq IS NOT NULL ORDER BY seq DESC LIMIT 1), \
-                 $3, $4, $5) RETURNING {TURN}"
+                 $3, $4, $5, now() + make_interval(secs => $6)) RETURNING {TURN}"
             ),
-            &[&design, &branch, &kind.as_str(), &author, &prompt],
+            &[&design, &branch, &kind.as_str(), &author, &prompt, &lease],
         )
         .await?;
     Ok(Turn::from_row(&row))
+}
+
+/// Ends the design's open turn if its lease has passed: rejected when it has no operation; committed and then undone
+/// by an undo turn when it has, so the design is as it was before it and undoing that undo brings the work back.
+async fn end_stale(tx: &Transaction<'_>, design: DesignId, author: &str, lease: f64) -> Result<(), StoreError> {
+    let Some(stale) = tx
+        .query_opt(
+            "SELECT t.id, t.branch, t.author, (SELECT count(*) FROM cortex.operations o WHERE o.turn = t.id) \
+             FROM cortex.turns t WHERE t.design = $1 AND t.state = 'open' AND t.lease_until < now() FOR NO KEY UPDATE",
+            &[&design],
+        )
+        .await?
+    else {
+        return Ok(());
+    };
+    let (id, branch, holder, operations): (TurnId, BranchId, String, i64) =
+        (stale.get(0), stale.get(1), stale.get(2), stale.get(3));
+    if operations == 0 {
+        tx.execute(
+            "UPDATE cortex.turns SET state = 'rejected', ended_at = now(), \
+             summary = coalesce(summary || '; ', '') || 'ended by the next opener: its lease ran out' WHERE id = $1",
+            &[&id],
+        )
+        .await?;
+        return Ok(());
+    }
+    finish(
+        tx,
+        id,
+        &format!("ended by the next opener: the lease of {holder} ran out"),
+    )
+    .await?;
+    let undo = insert_turn(tx, design, branch, TurnKind::Undo, author, None, lease).await?;
+    begin_operation(
+        tx,
+        design.0,
+        undo.id.0,
+        "undo",
+        &format!("undo stale turn {id} of {holder}"),
+    )
+    .await?;
+    tx.execute("SELECT cortex.undo($1)", &[&id]).await?;
+    finish(
+        tx,
+        undo.id,
+        &format!("undid stale turn {id} of {holder}, whose lease ran out"),
+    )
+    .await?;
+    Ok(())
 }
 
 /// Commits a turn in the transaction that made it.
