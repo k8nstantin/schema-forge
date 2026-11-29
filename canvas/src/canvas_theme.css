@@ -73,6 +73,9 @@ select, input { background: var(--panel); color: var(--text); border: 1px solid 
 .list-group { position: absolute; left: 0; right: 0; height: 30px; display: flex; align-items: center; padding: 0 16px 0 28px; font-weight: 600; color: var(--muted); border-bottom: 1px dashed var(--line); }
 .list-object { border-left-color: var(--line); }
 .relations ul { padding-left: 18px; margin: 4px 0; }
+/* an object with no columns: its definition is what there is to read, so it takes most of the width and its height */
+.object .table-details { grid-template-columns: minmax(0, 1fr) minmax(0, 3fr); flex: 1; }
+.object .sql { max-height: none; min-height: 60vh; }
 .list-table { display: grid; grid-template-columns: 2fr 1fr 110px 90px 110px; gap: 8px; border: 0; background: none; text-align: left; cursor: pointer; border-left: 4px solid var(--t0); }
 .list-table:hover { background: var(--accent-soft); }
 .badge { font-size: 11px; border: 1px solid var(--line); border-radius: 10px; padding: 0 6px; justify-self: start; }
