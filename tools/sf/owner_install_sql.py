@@ -1,6 +1,7 @@
 """The install SQL of an owner's folder (the cortex, a plugin): its namespace, its tables in owner.toml's order with
 every table's and column's comment in the database, its functions, and its plug-in. Comments are read from the files:
 a table's from its first line (-- ns.table: what it holds.), a column's from its line's trailing -- comment."""
+import hashlib
 import os
 import re
 import tomllib
@@ -47,15 +48,53 @@ def install_sql(folder):
     return o, parts
 
 
-def cortex_sql():
-    """The whole cortex install, run as cortex_owner in the one database schema_forge: its tables, functions, its own row
-    among the plugins, its version, and its plug-in (grants, history, the fence)."""
-    o, parts = install_sql("schema/cortex")
+def migrations(folder):
+    """An owner's migrations, each a later version than its table files' 1: (version, path, SQL, SHA-256 of the file),
+    in version order, from <folder>/migrations/<version>_<what>.sql; refuses a gap, a repeat, or a newest version that
+    is not owner.toml's."""
+    d = os.path.join(ROOT, folder, "migrations")
+    found = []
+    for f in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+        m = re.fullmatch(r"(\d+)_[a-z0-9_]+\.sql", f)
+        if not m:
+            raise SystemExit(f"{folder}/migrations/{f}: a migration is named <version>_<what>.sql")
+        raw = open(os.path.join(d, f), "rb").read()
+        found.append((int(m.group(1)), f"{folder}/migrations/{f}", raw.decode("utf-8"), hashlib.sha256(raw).hexdigest()))
+    found.sort()
+    if [v for v, *_ in found] != list(range(2, len(found) + 2)):
+        raise SystemExit(f"{folder}/migrations: versions must run 2, 3, ... with no gap or repeat; found {[v for v, *_ in found]}")
+    if (found[-1][0] if found else 1) != owner(folder)["version"]:
+        raise SystemExit(f"{folder}: owner.toml says version {owner(folder)['version']}, its newest migration is {found[-1][0] if found else 1}")
+    return found
+
+
+def migration_parts(folder, plugin, after):
+    """(label, SQL) parts applying every migration of an owner newer than after, each recorded with its checksum and
+    its version made the plugin's own."""
+    parts = []
+    for version, path, sql, checksum in migrations(folder):
+        if version > after:
+            parts.append((path, sql))
+            parts.append((f"{path} recorded", f"INSERT INTO cortex.schema_migrations (plugin, version, checksum) VALUES ('{plugin}', {version}, '{checksum}');\n"
+                                              f"UPDATE cortex.plugins SET version = {version} WHERE id = '{plugin}';"))
+    return parts
+
+
+def cortex_sql(upto=None):
+    """The whole cortex install, run as cortex_owner in the one database schema_forge: its version-1 tables and
+    functions, its own row among the plugins, its plug-in (grants, history, the fence), then every migration in order
+    (upto stops after that version: a store as an earlier release made it, which only the upgrade's proof asks for).
+    A fresh store and an upgraded one take the same path, so they are the same (decision upgrade-by-migration)."""
+    _, parts = install_sql("schema/cortex")
     parts.append(("schema/cortex/owner.toml plugin",
-                  f"INSERT INTO cortex.plugins (id, kind, namespace, name, version, requires_cortex) "
-                  f"VALUES ('cortex', 'core', 'cortex', 'SchemaForge cortex', {o['version']}, {o['version']});\n"
-                  f"INSERT INTO cortex.schema_migrations (plugin, version) VALUES ('cortex', {o['version']});\n"
-                  f"SELECT cortex.plug_in('cortex');"))
+                  "INSERT INTO cortex.plugins (id, kind, namespace, name, version, requires_cortex) "
+                  "VALUES ('cortex', 'core', 'cortex', 'SchemaForge cortex', 1, 1);\n"
+                  "INSERT INTO cortex.schema_migrations (plugin, version) VALUES ('cortex', 1);\n"
+                  "SELECT cortex.plug_in('cortex');"))
+    for label, sql in migration_parts("schema/cortex", "cortex", 1):
+        version = int(re.search(r"/migrations/(\d+)_", label).group(1))
+        if upto is None or version <= upto:
+            parts.append((label, sql))
     return parts
 
 
