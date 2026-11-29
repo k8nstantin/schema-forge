@@ -130,6 +130,11 @@ pub trait Engine: Send + Sync {
     /// object the write gives nothing.
     async fn write_object(&self, store: &Store, design: Uuid, object: Uuid) -> Result<String, EngineError>;
 
+    /// Every object's statements, as [`Engine::write_object`] gives each, from one write: what the server keeps in
+    /// memory so a screen never asks the store for one object's SQL (rule no-query-per-screen). An object the write
+    /// gives nothing is absent.
+    async fn write_objects(&self, store: &Store, design: Uuid) -> Result<BTreeMap<Uuid, String>, EngineError>;
+
     /// An engine column type as an Arrow type.
     fn arrow_type(&self, column_type: &str) -> Mapped;
 }
@@ -195,6 +200,9 @@ mod tests {
             Err(EngineError::Unsupported("a test engine writes nothing".into()))
         }
         async fn write_object(&self, _: &Store, _: Uuid, _: Uuid) -> Result<String, EngineError> {
+            Err(EngineError::Unsupported("a test engine writes nothing".into()))
+        }
+        async fn write_objects(&self, _: &Store, _: Uuid) -> Result<BTreeMap<Uuid, String>, EngineError> {
             Err(EngineError::Unsupported("a test engine writes nothing".into()))
         }
         fn arrow_type(&self, _: &str) -> Mapped {

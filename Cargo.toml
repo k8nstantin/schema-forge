@@ -2,7 +2,7 @@
 # CI runs that tool.
 [workspace]
 resolver = "3"
-members = ["crates/store", "crates/core", "crates/engine", "crates/cli", "engines/mysql"]
+members = ["crates/store", "crates/core", "crates/engine", "crates/server", "crates/cli", "engines/mysql"]
 
 [workspace.package]
 version = "0.1.0"
@@ -17,7 +17,16 @@ schema-forge-store = { path = "crates/store" }
 schema-forge-core = { path = "crates/core" }
 schema-forge-engine = { path = "crates/engine" }
 schema-forge-engine-mysql = { path = "engines/mysql" }
+schema-forge-server = { path = "crates/server" }
 anyhow = "1.0"
+# the server (task SF-158 step 5), each read from crates.io on 2026-11-29 (tools/app/crate_versions.py) and pinned exactly
+axum = { version = "=0.8.9", features = ["ws"] }
+utoipa = { version = "=6.0.0", features = ["uuid"] }
+rust-embed = "=8.14.0"
+# the server's tests: requests without a network, and a websocket client
+tower = { version = "=0.5.3", features = ["util"] }
+http-body-util = "=0.1.5"
+tokio-tungstenite = "=0.30.0"
 arrow-schema = "59.2.0"
 async-trait = "0.1.92"
 clap = { version = "4.6.10", features = ["derive"] }
@@ -33,11 +42,11 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 sha2 = "0.11"
 thiserror = "2.0.21"
-tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "time", "sync"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "time", "sync", "net"] }
 tokio-postgres = { version = "0.7.18", features = ["with-uuid-1", "with-serde_json-1"] }
 tokio-postgres-rustls = "0.14.0"
 tracing = "0.1"
-uuid = { version = "1", features = ["v7", "serde"] }
+uuid = { version = "1", features = ["v4", "v7", "serde"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

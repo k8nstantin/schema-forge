@@ -17,7 +17,12 @@ sha2.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
+utoipa = { workspace = true, optional = true }
 uuid.workspace = true
+
+[features]
+# the shape's types described for the server's OpenAPI (crates/server, rule no-untyped)
+openapi = ["dep:utoipa"]
 
 [lints]
 workspace = true

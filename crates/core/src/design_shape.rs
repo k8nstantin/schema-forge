@@ -36,6 +36,7 @@ const TEMPORARY_ENDS: [&str; 6] = ["_old", "_bak", "_backup", "_tmp", "_temp", "
 
 /// What the perspectives group and draw.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct Shape {
     /// Every family, by namespace, then by name.
     pub families: Vec<Family>,
@@ -49,6 +50,7 @@ pub struct Shape {
 
 /// Where a family comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum FamilySource {
     /// A subject area someone made, with what was placed in it.
@@ -65,6 +67,7 @@ pub enum FamilySource {
 
 /// A family of objects, drawn together.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct Family {
     /// The namespace it is in.
     pub namespace: Uuid,
@@ -80,6 +83,7 @@ pub struct Family {
 
 /// How copies are told.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum CopyKind {
     /// A series of dated objects (`ship_log_202203`, `ship_log_202204`).
@@ -90,6 +94,7 @@ pub enum CopyKind {
 
 /// Copies stacked under one object.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct Copies {
     /// The object they stack under.
     pub under: Uuid,
@@ -101,6 +106,7 @@ pub struct Copies {
 
 /// Where a link comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum LinkSource {
     /// A declared foreign key.
@@ -113,6 +119,7 @@ pub enum LinkSource {
 
 /// One object referring to another.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct Link {
     /// The object that refers.
     pub from: Uuid,
@@ -126,6 +133,7 @@ pub struct Link {
 
 /// An object referred to too widely to be drawn.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct SharedKey {
     /// The object.
     pub object: Uuid,

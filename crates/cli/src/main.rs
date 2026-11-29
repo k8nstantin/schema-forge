@@ -75,6 +75,27 @@ enum Command {
         #[arg(long, default_value = "~/schema-forge-lab-private/local-accounts.env")]
         accounts_file: String,
     },
+    /// Serves the canvas: a design drawn in the browser, live as turns land (task SF-158). Prints the address to open,
+    /// with this launch's token in it; compares the store with this binary's schema first and refuses a store that
+    /// differs.
+    Serve {
+        /// Where the server listens: 127.0.0.1 unless told otherwise (decision local-origin).
+        #[arg(long, default_value = "127.0.0.1")]
+        host: String,
+        /// The port it listens on; 0 takes any free one.
+        #[arg(long, default_value_t = 7410)]
+        port: u16,
+        /// The store's host, or the folder of its Unix socket.
+        #[arg(long, default_value = "127.0.0.1")]
+        store_host: String,
+        /// The store's port.
+        #[arg(long, default_value_t = 5432)]
+        store_port: u16,
+        /// The accounts file the installer wrote (mode 600); the server reads as cortex_service and writes the
+        /// canvas's rows as ui_service.
+        #[arg(long, default_value = "~/schema-forge-lab-private/local-accounts.env")]
+        accounts_file: String,
+    },
     /// Prints the SQL that makes a design.
     Write {
         /// The name of the design.
@@ -148,6 +169,13 @@ async fn main() -> ExitCode {
             port,
             accounts_file,
         } => write(&registry(), &design, host, port, &accounts_file).await,
+        Command::Serve {
+            host,
+            port,
+            store_host,
+            store_port,
+            accounts_file,
+        } => serve(&host, port, store_host, store_port, &accounts_file).await,
     };
     match result {
         Ok(true) => ExitCode::SUCCESS,
@@ -344,6 +372,22 @@ async fn write(
     Ok(true)
 }
 
+/// Serves the canvas until the process ends, once the store is the schema this binary was built from.
+async fn serve(
+    host: &str,
+    port: u16,
+    store_host: String,
+    store_port: u16,
+    accounts_file: &str,
+) -> anyhow::Result<bool> {
+    let store = store(store_host, store_port, accounts_file)?;
+    in_sync(&store, &Account::Service).await?;
+    schema_forge_server::serve(Cortex::new(store), registry(), host, port)
+        .await
+        .context("the server stopped")?;
+    Ok(true)
+}
+
 /// Each account signs in, and says who it is, the server's version, the cortex's version (the cortex's accounts; a
 /// plugin's may not read the plugs, by least privilege) and how many designs it sees (a plugin's, its own engine's
 /// alone). True when every account did.
@@ -528,6 +572,13 @@ mod tests {
         }
         async fn write_object(&self, _: &Store, _: Uuid, _: Uuid) -> Result<String, EngineError> {
             Ok(String::new())
+        }
+        async fn write_objects(
+            &self,
+            _: &Store,
+            _: Uuid,
+        ) -> Result<std::collections::BTreeMap<Uuid, String>, EngineError> {
+            Ok(std::collections::BTreeMap::new())
         }
         fn arrow_type(&self, _: &str) -> Mapped {
             Mapped {

@@ -7,7 +7,8 @@
   4. licences and advisories: cargo deny check (skipped, and said so, where cargo-deny is not installed)
   5. build: the workspace, from the committed Cargo.lock
   6. a store: PostgreSQL 18 in a container, schema_forge installed as the installer makes it (the cortex and every
-     engine package), every service account with its own random password, written to an accounts file (mode 600)
+     plugin, features and engines), every service account with its own random password, written to an accounts file
+     (mode 600)
   7. tests: first a plain cargo test, as a contributor runs it with no store (every test that needs one is marked
      #[ignore] and skipped, none panics); then every test on every crate against that store (SF_TEST_* name it,
      --include-ignored runs the store's tests too)
@@ -32,7 +33,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, os.path.dirname(HERE))
-from sf.plugin_installer import engine_folders, install_all, package  # noqa: E402
+from sf.plugin_installer import install_all, package, plugin_folders  # noqa: E402
 from sf.store_container import Store  # noqa: E402
 
 ARGS = sys.argv[1:]
@@ -75,7 +76,8 @@ def main():
     print("== a store: PostgreSQL 18 in a container, schema_forge installed", flush=True)
     store = Store("sf-app", published=True).__enter__()
     try:
-        plugins = [package(f)[0]["namespace"] for f in engine_folders()]
+        # every plugin's service account, the features' (ui) as well as the engines', as the installer gives them
+        plugins = [package(f)[0]["namespace"] for f in plugin_folders()]
         accounts = list(CORTEX) + [f"{ns}_service" for ns in plugins]
         passwords = {a: secrets.token_urlsafe(24) for a in accounts}
         store.sql("".join(f"ALTER ROLE {a} PASSWORD '{passwords[a]}';\n" for a in CORTEX), db="postgres")

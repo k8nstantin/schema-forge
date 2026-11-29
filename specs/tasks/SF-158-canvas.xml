@@ -54,7 +54,7 @@
 
   <crates>
     <crate name="axum" version="0.8, the newest 0.8 release on crates.io" features="ws" why="the server and its websocket (decision app-stack)"/>
-    <crate name="tower-http" version="the release axum 0.8 takes" why="serving the canvas's files"/>
+    <crate name="tower-http" version="not taken" why="the canvas's files are served from inside the binary by rust-embed, so a crate serving files from disk would add a dependency for nothing (decided in the build, 2026-11-29)"/>
     <crate name="utoipa" version="the newest on crates.io" why="the OpenAPI description of every route, from the Rust types (rule no-untyped)"/>
     <crate name="rust-embed" version="the newest on crates.io" why="the built canvas inside the binary (decision app-stack)"/>
     <packages>canvas/package.json pins exactly, from npm on the day of the build: vite, react, react-dom, typescript, openapi-typescript (the API's types), @playwright/test (the browser proofs). Nothing else without a stop: no diagram or layout library (the diagrams are plain SVG laid out by rule, decision app-stack). Every licence is checked as tools/app/crate_licences.py checks the crates'.</packages>
@@ -121,7 +121,7 @@
       <prove step="3">a table more than max(25, 15% of its namespace) tables refer to is a shared key, noted and not drawn</prove>
       <prove step="3">the same model always gives the same shape</prove>
       <prove step="4">write_object gives each kind of object's statements as the whole write gives them</prove>
-      <prove step="5">every route answers for a design imported from a sample, as its OpenAPI describes it</prove>
+      <prove step="5">every route answers for a design written as an import turn, as its OpenAPI describes it (the app's proofs have no MySQL server; designs imported from the samples are drawn by step 8's proofs)</prove>
       <prove step="5">a turn committed by another session reaches the websocket and the next answer</prove>
       <prove step="5">a gap in the bell's numbers reloads the design</prove>
       <prove step="5">the changes after a number are exactly the rows the turns after it changed, in commit order</prove>
