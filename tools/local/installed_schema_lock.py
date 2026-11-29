@@ -13,6 +13,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from sf import store_inventory as inventory  # noqa: E402
 from sf.plugin_installer import install_all  # noqa: E402
 from sf.owner_install_sql import ROOT  # noqa: E402
 from sf.store_container import Store  # noqa: E402
@@ -53,21 +54,34 @@ def compare(dump):
     return None if normal(dump) == kept else differences(kept, normal(dump), ("locked", "this database"))
 
 
+def compare_objects(objects):
+    """None when every object is the kept inventory's; else each object that differs, both sides."""
+    repo = inventory.kept()
+    if repo is None:
+        return f"{os.path.relpath(inventory.KEPT, ROOT)} is not kept yet: run python3 tools/local/installed_schema_lock.py --write"
+    lines = inventory.differences(objects, repo)
+    return None if not lines else "\n".join(lines) + f"\n({sum(1 for l in lines if not l.startswith(' '))} objects differ of {len(repo)})"
+
+
 def main():
     with Store("sf-lock") as store:
         cards = install_all(store)
         dump = normal(store.dump())
-    print(f"  built: the cortex and {', '.join(c['namespace'] for c in cards)}; the dump {len(dump.splitlines())} lines")
+        objects = inventory.parse(store.sql(inventory.lines_sql(), user="cortex_reader")[1])
+    print(f"  built: the cortex and {', '.join(c['namespace'] for c in cards)}; the dump {len(dump.splitlines())} lines, {len(objects)} objects")
     if "--write" in sys.argv:
         os.makedirs(os.path.dirname(KEPT), exist_ok=True)
         open(KEPT, "w", encoding="utf-8").write(dump)
-        print(f"  written: {os.path.relpath(KEPT, ROOT)}")
+        open(inventory.KEPT, "w", encoding="utf-8").write(inventory.render(objects))
+        print(f"  written: {os.path.relpath(KEPT, ROOT)}, {os.path.relpath(inventory.KEPT, ROOT)}")
         print("pass  lock: written")
         return 0
-    diff = compare(dump)
+    diff, objects_diff = compare(dump), compare_objects(objects)
     print(f"  {'pass' if not diff else 'FAIL'}  the same as {os.path.relpath(KEPT, ROOT)}" + ("" if not diff else f":\n{diff}"))
-    print(f"{'pass' if not diff else 'FAIL'}  lock: {0 if not diff else 1} findings")
-    return 1 if diff else 0
+    print(f"  {'pass' if not objects_diff else 'FAIL'}  every object the same as {os.path.relpath(inventory.KEPT, ROOT)}" + ("" if not objects_diff else f":\n{objects_diff}"))
+    found = (1 if diff else 0) + (1 if objects_diff else 0)
+    print(f"{'pass' if not found else 'FAIL'}  lock: {found} findings")
+    return 1 if found else 0
 
 
 if __name__ == "__main__":

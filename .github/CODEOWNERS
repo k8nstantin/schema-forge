@@ -3,10 +3,7 @@
 /schema/ @k8nstantin
 /engines/*/schema/ @k8nstantin
 /engines/*/owner.toml @k8nstantin
-/features/*/schema/ @k8nstantin
-/features/*/owner.toml @k8nstantin
 /docs/owner-template/ @k8nstantin
-/postgres/ @k8nstantin
 /.github/ @k8nstantin
 /tools/check.py @k8nstantin
 /tools/sf/ @k8nstantin

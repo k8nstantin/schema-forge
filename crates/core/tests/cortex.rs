@@ -590,3 +590,20 @@ async fn after_a_failed_read_on_a_pool_of_one_connection_the_next_read_on_it_suc
         .expect("the next read on the only connection");
     assert_eq!(next, 1);
 }
+
+#[tokio::test]
+async fn the_store_is_the_schema_this_binary_was_built_from_object_by_object_as_each_account_of_the_cortex_reads_it() {
+    // the startup check (decision schema-dump): every object of the store app_proofs installed, compared with the
+    // inventory built into the binary, read as each account of the cortex
+    let store = Store::new(endpoint(), accounts());
+    for account in [Account::Reader, Account::Service, Account::Agent] {
+        let drift = store.drift(&account).await.expect("the store's objects");
+        assert!(
+            drift.is_clean(),
+            "{account}: {} objects differ, the first {:?}",
+            drift.differences.len(),
+            drift.differences.first()
+        );
+        assert_eq!(drift.checked, schema_forge_store::built_objects(), "{account}");
+    }
+}

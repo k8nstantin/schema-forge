@@ -7,6 +7,7 @@
 //! never carries it into another caller's work. The bell ([`Bell`]) hears every committed turn.
 
 mod service_accounts;
+mod store_drift;
 mod store_endpoint;
 mod store_error;
 mod turn_bell;
@@ -21,6 +22,7 @@ use tokio_postgres::IsolationLevel;
 use uuid::Uuid;
 
 pub use service_accounts::{Account, Accounts};
+pub use store_drift::{Difference, Drift, Verdict, built_objects};
 pub use store_endpoint::{Endpoint, Tls};
 pub use store_error::{DEADLOCK, INSUFFICIENT_PRIVILEGE, SERIALIZATION_FAILURE, StoreError};
 pub use tokio_postgres::types::ToSql;

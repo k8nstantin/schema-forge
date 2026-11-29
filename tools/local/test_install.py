@@ -158,12 +158,19 @@ def main():
                 check(safe == "t", f"{key}: cortex.undo is the safe one (migration 3: refuses a turn a later turn changed)")
                 check(sf(model).stdout.split()[-1] == before, f"{key}: the design's model unchanged to the byte by the upgrade")
 
-            def drift(what, expect_same):
-                out = subprocess.run([sys.executable, os.path.join(HERE, "store_drift_check.py"), "--host", "127.0.0.1", "--port", port, "--user", "postgres"],
+            def drift(what, expect_same, names=()):
+                log = os.path.join(tmp, f"drift-{len(bad)}-{secrets.token_hex(4)}.log")
+                out = subprocess.run([sys.executable, os.path.join(HERE, "store_drift_check.py"), "--host", "127.0.0.1", "--port", port, "--user", "postgres", "--log", log],
                                      capture_output=True, text=True, env=dict(os.environ, PGPASSWORD=password))
                 last = (out.stdout.strip().splitlines() or ["(nothing)"])[-1]
                 check((out.returncode == 0) == expect_same and last.startswith("pass" if expect_same else "FAIL"), f"{what}: tools/local/store_drift_check.py says {last}",
                       out.stdout + out.stderr)
+                text = open(log, encoding="utf-8").read() if os.path.exists(log) else ""
+                logged = len(re.findall(r"^(same   |DIFFERS|MISSING|EXTRA  )  [a-z-]+ ", text, re.M))
+                kept = len([l for l in open(os.path.join(ROOT, "schema", "dump", "schema_forge_inventory.tsv"), encoding="utf-8") if l.strip() and not l.startswith("#")])
+                check(logged >= kept, f"{what}: its log names every object, one by one ({logged} logged, {kept} in the repository)", text[-2000:])
+                for kind_name in names:
+                    check(re.search(rf"^DIFFERS  {re.escape(kind_name)}$", text, re.M) is not None, f"{what}: the log names {kind_name} as differing", out.stdout)
 
             def keep_design():
                 sf("""BEGIN; SET ROLE cortex_service;
@@ -198,8 +205,10 @@ def main():
             last = (out.stdout.strip().splitlines() or ["(nothing)"])[-1]
             check(out.returncode == 0 and last.startswith("pass") and "pass  locked in" in out.stdout, f"owner's refresh: --fresh on that store: {last}", out.stdout + out.stderr)
             drift("owner's refresh, after --fresh", True)
-            sf("COMMENT ON FUNCTION cortex.undo(uuid) IS 'changed by hand';")
-            drift("a store changed by hand", False)
+            sf("COMMENT ON FUNCTION cortex.undo(uuid) IS 'changed by hand'; GRANT INSERT ON ui.pinned_notes TO cortex_reader; "
+               "UPDATE cortex.engine_versions SET name = name || ' (by hand)' WHERE id = 'mysql/8.0';")
+            drift("a store changed by hand (a function's comment, a grant, a row the repository writes)", False,
+                  names=("function cortex.undo(turn uuid)", "table ui.pinned_notes", "row cortex.engine_versions.mysql/8.0"))
 
             # C: a store installed by main after PR #181 (the cortex at version 2, ui plugged in), upgraded
             before = earlier_store("after-181")

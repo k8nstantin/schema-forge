@@ -1,4 +1,5 @@
-# The design is locked by the SHA-256 of its bytes (specs/schema_lock.xml): keep its files LF on every platform.
+# Version 1 of every owner is frozen by the SHA-256 of its bytes (schema/version_1_frozen.sha256), and migrations by
+# theirs: keep the design's files LF on every platform.
 schema/** text eol=lf
 engines/*/schema/** text eol=lf
 engines/*/owner.toml text eol=lf

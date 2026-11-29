@@ -38,7 +38,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, HERE)
-from sf.owner_install_sql import migration_parts, migrations, script  # noqa: E402
+from sf.owner_install_sql import DATABASE_SQL, IN_DATABASE_SQL, migration_parts, migrations, script  # noqa: E402
 from sf.plugin_installer import feature_folders, install_all, package, plug_folder, plugin_folders  # noqa: E402
 
 ARGS = sys.argv[1:]
@@ -124,11 +124,9 @@ def main():
     with os.fdopen(fd, "w") as f:
         f.write("".join(f"{r.upper()}_PASSWORD={p}\n" for r, p in secrets_out.items()))
     print(f"  the service accounts' passwords are in {ACCOUNTS_FILE} (mode 600): {', '.join(services)}")
-    db.sql("CREATE DATABASE schema_forge OWNER cortex_owner; REVOKE ALL ON DATABASE schema_forge FROM PUBLIC;"
-           "GRANT CONNECT ON DATABASE schema_forge TO cortex_service, cortex_agent, cortex_reader;", db="postgres")
-    # the service accounts reach schema_forge alone: the default databases are closed to PUBLIC (their owners keep them)
-    db.sql("REVOKE CONNECT ON DATABASE postgres, template1 FROM PUBLIC;", db="postgres")
-    db.sql("REVOKE ALL ON SCHEMA public FROM PUBLIC; REVOKE TEMPORARY ON DATABASE schema_forge FROM PUBLIC; GRANT CREATE ON DATABASE schema_forge TO cortex_owner;")
+    # the database, as every container proof makes it (tools/sf/owner_install_sql.py DATABASE_SQL)
+    db.sql(DATABASE_SQL, db="postgres")
+    db.sql(IN_DATABASE_SQL)
     cards = install_all(db, secrets_out)
     print(f"  installed the cortex and plugged in {', '.join(c['namespace'] for c in cards)}, each with its owner and service account")
     return finish(db, (cards, secrets_out))
@@ -227,6 +225,14 @@ def finish(db, done):
           + ("" if not diff else f"\n{diff}"))
     if diff:
         bad.append("the installed database differs from the locked dump")
+    from installed_schema_lock import compare_objects  # noqa: E402
+    from sf import store_inventory as inventory  # noqa: E402
+    objects = inventory.parse(db.sql(inventory.lines_sql())[1])
+    odiff = compare_objects(objects)
+    print(f"  {'pass' if not odiff else 'FAIL'}  every object, one by one ({len(objects)}), is {os.path.relpath(inventory.KEPT, os.path.dirname(os.path.dirname(HERE)))}"
+          + ("" if not odiff else f"\n{odiff}"))
+    if odiff:
+        bad.append("an installed object differs from the repository's")
     for b in bad:
         print(f"  FAIL  {b}")
     print(f"{'pass' if not bad else 'FAIL'}  install on {HOST}:{PORT}: {len(bad)} findings")

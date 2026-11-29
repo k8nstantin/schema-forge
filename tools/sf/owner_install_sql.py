@@ -80,6 +80,15 @@ def migration_parts(folder, plugin, after):
     return parts
 
 
+# the database itself, the same in the installer and in every container proof (tools/sf/store_container.py), so a
+# proof's store is the installed one to the database's own grants: run in postgres, then inside schema_forge
+DATABASE_SQL = ("CREATE DATABASE schema_forge OWNER cortex_owner; REVOKE ALL ON DATABASE schema_forge FROM PUBLIC; "
+                "GRANT CONNECT ON DATABASE schema_forge TO cortex_service, cortex_agent, cortex_reader; "
+                # the service accounts reach schema_forge alone: the default databases are closed to PUBLIC
+                "REVOKE CONNECT ON DATABASE postgres, template1 FROM PUBLIC;")
+IN_DATABASE_SQL = "REVOKE ALL ON SCHEMA public FROM PUBLIC; REVOKE TEMPORARY ON DATABASE schema_forge FROM PUBLIC; GRANT CREATE ON DATABASE schema_forge TO cortex_owner;"
+
+
 def cortex_sql():
     """The whole cortex install, run as cortex_owner in the one database schema_forge: its version-1 tables and
     functions, its own row among the plugins, its plug-in (grants, history, the fence), then every migration in order.
