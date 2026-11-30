@@ -24,9 +24,12 @@ the agent's and the architect's, is checked against **rules**: the team's design
 
 ## What works today
 
-- **MySQL read from a live server, exactly.** `schema-forge import` reads every object of MySQL 5.7, 8.0, 8.4 and 9.7
+- **MySQL read from a live server, exactly.** The engine reads every object of MySQL 5.7, 8.0, 8.4 and 9.7
   and Percona Server 5.7, 8.0 and 8.4 (tables, every column, key, index and partition, views, routines, triggers,
-  events, accounts, roles and grants), gently and version first, into a design.
+  events, accounts, roles and grants), gently and version first, into a design. Today only the proofs' harness
+  (`schema-forge import`) starts a read. Reading from the UI (connect, test, choose, watch the read) is being built in
+  [#88](https://github.com/k8nstantin/schema-forge/issues/88), the app's way in: a person works through the UI, an
+  agent through the MCP.
 - **Stored in PostgreSQL with its history.** The design lands in the `schema_forge` database: one turn, every row
   change logged, undoable; the database itself refuses a row that breaks a key or a check.
 - **Written back identically.** `schema-forge write` gives the SQL that makes it again. Proven on every pull request:
@@ -352,11 +355,12 @@ each with its own issue, ETA, branch and PR, merged before the next starts and d
 | 4 | The app's store and core in Rust: turns, undo, the turn bell, `schema-forge check` | [#155](https://github.com/k8nstantin/schema-forge/issues/155) | 2026-11-29 06:00 | merged ([#163](https://github.com/k8nstantin/schema-forge/pull/163)) |
 | 5 | The `Engine` trait, and `engine_mysql` in Rust (the Python kept as its oracle); import and write | [#156](https://github.com/k8nstantin/schema-forge/issues/156) | 2026-12-01 06:00 | merged ([#171](https://github.com/k8nstantin/schema-forge/pull/171), [#172](https://github.com/k8nstantin/schema-forge/pull/172), [#173](https://github.com/k8nstantin/schema-forge/pull/173)) |
 | 6 | The `ui` schema, `schema-forge serve` read-only, and the React and TypeScript canvas that draws a design, live | [#158](https://github.com/k8nstantin/schema-forge/issues/158) | 2026-12-03 06:00 | under way: `ui` and the upgrade ([#180](https://github.com/k8nstantin/schema-forge/pull/180), [#181](https://github.com/k8nstantin/schema-forge/pull/181)), the store kept equal to the repository ([#182](https://github.com/k8nstantin/schema-forge/pull/182), [#183](https://github.com/k8nstantin/schema-forge/pull/183)), the review and the shape ([#184](https://github.com/k8nstantin/schema-forge/pull/184), [#185](https://github.com/k8nstantin/schema-forge/pull/185)), the canvas ([#186](https://github.com/k8nstantin/schema-forge/pull/186)); then relations, what calls, reads and writes what; then the owner tests it |
-| 7 | The server whole: the write routes, the MCP for agents, read-only SQL on Apache DataFusion | [#157](https://github.com/k8nstantin/schema-forge/issues/157) | 2026-12-05 06:00 | after #158 |
-| 8 | Editing on the canvas: a complete product on its first engine | [#159](https://github.com/k8nstantin/schema-forge/issues/159) | 2026-12-07 06:00 | after #157 |
-| 9 | `engine_postgresql`: PostgreSQL 15 to 18 and its subsets Cloud SQL, RDS, Aurora and AlloyDB | [#141](https://github.com/k8nstantin/schema-forge/issues/141) | 2026-12-10 06:00 | after #159 |
-| 10 | Spanner, a subset of the PostgreSQL family | [#145](https://github.com/k8nstantin/schema-forge/issues/145) | 2026-12-11 18:00 | after #141 |
-| 11 | CockroachDB, a subset of the PostgreSQL family | [#146](https://github.com/k8nstantin/schema-forge/issues/146) | 2026-12-13 06:00 | after #145 |
+| 6a | The app's way in: Home, New schema, Connections and their five-step test, the choice of what to read, the read screen, a read started from the UI; no token | [#88](https://github.com/k8nstantin/schema-forge/issues/88) | 2026-12-03 06:00 | designed (PR 0); three PRs to build; then the owner tests the canvas through it |
+| 7 | The server whole: the write routes, the MCP for agents, read-only SQL on Apache DataFusion | [#157](https://github.com/k8nstantin/schema-forge/issues/157) | 2026-12-06 06:00 | after #88 |
+| 8 | Editing on the canvas: a complete product on its first engine | [#159](https://github.com/k8nstantin/schema-forge/issues/159) | 2026-12-08 06:00 | after #157 |
+| 9 | `engine_postgresql`: PostgreSQL 15 to 18 and its subsets Cloud SQL, RDS, Aurora and AlloyDB | [#141](https://github.com/k8nstantin/schema-forge/issues/141) | 2026-12-11 06:00 | after #159 |
+| 10 | Spanner, a subset of the PostgreSQL family | [#145](https://github.com/k8nstantin/schema-forge/issues/145) | 2026-12-12 18:00 | after #141 |
+| 11 | CockroachDB, a subset of the PostgreSQL family | [#146](https://github.com/k8nstantin/schema-forge/issues/146) | 2026-12-14 06:00 | after #145 |
 
 The same state, read from the spec and checked against GitHub on every pull request: [Where it stands](https://k8nstantin.github.io/schema-forge/start.html#stands).
 
@@ -396,7 +400,8 @@ statement, into `insight`, an owner whose rows are worked out from the design an
 a table shows the procedure, function, triggers and view that reach it.
 
 To try the canvas on main, with a store installed by `tools/local/schema_forge_install.py` and a design imported by
-`schema-forge import`:
+the proofs' harness `schema-forge import` (until [#88](https://github.com/k8nstantin/schema-forge/issues/88) lands, after
+which a design is read in from the browser and `serve` needs no token):
 
 ```
 python3 tools/ui/canvas_build.py && cargo build --release

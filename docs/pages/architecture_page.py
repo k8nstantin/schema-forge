@@ -262,8 +262,9 @@ WHY = [
     ("The canvas's API on 127.0.0.1",
      "The canvas talks to its own server on the same machine.",
      "Binding to 127.0.0.1 is not an authentication boundary: a web page can reach it through the browser (DNS rebinding). "
-     "Changed by this research: <code>serve</code> checks every request's Origin and a token made at each launch, on the API "
-     "and the websocket.", ("mcp-local", "owasp-mcp"), "changed: to be built in o6"),
+     "Changed by this research: <code>serve</code> checks every request's Host and Origin, on the API and the websocket. "
+     "A token made at each launch was built in o6 and removed by the owner on 2026-11-30, since the Host and Origin checks "
+     "are what stop a foreign page.", ("mcp-local", "owasp-mcp"), "changed: built in o6, token removed in o6a"),
     ("Apache DataFusion for reading, signed in as cortex_reader",
      "SQL over designs and live servers (drift, impact) without writing a query engine.",
      "Custom table providers are DataFusion's supported way to expose another system's tables. Pinned to release 55, which the "
@@ -312,7 +313,7 @@ SchemaForge ships as one file.</p></section>
 <section id="api"><p class="kicker">The HTTP API</p><h2>How the canvas talks to the app.</h2><figure>{api_svg}</figure>
 <p>A first draft: every route and type is written before it is built, in the decision <code>api-contract</code>, which closes
 before {issue("o6")}. The canvas's TypeScript types are generated from the server's own OpenAPI description, so the two cannot drift.
-The server listens on 127.0.0.1 only, and checks every request's Origin and a token made at each launch, on the API and the websocket.</p></section>
+The server listens on 127.0.0.1 only, and refuses any request whose Host or Origin is not its own, on the API and the websocket (decision local-origin; no token since {issue("o6a")}).</p></section>
 <section id="mcp"><p class="kicker">The MCP</p><h2>How a coding agent talks to the app.</h2><figure>{mcp_svg}</figure>
 <p>The Model Context Protocol is how coding agents call tools. The agent starts <code>schema-forge mcp</code> as its own child process
 and talks to it over stdin and stdout, so there is no port to guard. It signs in as <code>cortex_agent</code>, reading only that

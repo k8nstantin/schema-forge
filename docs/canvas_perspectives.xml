@@ -21,6 +21,7 @@
       <item><b>Standards:</b> the rules that exist: each type's defaults, the packs, your templates; one click opens Standards.</item>
       <item><b>Pipelines:</b> every CDC pipeline, source to target.</item>
     </list>
+    <p>Built first (task SF-88): Working on, All schemas, and the way to Connections. Standards and Pipelines appear when the rules and the pipelines exist, never as empty promises.</p>
   </section>
   <section title="Starting a schema: New schema">
     <p>One short flow, the same whether you click through it or the agent does it through the MCP:</p>
@@ -32,6 +33,7 @@
       <item><b>Summary:</b> <c>orders · MySQL · mysql, debezium, scd2 · CDC ──► lakehouse.orders (Iceberg)</c>. Create.</item>
     </steps>
     <p>Then the agent comes in: once the schema is defined, you prompt it ("design an order system; orders and customers are SCD Type 2"), and it designs under that collection. You can also start from an imported dump instead of an empty schema, at step 1.</p>
+    <p>Built first (task SF-88): the flow starts from a saved connection. Name, Type, the type's defaults under Rules, then the choice of what to read and the read screen, after which the design opens. Packs, templates and Where it goes come with the rules and the pipelines, and an empty schema to design in comes with editing (o8).</p>
   </section>
   <section title="The shape of the app">
     <p>The first canvas, one zoomable map of every card and line, was judged unusable on a real schema: jumpy, a tangle of lines, columns cut off when zoomed. It was redesigned with the operator through mocks, screen by screen, and rebuilt as separate perspectives, each a plain page that does one job.</p>
