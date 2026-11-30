@@ -1,0 +1,20 @@
+# What is worked out about each design from its own rows (task SF-158, step 10; decision insight-layer): the links its
+# objects state about each other, read from their bodies and taken from the model, which the canvas charts and an agent
+# walks for impact. A derived feature: its rows are worked out again whenever a turn changes the design, so they are
+# never logged (cortex version 5, cortex.plugins.logged). Its tables load in this order, as insight_owner; every
+# column's trailing comment becomes its comment in the database, every file's first line its table's. Its service
+# account, insight_service, is the only writer of them, for every design.
+id = "insight"
+kind = "feature"
+namespace = "insight"
+name = "Insight"
+version = 1
+requires_cortex = 5            # version 5 lets a plugin be derived: fenced, never logged
+logged = false
+
+tables = [
+  # when each design's links were worked out, then the links themselves
+  "link_builds", "links",
+]
+
+seeds = ["feature"]   # its tables as plugs, in cortex.plugin_tables

@@ -15,6 +15,8 @@ password, holding an earlier install (the old schema_forge and its sf_ roles), a
           then by this release, then refreshed with --fresh; tools/local/store_drift_check.py finds the store equal to the
           repository after each, and finds a store changed by hand
        C  installed by main after PR #181, upgraded
+       D  installed by main after PR #185 (cortex version 3), a turn left open, upgraded: the turn lease
+       E  installed by main after PR #186 (cortex version 4), upgraded: insight plugged in, derived, never logged
      each upgraded store: the cortex at the newest version with every migration's checksum, ui plugged in, the safe undo, the
      design's model unchanged to the byte, locked in (its dump the fresh install's); then ui_service pins a table of the
      design; a second --upgrade changes nothing; an applied migration whose file changed is refused, and nothing changes
@@ -39,7 +41,8 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 # the earlier releases an upgrade is proven from, each installed by its own commit (rule container-before-prod)
 EARLIER = {"before-179": ("3809769", "main before PR #179 (the safe undo), as the owner's desktop store was installed"),
            "after-181": ("1752632", "main after PR #181 (the cortex at version 2, ui plugged in)"),
-           "after-185": ("51aee0d", "main after PR #185 (the cortex at version 3), as the owner's desktop store is installed")}
+           "after-185": ("51aee0d", "main after PR #185 (the cortex at version 3)"),
+           "after-186": ("3e9025c", "main after PR #186 (the cortex at version 4, the turn lease), as the owner's desktop store is installed")}
 
 
 def free_port():
@@ -107,7 +110,7 @@ def main():
                     print(f"    {line.strip()}")
             mode = oct(os.stat(accounts).st_mode & 0o777)
             names = re.findall(r"^([A-Z_]+)_PASSWORD=", open(accounts).read(), re.M)
-            check(mode == "0o600" and set(names) >= {"CORTEX_SERVICE", "CORTEX_AGENT", "CORTEX_READER", "ENGINE_MYSQL_SERVICE", "UI_SERVICE"},
+            check(mode == "0o600" and set(names) >= {"CORTEX_SERVICE", "CORTEX_AGENT", "CORTEX_READER", "ENGINE_MYSQL_SERVICE", "UI_SERVICE", "INSIGHT_SERVICE"},
                   f"the accounts file is mode {mode}, with {len(names)} service accounts' passwords")
             old_roles = psql("SELECT count(*) FROM pg_roles WHERE rolname LIKE 'sf\\_%';").stdout.strip()
             check(old_roles == "0", f"the earlier install's sf_ roles are gone ({old_roles} left)")
@@ -124,7 +127,7 @@ def main():
 
             def clean():
                 psql("DROP DATABASE IF EXISTS schema_forge WITH (FORCE);")
-                psql("DO $$ DECLARE r text; BEGIN FOR r IN SELECT rolname FROM pg_roles WHERE rolname ~ '^(cortex|engine_[a-z0-9_]+|ui)_(owner|service|agent|reader)$' "
+                psql("DO $$ DECLARE r text; BEGIN FOR r IN SELECT rolname FROM pg_roles WHERE rolname ~ '^(cortex|engine_[a-z0-9_]+|ui|insight)_(owner|service|agent|reader)$' "
                      "LOOP EXECUTE format('DROP OWNED BY %I CASCADE', r); EXECUTE format('DROP ROLE %I', r); END LOOP; END $$;")
 
             def release(key, *extra, answer=""):
@@ -251,6 +254,23 @@ def main():
                 COMMIT;""")
             check(refused.returncode != 0 and "is not open" in refused.stderr, "after-185: the upgraded store refuses an operation on a turn that is not open",
                   refused.stdout + refused.stderr)
+
+            # E: a store installed by main after PR #186 (the cortex at version 4, as the owner's desktop store is),
+            # holding a design, upgraded: a derived plugin (migration 5) and insight plugged in
+            before = earlier_store("after-186")
+            upgraded("after-186", before)
+            derived = sf("SELECT (SELECT logged::text FROM cortex.plugins WHERE id = 'insight') || ' ' || (SELECT logged::text FROM cortex.plugins WHERE id = 'ui') || ' ' "
+                         "|| (SELECT count(*) FROM pg_trigger WHERE tgname = 'log_row' AND tgrelid::regclass::text LIKE 'insight.%');").stdout.split()[-3:]
+            check(derived == ["false", "true", "0"], f"after-186: insight plugged in derived, never logged; ui still logged ({' '.join(derived)})")
+            linked = sf("""BEGIN; SET ROLE insight_service;
+                INSERT INTO insight.links (design, object, verb, target_name, source, position) SELECT design, id, 'references', 'customers', 'model', 1 FROM cortex.objects WHERE name = 'orders';
+                INSERT INTO insight.link_builds (design, seq, links) SELECT id, 1, 1 FROM cortex.designs WHERE name = 'kept';
+                COMMIT;
+                SELECT count(*) FROM insight.links;""")
+            check(linked.returncode == 0 and linked.stdout.split()[-1] == "1", "after-186: insight_service writes the kept design's links with no turn", linked.stdout + linked.stderr)
+            check(sf(model).stdout.split()[-1] == before, "after-186: the design's model unchanged by the links written")
+            names = re.findall(r"^([A-Z_]+)_PASSWORD=", open(accounts).read(), re.M)
+            check("INSIGHT_SERVICE" in names, f"after-186: insight_service's password added to the accounts file ({len(names)} accounts)")
     finally:
         docker("rm", "-f", "-v", name)
         for tree in trees:

@@ -33,7 +33,8 @@ def package(folder):
 def plug_folder(store, folder, password=None):
     """Plugs the plugin of a package folder into the store, the five steps; returns its card."""
     card, tables, seeds = package(folder)
-    plug(store, card["id"], card["kind"], card["namespace"], card["name"], card["version"], card["requires_cortex"], tables, seeds, password)
+    plug(store, card["id"], card["kind"], card["namespace"], card["name"], card["version"], card["requires_cortex"], tables, seeds, password,
+         logged=card.get("logged", True))
     return card
 
 
@@ -72,8 +73,9 @@ def install_all(store, passwords=None):
     return cards
 
 
-def plug(store, plugin, kind, namespace, name, version, requires_cortex, tables, seeds, password=None):
-    """tables: (label, SQL) parts run as the plugin's owner; seeds: (label, SQL) parts run as cortex_owner."""
+def plug(store, plugin, kind, namespace, name, version, requires_cortex, tables, seeds, password=None, logged=True):
+    """tables: (label, SQL) parts run as the plugin's owner; seeds: (label, SQL) parts run as cortex_owner; logged
+    false for a derived plugin (its card's logged = false, cortex version 5): fenced, never logged."""
     owner, service = f"{namespace}_owner", f"{namespace}_service"
     cortex = int(store.sql("SELECT version FROM cortex.plugins WHERE id = 'cortex';")[1].strip())
     if requires_cortex > cortex:
@@ -81,8 +83,11 @@ def plug(store, plugin, kind, namespace, name, version, requires_cortex, tables,
     login = f"LOGIN PASSWORD '{password}'" if password else "LOGIN"
     store.sql(f"CREATE ROLE {owner} NOLOGIN; CREATE ROLE {service} {login}; GRANT CONNECT ON DATABASE schema_forge TO {service};"
               f"CREATE SCHEMA {namespace} AUTHORIZATION {owner};")
-    store.sql(script([("cortex.plugins", f"INSERT INTO cortex.plugins (id, kind, namespace, name, version, requires_cortex) "
-                                         f"VALUES ('{plugin}', '{kind}', '{namespace}', '{name}', {version}, {requires_cortex});"
+    # logged is named only for a derived plugin, so a plugin that is logged plugs into a cortex older than version 5
+    # as it always has
+    columns, values = ("", "") if logged else (", logged", ", false")
+    store.sql(script([("cortex.plugins", f"INSERT INTO cortex.plugins (id, kind, namespace, name, version, requires_cortex{columns}) "
+                                         f"VALUES ('{plugin}', '{kind}', '{namespace}', '{name}', {version}, {requires_cortex}{values});"
                                          f"INSERT INTO cortex.schema_migrations (plugin, version) VALUES ('{plugin}', {version});"
                                          f"SELECT cortex.open_to('{plugin}');")]))
     # step 3: its tables, and the cortex's owner let in to see them (to check them at step 4)

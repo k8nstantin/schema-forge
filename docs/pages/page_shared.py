@@ -1,10 +1,14 @@
 """What every page of the the product pack shares: the schema folders read as data, the SVG drawing, the look and the
 shared head. Nothing about a table is typed here: every table, column, key and reference is read from its file."""
-import glob, html, json, os, re
+import glob, html, json, os, re, tomllib
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 e = html.escape
-OWNERS = [("cortex", "schema/cortex"), ("ui", "schema/ui")] + [
+# the cortex, then every feature owner (schema/<id> with a card of kind feature: insight, ui), as the installer finds
+# them (tools/sf/plugin_installer.py), then every engine's
+FEATURES = [(tomllib.load(open(c, "rb"))["namespace"], os.path.relpath(os.path.dirname(c), REPO))
+            for c in sorted(glob.glob(f"{REPO}/schema/*/owner.toml")) if tomllib.load(open(c, "rb"))["kind"] == "feature"]
+OWNERS = [("cortex", "schema/cortex")] + FEATURES + [
     ("engine_" + os.path.basename(os.path.dirname(d)), os.path.relpath(d, REPO))
     for d in sorted(glob.glob(f"{REPO}/engines/*/schema"))] + [
     (os.path.basename(os.path.dirname(d)), os.path.relpath(d, REPO)) for d in sorted(glob.glob(f"{REPO}/features/*/schema"))]

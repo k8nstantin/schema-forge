@@ -8,6 +8,7 @@
 //!
 //! The only public item is [`Mysql`]; every other module is the crate's own, so the compiler reports what is dead.
 
+mod body_links;
 mod catalog_rows;
 mod column_type_map;
 mod ddl_writer;
@@ -24,7 +25,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use async_trait::async_trait;
-use schema_forge_engine::{Engine, EngineError, ImportReport, Mapped, Probe, Source};
+use schema_forge_engine::{BodyLink, Engine, EngineError, ImportReport, Mapped, Probe, Source};
 use schema_forge_store::{Account, Store};
 use uuid::Uuid;
 
@@ -138,6 +139,11 @@ impl Engine for Mysql {
             out.entry(s.object).or_default().push_str(&sql[s.start..s.end]);
         }
         Ok(out)
+    }
+
+    async fn read_links(&self, store: &Store, design: Uuid) -> Result<Vec<BodyLink>, EngineError> {
+        let design = design_loader::load(store, &Account::Plugin(NAMESPACE.into()), design).await?;
+        Ok(body_links::read(&design))
     }
 
     fn arrow_type(&self, column_type: &str) -> Mapped {

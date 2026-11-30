@@ -5,7 +5,7 @@ import os
 import re
 import tomllib
 
-from page_shared import OWNERS, REPO, Svg, database, e, page
+from page_shared import FEATURES, OWNERS, REPO, Svg, database, e, page
 
 db, edges = database()
 
@@ -74,9 +74,16 @@ ROLES = {
 
 
 def plugin_roles(ns):
-    return [(f"{ns}_owner", "no login", f"owns {ns} and runs its migrations; may reference the cortex tables its own extend, nothing else"),
-            (f"{ns}_service", "the plugin", f"the only writer of {ns}; reads its declarations and its engine's designs and writes the model of them, "
-                                            "fenced to its engine's designs; adds its operations to the app's turn")]
+    owner = (f"{ns}_owner", "no login", f"owns {ns} and runs its migrations; may reference the cortex tables its own extend, nothing else")
+    card = next((tomllib.load(open(f"{REPO}/{folder}/owner.toml", "rb")) for n, folder in FEATURES if n == ns), None)
+    if card is None:
+        return [owner, (f"{ns}_service", "the plugin", f"the only writer of {ns}; reads its declarations and its engine's designs and writes the model of them, "
+                                                       "fenced to its engine's designs; adds its operations to the app's turn")]
+    if card.get("logged", True):
+        return [owner, (f"{ns}_service", "the feature", f"the only writer of {ns}, for every design; reads the model, writes none of it; "
+                                                        "adds its operations to the app's turn, so its rows are logged and undone with the design")]
+    return [owner, (f"{ns}_service", "the feature, derived", f"the only writer of {ns}, for every design; reads the model, writes none of it; "
+                                                             "its rows are worked out from the design and written without a turn, never logged")]
 
 
 def card(owner_folder):

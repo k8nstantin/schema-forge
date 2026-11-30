@@ -519,7 +519,7 @@ mod tests {
     use std::time::Duration;
 
     use async_trait::async_trait;
-    use schema_forge_engine::{EngineError, Fidelity, Mapped, Probe};
+    use schema_forge_engine::{BodyLink, EngineError, Fidelity, Mapped, Probe};
     use uuid::Uuid;
 
     use super::*;
@@ -591,6 +591,9 @@ mod tests {
             _: Uuid,
         ) -> Result<std::collections::BTreeMap<Uuid, String>, EngineError> {
             Ok(std::collections::BTreeMap::new())
+        }
+        async fn read_links(&self, _: &Store, _: Uuid) -> Result<Vec<BodyLink>, EngineError> {
+            Ok(Vec::new())
         }
         fn arrow_type(&self, _: &str) -> Mapped {
             Mapped {

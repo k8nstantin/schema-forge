@@ -173,6 +173,66 @@ test("the canvas without the token, and from another Origin, are refused", async
   await expect(page.getByText("Open the address schema-forge serve printed")).toBeVisible();
 });
 
+type LinkRow = { object: string; verb: string; target: string | null; target_name: string | null; source: string; line: number | null; statement: string | null };
+
+/** The samples' object of a name and kind, and the shop's orders table beside it. */
+async function sampleObjects(): Promise<{ named: (name: string, kind: string) => View["objects"][number]; view: View }> {
+  const view = await api<View>(`/api/designs/${SAMPLES()}`);
+  const named = (name: string, kind: string) => {
+    const found = view.objects.find((o) => o.name === name && o.kind === kind);
+    expect(found, `the samples hold the ${kind} ${name}`).toBeTruthy();
+    return found as View["objects"][number];
+  };
+  return { named, view };
+}
+
+test("a procedure of the samples shows what it writes, with the statement it was read from", async ({ page }) => {
+  const { named } = await sampleObjects();
+  const procedure = named("place_order", "procedure");
+  const orders = named("orders", "table");
+  // the server's links: the procedure writes orders, read from its body, with the line and the statement
+  const links = await api<{ links: LinkRow[] }>(`/api/designs/${SAMPLES()}/links`);
+  const writes = links.links.filter((l) => l.object === procedure.id && l.verb === "writes");
+  expect(writes.map((l) => [l.target, l.source])).toEqual([[orders.id, "body"]]);
+  expect(writes[0]?.statement).toMatch(/^INSERT INTO orders/);
+  expect(writes[0]?.line).toBeGreaterThan(1);
+  // the canvas shows it, grouped by verb, with its evidence, and opens orders from it
+  await open(page, `#/${SAMPLES()}/table/${procedure.id}`);
+  await expect(page.getByTestId("table-name")).toHaveText("place_order");
+  const fact = page.locator('[data-testid="relations"] li[data-link-verb="writes"][data-link-target="orders"]');
+  await expect(fact).toBeVisible();
+  await expect(fact.getByTestId("evidence")).toContainText(`line ${writes[0]?.line}: INSERT INTO orders`);
+  await fact.getByRole("button", { name: "orders" }).click();
+  await expect(page.getByTestId("table-name")).toHaveText("orders");
+  // and orders, opened from it, says what writes it
+  await expect(page.locator('[data-testid="relations"] li[data-reached-by="place_order"][data-link-verb="writes"]')).toBeVisible();
+});
+
+test("the impact chart of a table of the samples shows the routines, triggers and views that reach it", async ({ page }) => {
+  const { named } = await sampleObjects();
+  const orders = named("orders", "table");
+  await open(page, `#/${SAMPLES()}/impact/${orders.id}`);
+  await expect(page.getByTestId("impact-root")).toHaveText("orders");
+  await page.getByLabel("what reaches it", { exact: true }).check();
+  await page.getByLabel("Depth", { exact: true }).selectOption("1");
+  // one step in: the procedure that writes it, the function that reads it, the triggers on it, the view that reads it
+  for (const [name, verb] of [
+    ["place_order", "writes"],
+    ["customer_spent", "reads"],
+    ["orders_before_insert", "on"],
+    ["orders_before_insert_2", "on"],
+    ["customer_totals", "reads"],
+  ] as const) {
+    await expect(page.locator(`g.impact-node[data-impact-node="${name}"][data-step="-1"]`), `${name} reaches orders`).toBeVisible();
+    await expect(page.locator(`g.impact-edge[data-impact-edge="${name}->orders"][data-verb="${verb}"]`), `${name} ${verb} orders`).toHaveCount(1);
+  }
+  // a node clicked becomes the middle: the procedure, and what it reaches
+  await page.locator('g.impact-node[data-impact-node="place_order"]').click();
+  await expect(page.getByTestId("impact-root")).toHaveText("place_order");
+  await page.getByLabel("what it reaches", { exact: true }).check();
+  await expect(page.locator('g.impact-node[data-impact-node="orders"][data-step="1"]')).toBeVisible();
+});
+
 test("the 2,608-object design opens and draws in under 3 seconds", async ({ page }) => {
   await page.goto(`${BASE()}/#token=${TOKEN()}`);
   const started = Date.now();

@@ -1,15 +1,16 @@
-// The canvas (task SF-158, step 7; docs/canvas_perspectives.xml): the designs, then one design in its four perspectives.
-// The address #/<design>/<perspective>/<table or family> survives a reload. The top bar holds the design's name and
-// engine, the perspectives on keys 1 to 4, and what is pointed at as its reference, which C copies. The Activity bar
-// lists every turn as it lands: on each ring the canvas asks for the changes after the number it holds and applies
-// them, and a gap reads the design again.
+// The canvas (task SF-158, steps 7 and 10; docs/canvas_perspectives.xml): the designs, then one design in its
+// perspectives. The address #/<design>/<perspective>/<object or family> survives a reload. The top bar holds the
+// design's name and engine, the perspectives on keys 1 to 5, and what is pointed at as its reference, which C copies.
+// The Activity bar lists every turn as it lands: on each ring the canvas asks for the changes after the number it holds
+// and applies them, and a gap reads the design again; the design's links are asked for again after each turn.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { CategoriesView } from "./categories_view.tsx";
 import { context } from "./canvas_context.ts";
 import { applyChanges, index } from "./design_state.ts";
+import { ImpactView } from "./impact_view.tsx";
 import { MapView } from "./map_view.tsx";
-import { type Client, type DesignSummary, type DesignView, type Shape, takeToken } from "./server_client.ts";
+import { type Client, type DesignSummary, type DesignView, type Links, type Shape, takeToken } from "./server_client.ts";
 import { Client as ServerClient } from "./server_client.ts";
 import { TableView } from "./table_view.tsx";
 import { TablesView } from "./tables_view.tsx";
@@ -19,6 +20,7 @@ const PERSPECTIVES = [
   { id: "categories", name: "Categories", key: "2" },
   { id: "table", name: "Object", key: "3" },
   { id: "map", name: "Map", key: "4" },
+  { id: "impact", name: "Impact", key: "5" },
 ] as const;
 
 interface Route {
@@ -101,6 +103,8 @@ interface Landed {
 function Workspace({ client, where }: { client: Client; where: Route & { design: string } }) {
   const [view, setView] = useState<DesignView | null>(null);
   const [shape, setShape] = useState<Shape | null>(null);
+  const [links, setLinks] = useState<Links | null>(null);
+  const [linksError, setLinksError] = useState<string | null>(null);
   const [activity, setActivity] = useState<Landed[]>([]);
   const [pointed, setPointed] = useState("");
   const [copied, setCopied] = useState(false);
@@ -109,12 +113,24 @@ function Workspace({ client, where }: { client: Client; where: Route & { design:
   const queue = useRef<Promise<void>>(Promise.resolve());
   const design = where.design;
 
+  // the links are worked out by the server the first time they are asked for: the design opens without waiting for them
+  const loadLinks = useCallback(() => {
+    client
+      .links(design)
+      .then((l) => {
+        setLinks(l);
+        setLinksError(null);
+      })
+      .catch((e: unknown) => setLinksError(String(e)));
+  }, [client, design]);
+
   const load = useCallback(async () => {
     const [v, s] = await Promise.all([client.design(design), client.shape(design)]);
     held.current = v;
     setView(v);
     setShape(s);
-  }, [client, design]);
+    loadLinks();
+  }, [client, design, loadLinks]);
 
   // each ring, in turn: the changes after the number held, applied; a gap reads the design again
   const follow = useCallback(async () => {
@@ -130,6 +146,7 @@ function Workspace({ client, where }: { client: Client; where: Route & { design:
     held.current = next;
     setView(next);
     setShape(await client.shape(design));
+    loadLinks();
     const byTurn = new Map<number, Landed>();
     for (const c of answer.changes) {
       const landed = byTurn.get(c.turn_seq) ?? { seq: c.turn_seq, inserted: 0, updated: 0, deleted: 0 };
@@ -137,11 +154,12 @@ function Workspace({ client, where }: { client: Client; where: Route & { design:
       byTurn.set(c.turn_seq, landed);
     }
     setActivity((a) => [...[...byTurn.values()].reverse(), ...a].slice(0, 200));
-  }, [client, design, load]);
+  }, [client, design, load, loadLinks]);
 
   useEffect(() => {
     setView(null);
     setShape(null);
+    setLinks(null);
     setActivity([]);
     load().catch((e: unknown) => setError(String(e)));
     return client.bell(
@@ -177,8 +195,8 @@ function Workspace({ client, where }: { client: Client; where: Route & { design:
   }, [navigate, pointed]);
 
   const ctx = useMemo(
-    () => (view && shape ? context(design, index(view), shape, client, setPointed, navigate) : null),
-    [view, shape, design, client, navigate],
+    () => (view && shape ? context(design, index(view), shape, links, client, setPointed, navigate) : null),
+    [view, shape, links, design, client, navigate],
   );
 
   if (error && !ctx) return <main className="empty"><p className="error">{error}</p></main>;
@@ -216,7 +234,10 @@ function Workspace({ client, where }: { client: Client; where: Route & { design:
       <div className="body">
         <main>
           {error ? <p className="error">{error}</p> : null}
-          {where.perspective === "categories" ? (
+          {linksError ? <p className="error">The relations could not be worked out: {linksError}</p> : null}
+          {where.perspective === "impact" ? (
+            <ImpactView ctx={ctx} {...(where.item ? { object: where.item } : {})} />
+          ) : where.perspective === "categories" ? (
             <CategoriesView ctx={ctx} />
           ) : where.perspective === "table" ? (
             <TableView ctx={ctx} {...(where.item ? { table: where.item } : {})} />

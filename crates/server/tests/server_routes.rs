@@ -13,7 +13,9 @@ use axum::http::{Request, StatusCode};
 use futures_util::StreamExt;
 use http_body_util::BodyExt;
 use schema_forge_core::{Cortex, Design, DesignId, NewDesign, Turn, TurnKind};
-use schema_forge_engine::{Engine, EngineError, Fidelity, ImportReport, Mapped, Probe, Registry, Source};
+use schema_forge_engine::{
+    BodyLink, Engine, EngineError, Evidence, Fidelity, ImportReport, LinkVerb, Mapped, Probe, Registry, Source,
+};
 use schema_forge_server::{Ring, Server, TOKEN_HEADER};
 use schema_forge_store::{Account, Accounts, Endpoint, Store};
 use serde_json::Value;
@@ -70,6 +72,36 @@ impl Engine for Writer {
             .await
             .map_err(|e| EngineError::Source(e.to_string()))?;
         Ok(ids.into_iter().map(|id| (id, format!("-- {id}\n"))).collect())
+    }
+    /// One fact per design: orders reads customers, read from a body of one line.
+    async fn read_links(&self, store: &Store, design: Uuid) -> Result<Vec<BodyLink>, EngineError> {
+        let named: Vec<(String, Uuid)> = store
+            .read(&Account::Reader, async |tx| {
+                Ok(tx
+                    .query("SELECT name, id FROM cortex.objects WHERE design = $1", &[&design])
+                    .await?
+                    .iter()
+                    .map(|r| (r.get(0), r.get(1)))
+                    .collect())
+            })
+            .await
+            .map_err(|e| EngineError::Source(e.to_string()))?;
+        let id = |name: &str| named.iter().find(|(n, _)| n == name).map(|(_, id)| *id);
+        Ok(match (id("orders"), id("customers")) {
+            (Some(orders), customers) => vec![BodyLink {
+                object: orders,
+                verb: LinkVerb::Reads,
+                target: customers,
+                target_namespace: Some("shop".into()),
+                target_name: Some("customers".into()),
+                pattern: None,
+                evidence: Some(Evidence {
+                    line: 1,
+                    statement: "SELECT * FROM customers".into(),
+                }),
+            }],
+            _ => Vec::new(),
+        })
     }
     fn arrow_type(&self, _: &str) -> Mapped {
         Mapped {
@@ -218,6 +250,8 @@ async fn every_route_answers_for_a_design_written_as_an_import_turn_as_its_opena
         "/api/designs/{design}/changes",
         "/api/designs/{design}/shape",
         "/api/designs/{design}/objects/{object}/sql",
+        "/api/designs/{design}/links",
+        "/api/designs/{design}/impact/{object}",
         "/api/designs/{design}/canvas",
         "/api/bell",
     ] {
@@ -232,6 +266,9 @@ async fn every_route_answers_for_a_design_written_as_an_import_turn_as_its_opena
         "CanvasChange",
         "Committed",
         "Ring",
+        "Links",
+        "LinkRow",
+        "Impact",
     ] {
         assert!(
             doc["components"]["schemas"].get(schema).is_some(),
@@ -536,4 +573,208 @@ async fn a_canvas_change_is_one_turn_of_kind_edit_and_undoing_it_removes_it_from
         (pins[0]["x"].as_f64(), pins[0]["y"].as_f64()),
         (Some(300.0), Some(400.0))
     );
+}
+
+/// The turn a design's links were last written at, and when, as the store holds them (`insight.link_builds`).
+async fn built(c: &Cortex, design: DesignId) -> Option<(i32, String)> {
+    c.store()
+        .read(&Account::Reader, async |tx| {
+            Ok(tx
+                .query_opt(
+                    "SELECT seq, built_at::text FROM insight.link_builds WHERE design = $1",
+                    &[&design.0],
+                )
+                .await?
+                .map(|r| (r.get(0), r.get(1))))
+        })
+        .await
+        .expect("the build")
+}
+
+/// The design's other table.
+async fn customers(c: &Cortex, design: DesignId) -> Uuid {
+    c.store()
+        .read(&Account::Reader, async |tx| {
+            Ok(tx
+                .query_one(
+                    "SELECT id FROM cortex.objects WHERE design = $1 AND name = 'customers'",
+                    &[&design.0],
+                )
+                .await?
+                .get(0))
+        })
+        .await
+        .expect("customers")
+}
+
+/// A committed turn giving orders a foreign key to customers, and a dependency on it the engine declares as a read.
+async fn key_and_dependency(c: &Cortex, d: &Design, orders: Uuid, customers: Uuid) -> i32 {
+    let t = c
+        .open_turn(&Account::Service, d.id, d.main, TurnKind::Edit, "another session", None)
+        .await
+        .expect("a turn");
+    let id = d.id;
+    c.operate(&Account::Service, &t, "edit", "a key and a dependency", async |tx, _| {
+        tx.execute(
+            "INSERT INTO cortex.constraints (design, object, position, kind, to_object) VALUES ($1, $2, 1, 'foreign', $3)",
+            &[&id, &orders, &customers],
+        )
+        .await?;
+        tx.execute(
+            "INSERT INTO cortex.dependencies (design, object, uses, \"as\") VALUES ($1, $2, $3, 'reads')",
+            &[&id, &orders, &customers],
+        )
+        .await?;
+        Ok(())
+    })
+    .await
+    .expect("an operation");
+    c.commit(&Account::Service, &t, None).await.expect("committed");
+    c.turn(t.id).await.expect("the turn").seq.expect("its number")
+}
+
+#[tokio::test]
+#[ignore = "needs a store in a container: python3 tools/app/app_proofs.py runs it"]
+async fn serve_writes_a_design_s_links_when_it_holds_it_and_again_after_a_turn_changes_its_model() {
+    let c = cortex();
+    let (d, orders) = design(&c).await;
+    let s = server();
+    let mut rings = s.rings();
+    tokio::spawn(s.clone().follow_bell());
+    assert_eq!(built(&c, d.id).await, None, "no links before they are asked for");
+    let (status, links) = get(&s, &format!("/api/designs/{}/links", d.id)).await;
+    assert_eq!(status, StatusCode::OK, "{links}");
+    assert_eq!(links["seq"], 1);
+    let rows = links["links"].as_array().expect("links");
+    assert_eq!(rows.len(), 1, "the engine's one fact: {links}");
+    assert_eq!(
+        (
+            rows[0]["object"].as_str(),
+            rows[0]["verb"].as_str(),
+            rows[0]["source"].as_str(),
+            rows[0]["line"].as_i64(),
+            rows[0]["statement"].as_str()
+        ),
+        (
+            Some(orders.to_string().as_str()),
+            Some("reads"),
+            Some("body"),
+            Some(1),
+            Some("SELECT * FROM customers")
+        )
+    );
+    assert_eq!(
+        built(&c, d.id).await.map(|b| b.0),
+        Some(1),
+        "written at the turn they are current for"
+    );
+    // a turn that changes the model: the links are worked out again when next asked for
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let seq = add(&c, &d, "more", 2).await.seq.expect("its number");
+    rung(&mut rings, d.id, seq).await;
+    let (_, links) = get(&s, &format!("/api/designs/{}/links", d.id)).await;
+    assert_eq!(links["seq"], seq);
+    assert_eq!(built(&c, d.id).await.map(|b| b.0), Some(seq));
+    // a turn that changes the model while no server follows the design: a server started after it works them out again
+    let later = add(&c, &d, "later", 3).await.seq.expect("its number");
+    let fresh = server();
+    let (_, links) = get(&fresh, &format!("/api/designs/{}/links", d.id)).await;
+    assert_eq!(links["seq"], later);
+    assert_eq!(built(&c, d.id).await.map(|b| b.0), Some(later));
+}
+
+#[tokio::test]
+#[ignore = "needs a store in a container: python3 tools/app/app_proofs.py runs it"]
+async fn a_turn_changing_only_ui_s_rows_leaves_the_links_as_built() {
+    let c = cortex();
+    let (d, orders) = design(&c).await;
+    let s = server();
+    let mut rings = s.rings();
+    tokio::spawn(s.clone().follow_bell());
+    get(&s, &format!("/api/designs/{}/links", d.id)).await;
+    let before = built(&c, d.id).await.expect("built");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let note = serde_json::json!({"change": "note", "object": orders, "namespace": null, "body": "a note"});
+    let request = Request::post(format!("/api/designs/{}/canvas", d.id))
+        .header(TOKEN_HEADER, TOKEN)
+        .header("origin", ORIGIN)
+        .header("content-type", "application/json")
+        .body(Body::from(note.to_string()))
+        .expect("a request");
+    let (status, committed) = answer(&s, request).await;
+    assert_eq!(status, StatusCode::OK, "{committed}");
+    let seq = i32::try_from(committed["seq"].as_i64().expect("its number")).expect("an i32");
+    rung(&mut rings, d.id, seq).await;
+    let (_, links) = get(&s, &format!("/api/designs/{}/links", d.id)).await;
+    assert_eq!(links["links"].as_array().map(Vec::len), Some(1));
+    assert_eq!(
+        built(&c, d.id).await,
+        Some(before.clone()),
+        "the links as built, not written again"
+    );
+    // and a server started afresh takes the links as written, since no turn since changed the model
+    let fresh = server();
+    get(&fresh, &format!("/api/designs/{}/links", d.id)).await;
+    assert_eq!(built(&c, d.id).await, Some(before));
+}
+
+#[tokio::test]
+#[ignore = "needs a store in a container: python3 tools/app/app_proofs.py runs it"]
+async fn the_model_s_dependencies_and_foreign_keys_are_links_a_body_s_fact_winning_over_the_same_from_the_model() {
+    let c = cortex();
+    let (d, orders) = design(&c).await;
+    let customers = customers(&c, d.id).await;
+    key_and_dependency(&c, &d, orders, customers).await;
+    let s = server();
+    let (status, links) = get(&s, &format!("/api/designs/{}/links", d.id)).await;
+    assert_eq!(status, StatusCode::OK, "{links}");
+    let got: Vec<(String, String, String)> = links["links"]
+        .as_array()
+        .expect("links")
+        .iter()
+        .map(|l| {
+            (
+                l["verb"].as_str().unwrap_or_default().to_owned(),
+                l["source"].as_str().unwrap_or_default().to_owned(),
+                l["target_name"].as_str().unwrap_or_default().to_owned(),
+            )
+        })
+        .collect();
+    // the engine's read of customers wins over the dependency the model declares as the same read; the foreign key is
+    // a link of its own
+    assert_eq!(
+        got,
+        vec![
+            ("reads".to_owned(), "body".to_owned(), "customers".to_owned()),
+            ("references".to_owned(), "model".to_owned(), "customers".to_owned()),
+        ]
+    );
+    // the impact walk, from the route: out of orders reaches customers; into customers comes orders
+    let (status, out) = get(
+        &s,
+        &format!("/api/designs/{}/impact/{orders}?direction=out&depth=1", d.id),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{out}");
+    let nodes: Vec<(String, i64)> = out["nodes"]
+        .as_array()
+        .expect("nodes")
+        .iter()
+        .map(|n| {
+            (
+                n["object"].as_str().unwrap_or_default().to_owned(),
+                n["step"].as_i64().unwrap_or(99),
+            )
+        })
+        .collect();
+    assert_eq!(nodes, vec![(orders.to_string(), 0), (customers.to_string(), 1)]);
+    assert_eq!(
+        out["edges"].as_array().map(Vec::len),
+        Some(2),
+        "both links followed: {out}"
+    );
+    let (_, into) = get(&s, &format!("/api/designs/{}/impact/{customers}?direction=in", d.id)).await;
+    assert_eq!(into["nodes"][1]["step"], -1);
+    let (status, _) = get(&s, &format!("/api/designs/{}/impact/{}", d.id, Uuid::now_v7())).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }
