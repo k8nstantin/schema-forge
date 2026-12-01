@@ -184,16 +184,17 @@ tables! {
         id: Uuid, design: Uuid, index: Uuid, position: i32, column: Option<Uuid>, expression: Option<String>,
         descending: bool, included: bool,
     }
-    Constraint / constraints: ConstraintRow = "cortex.constraints" ("a key or a check") {
+    Constraint / constraints: ConstraintRow = "cortex.constraints" ("a key or a check; a foreign key's table by id, or by its name when the design does not hold it") {
         id: Uuid, design: Uuid, object: Uuid, position: i32, name: Option<String>, kind: String,
         expression: Option<String>, to_object: Option<Uuid>, on_delete: Option<String>, on_update: Option<String>,
-        enforced: bool, deferrable: bool, initially_deferred: bool,
+        enforced: bool, deferrable: bool, initially_deferred: bool, to_namespace: Option<String>, to_name: Option<String>,
     }
-    ConstraintColumn / constraint_columns: ConstraintColumnRow = "cortex.constraint_columns" ("a column of a key") {
-        id: Uuid, design: Uuid, constraint: Uuid, position: i32, column: Uuid, to_column: Option<Uuid>,
+    ConstraintColumn / constraint_columns: ConstraintColumnRow = "cortex.constraint_columns" ("a column of a key; a foreign key's column by id, or by its name when the design does not hold its table") {
+        id: Uuid, design: Uuid, constraint: Uuid, position: i32, column: Uuid, to_column: Option<Uuid>, to_column_name: Option<String>,
     }
-    Dependency / dependencies: DependencyRow = "cortex.dependencies" ("an object using another") {
-        id: Uuid, design: Uuid, object: Uuid, uses: Uuid, r#as: String, position: i32,
+    Dependency / dependencies: DependencyRow = "cortex.dependencies" ("an object using another, by id, or by its name when the design does not hold it") {
+        id: Uuid, design: Uuid, object: Uuid, uses: Option<Uuid>, r#as: String, position: i32,
+        uses_namespace: Option<String>, uses_name: Option<String>, uses_kind: Option<String>,
     }
     SubjectArea / subject_areas: SubjectAreaRow = "ui.subject_areas" ("an area someone made in a namespace") {
         id: Uuid, design: Uuid, namespace: Uuid, name: String, colour: Option<String>, position: f64 => "position::float8",
@@ -214,5 +215,39 @@ tables! {
     }
     PerspectiveMember / perspective_members: PerspectiveMemberRow = "ui.perspective_members" ("an object in a perspective of one's own") {
         id: Uuid, design: Uuid, perspective: Uuid, object: Uuid, position: f64 => "position::float8", colour: Option<String>,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn an_image_logged_before_the_upgrade_reads_back_with_the_new_columns_none() {
+        // images as the log kept them at the cortex's version 5, before to_namespace, to_name, to_column_name and
+        // uses_namespace, uses_name, uses_kind were columns
+        let id = Uuid::now_v7();
+        let constraint = json!({"id": id, "design": id, "object": id, "position": 1, "name": "fk", "kind": "foreign",
+            "expression": null, "to_object": id, "on_delete": "restrict", "on_update": "restrict", "enforced": true,
+            "deferrable": false, "initially_deferred": false});
+        let Some(Ok(DesignRow::Constraint(c))) = DesignRow::from_image("cortex.constraints", constraint) else {
+            panic!("a constraint's image reads back");
+        };
+        assert_eq!((c.to_object, c.to_namespace, c.to_name), (Some(id), None, None));
+        let column = json!({"id": id, "design": id, "constraint": id, "position": 1, "column": id, "to_column": id});
+        let Some(Ok(DesignRow::ConstraintColumn(k))) = DesignRow::from_image("cortex.constraint_columns", column)
+        else {
+            panic!("a key's column's image reads back");
+        };
+        assert_eq!((k.to_column, k.to_column_name), (Some(id), None));
+        let dependency = json!({"id": id, "design": id, "object": id, "uses": id, "as": "reads", "position": 1});
+        let Some(Ok(DesignRow::Dependency(d))) = DesignRow::from_image("cortex.dependencies", dependency) else {
+            panic!("a dependency's image reads back");
+        };
+        assert_eq!(
+            (d.uses, d.uses_namespace, d.uses_name, d.uses_kind),
+            (Some(id), None, None, None)
+        );
     }
 }
