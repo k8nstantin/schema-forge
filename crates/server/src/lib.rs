@@ -135,6 +135,11 @@ impl Server {
                                 }
                                 let _ = self.rings.send(Ring { design, seq });
                             }
+                            BellRing::Deleted { design } => {
+                                // let go at once; the websockets are told when their ring becomes a tagged enum
+                                // (task SF-88, step 5)
+                                self.designs.let_go(design).await;
+                            }
                             BellRing::Reconnected => {
                                 if let Err(e) = self.designs.reload_all(store).await {
                                     tracing::warn!(error = %e, "the held designs could not be read again");

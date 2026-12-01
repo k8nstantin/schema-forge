@@ -516,7 +516,7 @@ async fn ring_of(bell: &mut Bell, design: Uuid) -> Ring {
     tokio::time::timeout(Duration::from_secs(20), async {
         loop {
             match bell.next().await.expect("the bell stopped") {
-                Ring::Committed { design: d, .. } if d != design => {}
+                Ring::Committed { design: d, .. } | Ring::Deleted { design: d } if d != design => {}
                 ring => return ring,
             }
         }
@@ -542,6 +542,43 @@ async fn the_bell_rings_every_commit() {
     assert_eq!(
         ring_of(&mut bell, d.id.0).await,
         Ring::Committed { design: d.id.0, seq: 2 }
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs a store in a container: python3 tools/app/app_proofs.py runs it"]
+async fn a_designs_deletion_rings_the_bell_with_its_id() {
+    let c = cortex();
+    let mut bell = Bell::listen(&endpoint(), &accounts(), &Account::Reader, BellOptions::default())
+        .await
+        .unwrap();
+    // a deletion rolled back rings nothing: the notice comes only when the deleting transaction commits
+    let kept = design(&c).await;
+    let refused = c
+        .store()
+        .write(&Account::Service, async |tx| {
+            tx.execute("DELETE FROM cortex.designs WHERE id = $1", &[&kept.id.0])
+                .await?;
+            Err::<(), _>(StoreError::Invalid("rolled back on purpose".into()))
+        })
+        .await;
+    assert!(refused.is_err());
+    let d = design(&c).await;
+    committed(&c, &d, "shop", 1).await;
+    assert_eq!(
+        ring_of(&mut bell, d.id.0).await,
+        Ring::Committed { design: d.id.0, seq: 1 }
+    );
+    c.delete_design(d.id).await.unwrap();
+    assert_eq!(ring_of(&mut bell, d.id.0).await, Ring::Deleted { design: d.id.0 });
+    // the design kept rang nothing for the deletion rolled back: its next ring is its first commit
+    committed(&c, &kept, "shop", 1).await;
+    assert_eq!(
+        ring_of(&mut bell, kept.id.0).await,
+        Ring::Committed {
+            design: kept.id.0,
+            seq: 1
+        }
     );
 }
 

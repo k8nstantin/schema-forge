@@ -1,7 +1,10 @@
 //! The bell: every committed turn, as `schema_forge_turns` rings it (`cortex.notify_turn`: the design and its number in
-//! the design's commit order). A notification is not durable, so the bell keeps the last number it gave per design
-//! and reads what it missed (decision bell-catch-up): after its connection comes back, and whenever a number skips.
-//! It listens on one connection of its own, outside the pools, as the reader.
+//! the design's commit order), and every design deleted, as `schema_forge_designs` rings it (`cortex.
+//! notify_design_deleted`: the design's id, only once the deletion commits). A notification is not durable, so the bell
+//! keeps the last number it gave per design and reads what it missed (decision bell-catch-up): after its connection
+//! comes back, and whenever a number skips; a deletion missed while it was away is found by the reload every reconnect
+//! makes. It listens on one connection of its own, outside the pools, as the reader; each notice is told apart by its
+//! channel, never by its payload's form.
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -24,9 +27,19 @@ pub enum Ring {
         /// The turn's number.
         seq: i32,
     },
+    /// A design was deleted: whoever holds it lets it go.
+    Deleted {
+        /// The design.
+        design: Uuid,
+    },
     /// The bell's connection broke and came back; every turn committed meanwhile follows.
     Reconnected,
 }
+
+/// The channels the bell listens on.
+const LISTEN: &str = "LISTEN schema_forge_turns; LISTEN schema_forge_designs";
+/// The channel a design's deletion rings.
+const DESIGNS: &str = "schema_forge_designs";
 
 /// How the bell behaves.
 #[derive(Clone, Debug)]
@@ -77,7 +90,7 @@ impl Bell {
         let config = endpoint.config(&account.role(), accounts.password(account)?);
         let role = account.role();
         let (client, notes) = connect(&config, endpoint.tls, &role).await?;
-        client.batch_execute("LISTEN schema_forge_turns").await?;
+        client.batch_execute(LISTEN).await?;
         let last = heads(&client).await?;
         let (send, rings) = mpsc::unbounded_channel();
         let task = tokio::spawn(run(Listening {
@@ -113,6 +126,16 @@ struct Listening {
 async fn run(mut l: Listening) {
     loop {
         match l.notes.recv().await {
+            Some(Ok(note)) if note.channel() == DESIGNS => {
+                // a design deleted: its number forgotten, so the map holds no deleted design
+                let Ok(design) = note.payload().parse::<Uuid>() else {
+                    continue;
+                };
+                l.last.remove(&design);
+                if l.send.send(Ring::Deleted { design }).is_err() {
+                    return;
+                }
+            }
             Some(Ok(note)) => {
                 let Some((design, seq)) = parse(note.payload()) else {
                     continue;
@@ -155,7 +178,7 @@ async fn reconnect(l: &mut Listening) -> bool {
             return false;
         }
         if let Ok((client, notes)) = connect(&l.config, l.tls, &l.role).await
-            && client.batch_execute("LISTEN schema_forge_turns").await.is_ok()
+            && client.batch_execute(LISTEN).await.is_ok()
         {
             l.client = client;
             l.notes = notes;
@@ -197,6 +220,15 @@ async fn catch_up(
                 .collect()
         }
     } else {
+        // a design deleted while the bell was away is forgotten: the map holds the designs the store still has
+        let held: Vec<Uuid> = last.keys().copied().collect();
+        let present: std::collections::HashSet<Uuid> = client
+            .query("SELECT id FROM cortex.designs WHERE id = ANY($1)", &[&held])
+            .await?
+            .iter()
+            .map(|r| r.get(0))
+            .collect();
+        last.retain(|d, _| present.contains(d));
         let (designs, seqs): (Vec<Uuid>, Vec<i32>) = last.iter().map(|(d, s)| (*d, *s)).unzip();
         client
             .query(
