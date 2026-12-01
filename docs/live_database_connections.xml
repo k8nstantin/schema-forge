@@ -50,7 +50,7 @@
   <section title="Where it is built">
     <list>
       <item><b>Each engine's live part</b> (its connection fields, its test, its live read, and the <c>Live</c> part of the interface the first engine needs) is built in that engine's own branch and pull request, with its dump reader: the MySQL engine first. The scoped read, its catalog sources and its usage are the task mysql live (t05, <a href="../specs/tasks/SF-121-mysql-live.xml">SF-121</a>).</item>
-      <item><b>Connections in the app</b> (profiles in the workspace, secrets in the keychain or referenced, the Connections page with its test, the agent's tools) is its own piece of work, built with the server and the canvas.</item>
+      <item><b>Connections in the app</b> (profiles in the workspace, secrets in the keychain or referenced, the Connections page with its test, the agent's tools) is its own piece of work, built with the server and the canvas: task <a href="../specs/tasks/SF-88-app-entry.xml">SF-88</a>, the app's way in (decision connection-profiles). It keeps profiles in <c>cortex.workspace_connections</c> and secrets in the keychain or an environment variable; a database's own files and a cloud's credentials come later. The agent's tools are the MCP's (o7).</item>
     </list>
   </section>
 </doc>
