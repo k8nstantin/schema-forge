@@ -68,8 +68,9 @@ pub(crate) struct HeldDesigns {
 }
 
 /// Takes a design's gate out of the map when the last request at it ends, however it ends: done, failed, or dropped
-/// mid-read because its client went away. Declared after the gate's guard, so it drops first: the entry goes, then
-/// the gate opens, and the design (when read) is already in the map.
+/// because its client went away, while it read or while it waited at the gate. Made before the wait, so the gate's
+/// guard drops first: the gate opens, then the entry goes if no other request holds the gate. A request the opened
+/// gate wakes holds it still, so it is counted; and the design (when read) is in the map before the gate opens.
 struct Release<'a> {
     loading: &'a std::sync::Mutex<HashMap<Uuid, Arc<Mutex<()>>>>,
     design: Uuid,
@@ -252,12 +253,13 @@ impl HeldDesigns {
             .entry(design)
             .or_default()
             .clone();
-        let _reading = gate.lock().await;
+        // made before the wait, so a request dropped while it waits at the gate counts as ending there too
         let _release = Release {
             loading: &self.loading,
             design,
             gate: &gate,
         };
+        let _reading = gate.lock().await;
         // whoever read it while this request waited at the gate has put it in the map
         if let Some(held) = self.held.read().await.get(&design) {
             return Ok(Some(held.clone()));
@@ -511,6 +513,47 @@ mod tests {
             gate: &only,
         });
         assert_eq!(designs.gates(), 0, "the last request at its gate takes it out");
+    }
+
+    #[tokio::test]
+    #[ignore = "needs a store in a container: python3 tools/app/app_proofs.py runs it"]
+    async fn a_request_dropped_while_it_waits_at_a_gate_leaves_no_gate_behind() {
+        let c = cortex();
+        let designs = HeldDesigns::default();
+        let design = Uuid::now_v7();
+        // a first request holds the design's gate, reading it
+        let gate = designs
+            .loading
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(design)
+            .or_default()
+            .clone();
+        let reading = gate.lock().await;
+        // a second asks for it, and waits at the gate
+        let mut waiting = Box::pin(designs.get(c.store(), design));
+        assert!(
+            tokio::time::timeout(std::time::Duration::ZERO, &mut waiting)
+                .await
+                .is_err(),
+            "the second request waits at the gate"
+        );
+        // the first ends while the second still waits: the gate stays for it
+        drop(Release {
+            loading: &designs.loading,
+            design,
+            gate: &gate,
+        });
+        drop(reading);
+        drop(gate);
+        assert_eq!(designs.gates(), 1, "the gate stays while a request waits at it");
+        // the second's client goes away before it runs again
+        drop(waiting);
+        assert_eq!(
+            designs.gates(),
+            0,
+            "a request dropped while it waits takes its gate out"
+        );
     }
 
     async fn new_design(c: &Cortex, prefix: &str) -> Design {
