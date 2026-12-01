@@ -2796,7 +2796,7 @@ CREATE TABLE cortex.source_read_counts (
     step uuid NOT NULL,
     "position" integer NOT NULL,
     label text NOT NULL,
-    value bigint NOT NULL,
+    value integer NOT NULL,
     CONSTRAINT source_read_counts_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT source_read_counts_label_check CHECK ((length(label) >= 1)),
     CONSTRAINT source_read_counts_position_check CHECK (("position" >= 1)),

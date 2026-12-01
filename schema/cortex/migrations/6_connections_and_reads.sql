@@ -249,7 +249,7 @@ CREATE TABLE cortex.source_read_counts (
   step      UUID NOT NULL,
   position  INTEGER NOT NULL CHECK (position >= 1),
   label     TEXT NOT NULL CHECK (length(label) >= 1),
-  value     BIGINT NOT NULL CHECK (value >= 0),
+  value     INTEGER NOT NULL CHECK (value >= 0),
   UNIQUE (design, id),
   UNIQUE (step, position),
   FOREIGN KEY (design, step) REFERENCES cortex.source_read_steps (design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED

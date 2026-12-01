@@ -181,7 +181,7 @@ column	cortex.source_read_counts.id	position 1 | type uuid | not null true | def
 column	cortex.source_read_counts.label	position 5 | type text | not null true | default - | identity - | generated - | collation - | acl - | comment what is counted, in words (tables)
 column	cortex.source_read_counts.position	position 4 | type integer | not null true | default - | identity - | generated - | collation - | acl - | comment its place among the step's counts
 column	cortex.source_read_counts.step	position 3 | type uuid | not null true | default - | identity - | generated - | collation - | acl - | comment the step
-column	cortex.source_read_counts.value	position 6 | type bigint | not null true | default - | identity - | generated - | collation - | acl - | comment how many
+column	cortex.source_read_counts.value	position 6 | type integer | not null true | default - | identity - | generated - | collation - | acl - | comment how many
 column	cortex.source_read_steps.design	position 2 | type uuid | not null true | default - | identity - | generated - | collation - | acl - | comment the design
 column	cortex.source_read_steps.ended_at	position 12 | type timestamp with time zone | not null false | default - | identity - | generated - | collation - | acl cortex_service=w/cortex_owner | comment when it ended; NULL while it runs
 column	cortex.source_read_steps.id	position 1 | type uuid | not null true | default uuidv7() | identity - | generated - | collation - | acl - | comment a UUIDv7 made with its row
@@ -1885,7 +1885,7 @@ row	cortex.schema_migrations.cortex.2	{"plugin": "cortex", "version": 2, "checks
 row	cortex.schema_migrations.cortex.3	{"plugin": "cortex", "version": 3, "checksum": "cb73d16138906d81e8b599e0735be94b412d7af45e728ca84c0c1c6412474436"}
 row	cortex.schema_migrations.cortex.4	{"plugin": "cortex", "version": 4, "checksum": "ebeb8c36050cb82d3790d1b7685f01fcb2257e2617311e5964bdbff7e93e7713"}
 row	cortex.schema_migrations.cortex.5	{"plugin": "cortex", "version": 5, "checksum": "d450a305178166fceff59e258edb2fff92d0159cbb4e4185982a7fe5a77a6246"}
-row	cortex.schema_migrations.cortex.6	{"plugin": "cortex", "version": 6, "checksum": "8d4d6b89bfe2670693ec66762e756a32f14dc40599d96cf740528c333d41055d"}
+row	cortex.schema_migrations.cortex.6	{"plugin": "cortex", "version": 6, "checksum": "dcfbca282bf992bece2519d945cf66753e751e0c4736178030d15bc9cf06a961"}
 row	cortex.schema_migrations.insight.1	{"plugin": "insight", "version": 1, "checksum": null}
 row	cortex.schema_migrations.mysql.1	{"plugin": "mysql", "version": 1, "checksum": null}
 row	cortex.schema_migrations.mysql.2	{"plugin": "mysql", "version": 2, "checksum": "df400d08eb211a7d79b426738d51a4f58471b3765d6358078a97a215c48d9d62"}
