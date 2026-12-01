@@ -31,10 +31,17 @@ def package(folder):
 
 
 def plug_folder(store, folder, password=None):
-    """Plugs the plugin of a package folder into the store, the five steps; returns its card."""
+    """Plugs the plugin of a package folder into the store: the five steps at version 1, its table files, whatever the
+    card says; then every migration of the folder after version 1, each in a transaction of its own, its file as the
+    plugin's owner and its record as cortex_owner (owner_install_sql.migration_parts), as an upgrade runs them. A fresh
+    store and an upgraded one take the same path (decision upgrade-by-migration). Returns its card."""
+    from sf.owner_install_sql import migration_parts
     card, tables, seeds = package(folder)
-    plug(store, card["id"], card["kind"], card["namespace"], card["name"], card["version"], card["requires_cortex"], tables, seeds, password,
+    plug(store, card["id"], card["kind"], card["namespace"], card["name"], 1, card["requires_cortex"], tables, seeds, password,
          logged=card.get("logged", True))
+    parts = migration_parts(folder, card["id"], 1)
+    for i in range(0, len(parts), 2):
+        store.sql(script(parts[i:i + 2]))
     return card
 
 

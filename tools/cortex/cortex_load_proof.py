@@ -5,11 +5,18 @@ schema/cortex/owner.toml made, every table and column commented, every function 
   python3 tools/cortex/cortex_load_proof.py
 """
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from sf.owner_install_sql import cortex_sql, owner, script  # noqa: E402
+from sf.owner_install_sql import cortex_sql, migrations, owner, script  # noqa: E402
 from sf.store_container import Failed, Store  # noqa: E402
+
+# the fenced tables: every table of a design (version 1's fourteen, by cortex.plug_in; the read's four, by version 6),
+# fenced by design; and the workspace's connections, fenced by engine (version 6)
+FENCED = {"designs", "branches", "turns", "operations", "row_changes", "locked_versions", "namespaces", "objects", "columns", "indexes",
+          "index_parts", "constraints", "constraint_columns", "dependencies",
+          "workspace_design_connections", "source_reads", "source_read_steps", "source_read_counts", "workspace_connections"}
 
 
 def check(store):
@@ -17,8 +24,10 @@ def check(store):
     o = owner("schema/cortex")
     bad, lines = [], []
     tables = store.value("SELECT string_agg(relname, ' ' ORDER BY relname) FROM pg_class WHERE relnamespace = 'cortex'::regnamespace AND relkind = 'r'").split()
-    want = sorted(o["tables"])
-    lines.append(f"tables: {len(tables)} made, {len(want)} in owner.toml")
+    # owner.toml's tables (version 1's files) and those its migrations make (version 6's connections and reads)
+    added = sorted({t for _, _, sql, _ in migrations("schema/cortex") for t in re.findall(r"^CREATE TABLE cortex\.([a-z_]+)", sql, re.M)})
+    want = sorted(o["tables"] + added)
+    lines.append(f"tables: {len(tables)} made, {len(o['tables'])} in owner.toml and {len(added)} made by its migrations")
     if sorted(tables) != want:
         bad.append(f"tables differ: missing {sorted(set(want) - set(tables))}, extra {sorted(set(tables) - set(want))}")
     nocomment = store.value("""SELECT coalesce(string_agg(c.relname || coalesce('.' || a.attname, ''), ' '), '')
@@ -36,10 +45,10 @@ def check(store):
         if f not in fns:
             bad.append(f"function {f} missing")
     plugged = store.value("SELECT count(*) FROM pg_trigger WHERE tgname = 'log_row' AND tgrelid::regclass::text LIKE 'cortex.%'")
-    fenced = store.value("SELECT count(*) FROM pg_class WHERE relnamespace = 'cortex'::regnamespace AND relrowsecurity")
-    lines.append(f"plugged in: history on {plugged} tables, the fence on {fenced}")
-    if plugged != "8" or fenced != "14":
-        bad.append(f"plug-in incomplete: history on {plugged} of 8, fence on {fenced} of 14")
+    fenced = set(store.value("SELECT string_agg(relname, ' ') FROM pg_class WHERE relnamespace = 'cortex'::regnamespace AND relrowsecurity").split())
+    lines.append(f"plugged in: history on {plugged} tables (the model), the fence on {len(fenced)} (the design's tables and the workspace's connections)")
+    if plugged != "8" or fenced != FENCED:
+        bad.append(f"plug-in incomplete: history on {plugged} of 8; fenced {sorted(fenced)}, wanted {sorted(FENCED)}")
     return bad, lines
 
 

@@ -42,7 +42,11 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 EARLIER = {"before-179": ("3809769", "main before PR #179 (the safe undo), as the owner's desktop store was installed"),
            "after-181": ("1752632", "main after PR #181 (the cortex at version 2, ui plugged in)"),
            "after-185": ("51aee0d", "main after PR #185 (the cortex at version 3)"),
-           "after-186": ("3e9025c", "main after PR #186 (the cortex at version 4, the turn lease), as the owner's desktop store is installed")}
+           "after-186": ("3e9025c", "main after PR #186 (the cortex at version 4, the turn lease)"),
+           "before-sf88": ("623075d", "main before task SF-88 (the cortex at version 5, engine_mysql at version 1), as the owner's desktop store is installed")}
+# engine_mysql's newest migration, which a fresh store and an upgraded one both record with its checksum
+MYSQL_CARD = tomllib.load(open(os.path.join(ROOT, "engines", "mysql", "owner.toml"), "rb"))
+MYSQL_MIGRATION = os.path.join(ROOT, "engines", "mysql", "migrations", "2_connections_and_references_by_name.sql")
 
 
 def free_port():
@@ -112,6 +116,16 @@ def main():
             names = re.findall(r"^([A-Z_]+)_PASSWORD=", open(accounts).read(), re.M)
             check(mode == "0o600" and set(names) >= {"CORTEX_SERVICE", "CORTEX_AGENT", "CORTEX_READER", "ENGINE_MYSQL_SERVICE", "UI_SERVICE", "INSIGHT_SERVICE"},
                   f"the accounts file is mode {mode}, with {len(names)} service accounts' passwords")
+            import hashlib
+            want = f"2 {MYSQL_CARD['requires_cortex']} {hashlib.sha256(open(MYSQL_MIGRATION, 'rb').read()).hexdigest()} connections"
+
+            def mysql_state():
+                return psql("\\c schema_forge\nSELECT (SELECT version || ' ' || requires_cortex FROM cortex.plugins WHERE id = 'mysql') || ' ' "
+                            "|| (SELECT checksum FROM cortex.schema_migrations WHERE plugin = 'mysql' AND version = 2) || ' ' "
+                            "|| (SELECT string_agg(name, ' ') FROM cortex.plugin_tables WHERE plugin = 'mysql' AND extends = 'workspace_connections');").stdout.strip().splitlines()[-1]
+            fresh = mysql_state()
+            check(fresh == want, "a plugin migration registers and fits a table it adds on a fresh store: engine_mysql at version 2, requiring the cortex's "
+                  f"version 6, its migration recorded with its checksum, its connections registered ({fresh})", want)
             old_roles = psql("SELECT count(*) FROM pg_roles WHERE rolname LIKE 'sf\\_%';").stdout.strip()
             check(old_roles == "0", f"the earlier install's sf_ roles are gone ({old_roles} left)")
             # the QA the DBA runs on an install, run on this one: every role, grant and behavior, and the lock after it
@@ -271,6 +285,97 @@ def main():
             check(sf(model).stdout.split()[-1] == before, "after-186: the design's model unchanged by the links written")
             names = re.findall(r"^([A-Z_]+)_PASSWORD=", open(accounts).read(), re.M)
             check("INSIGHT_SERVICE" in names, f"after-186: insight_service's password added to the accounts file ({len(names)} accounts)")
+
+            # F: a store installed by main before task SF-88 (the cortex at version 5, engine_mysql at version 1, as the
+            # owner's desktop store is), holding a design written as an import turn and an edit turn over the tables
+            # whose columns change, upgraded: connections and reads, references by name, engine_mysql's version 2
+            clean()
+            out = release("before-sf88", "--fresh", answer="drop\n")
+            check(out.returncode == 0, f"before-sf88: a store installed by {EARLIER['before-sf88'][1]}", out.stdout + out.stderr)
+            turn = """WITH t AS (INSERT INTO cortex.turns (design, branch, parent, kind, author)
+                        SELECT d.id, b.id, (SELECT id FROM cortex.turns WHERE design = d.id AND state = 'committed' ORDER BY seq DESC LIMIT 1), '{kind}', 'test'
+                          FROM cortex.designs d JOIN cortex.branches b ON b.design = d.id WHERE d.name = 'shop' RETURNING id, design)
+                      SELECT set_config('sf.turn', id::text, true), set_config('sf.design', design::text, true) FROM t;
+                      WITH o AS (INSERT INTO cortex.operations (design, turn, position, kind, summary) VALUES (current_setting('sf.design')::uuid, current_setting('sf.turn')::uuid, 1, '{kind}', '{kind}') RETURNING id)
+                      SELECT set_config('schema_forge.operation', id::text, true) FROM o;"""
+            done = "UPDATE cortex.turns SET state = 'committed', ended_at = now() WHERE id = current_setting('sf.turn')::uuid; COMMIT;"
+            d = "current_setting('sf.design')::uuid"
+            obj = lambda name: f"(SELECT id FROM cortex.objects WHERE design = {d} AND name = '{name}')"
+            col = lambda table, name: f"(SELECT id FROM cortex.columns WHERE design = {d} AND object = {obj(table)} AND name = '{name}')"
+            made = sf(f"""BEGIN;
+                INSERT INTO cortex.designs (name, engine, engine_version, flavor) VALUES ('shop', 'mysql', '8.0', 'mysql');
+                INSERT INTO cortex.branches (design, name) SELECT id, 'main' FROM cortex.designs WHERE name = 'shop';
+                {turn.format(kind='import')}
+                INSERT INTO cortex.namespaces (design, name, position) VALUES ({d}, 'server', 1), ({d}, 'shop', 2);
+                INSERT INTO cortex.objects (design, engine, namespace, kind, name, position)
+                  SELECT {d}, 'mysql', id, 'table', 'customers', 1 FROM cortex.namespaces WHERE design = {d} AND name = 'shop'
+                  UNION ALL SELECT {d}, 'mysql', id, 'table', 'orders', 2 FROM cortex.namespaces WHERE design = {d} AND name = 'shop'
+                  UNION ALL SELECT {d}, 'mysql', id, 'view', 'recent', 3 FROM cortex.namespaces WHERE design = {d} AND name = 'shop'
+                  UNION ALL SELECT {d}, 'mysql', id, 'account', 'app@%', 1 FROM cortex.namespaces WHERE design = {d} AND name = 'server';
+                INSERT INTO cortex.columns (design, object, position, name, type, nullable) VALUES
+                  ({d}, {obj('customers')}, 1, 'id', 'int', false), ({d}, {obj('orders')}, 1, 'id', 'int', false),
+                  ({d}, {obj('orders')}, 2, 'customer_id', 'int', false), ({d}, {obj('recent')}, 1, 'id', 'int', false);
+                INSERT INTO cortex.constraints (design, object, position, name, kind, to_object, on_delete, on_update)
+                  VALUES ({d}, {obj('orders')}, 1, 'fk_orders_customers', 'foreign', {obj('customers')}, 'restrict', 'restrict');
+                INSERT INTO cortex.constraint_columns (design, "constraint", position, "column", to_column)
+                  SELECT {d}, id, 1, {col('orders', 'customer_id')}, {col('customers', 'id')} FROM cortex.constraints WHERE design = {d};
+                INSERT INTO cortex.dependencies (design, object, uses, "as") VALUES ({d}, {obj('recent')}, {obj('orders')}, 'reads');
+                INSERT INTO engine_mysql.tables (id, design, engine, "collation") VALUES ({obj('customers')}, {d}, 'InnoDB', 'utf8mb4_0900_ai_ci'),
+                  ({obj('orders')}, {d}, 'InnoDB', 'utf8mb4_0900_ai_ci');
+                INSERT INTO engine_mysql.columns (id, design) SELECT id, {d} FROM cortex.columns WHERE design = {d} AND object = {obj('orders')};
+                INSERT INTO engine_mysql.accounts (id, design, user_name, host) VALUES ({obj('app@%')}, {d}, 'app', '%');
+                INSERT INTO engine_mysql.privileges (design, grantee, privilege, level) VALUES ({d}, {obj('app@%')}, 'USAGE', 'global');
+                {done}""")
+            model_rows = """SELECT md5(coalesce(string_agg(t, '' ORDER BY t), '')) || ' ' || count(*) FROM (
+                SELECT to_jsonb(x)::text t FROM cortex.namespaces x UNION ALL SELECT to_jsonb(x)::text FROM cortex.objects x
+                UNION ALL SELECT to_jsonb(x)::text FROM cortex.columns x
+                UNION ALL SELECT (to_jsonb(x) - 'to_namespace' - 'to_name')::text FROM cortex.constraints x
+                UNION ALL SELECT (to_jsonb(x) - 'to_column_name')::text FROM cortex.constraint_columns x
+                UNION ALL SELECT (to_jsonb(x) - 'uses_namespace' - 'uses_name' - 'uses_kind')::text FROM cortex.dependencies x
+                UNION ALL SELECT to_jsonb(x)::text FROM engine_mysql.tables x UNION ALL SELECT (to_jsonb(x) - 'compression_dictionary_name')::text FROM engine_mysql.columns x
+                UNION ALL SELECT to_jsonb(x)::text FROM engine_mysql.accounts x
+                UNION ALL SELECT (to_jsonb(x) - 'proxied_user' - 'proxied_host')::text FROM engine_mysql.privileges x) s;"""
+            # every value a design held before; the keys the upgrade adds (above) and the turns' lease_until (migration
+            # 4) are not values it held
+            all_rows = model_rows.replace(") s;", """ UNION ALL SELECT to_jsonb(x)::text FROM cortex.row_changes x
+                UNION ALL SELECT (to_jsonb(x) - 'lease_until')::text FROM cortex.turns x UNION ALL SELECT to_jsonb(x)::text FROM cortex.operations x) s;""")
+            last = lambda sql: sf(sql).stdout.strip().splitlines()[-1]
+            imported = last(model_rows)
+            edited = sf(f"""BEGIN; {turn.format(kind='edit')}
+                UPDATE cortex.objects SET comment = 'every order' WHERE design = {d} AND name = 'orders';
+                UPDATE cortex.constraints SET on_delete = 'cascade' WHERE design = {d};
+                INSERT INTO cortex.dependencies (design, object, uses, "as") VALUES ({d}, {obj('recent')}, {obj('customers')}, 'reads');
+                UPDATE engine_mysql.columns SET auto_increment = true WHERE design = {d} AND id = {col('orders', 'id')};
+                UPDATE engine_mysql.privileges SET grant_option = true WHERE design = {d};
+                {done}""")
+            check(made.returncode == 0 and edited.returncode == 0, "before-sf88: a design written as an import turn and an edit turn", made.stderr + edited.stderr)
+            after_edit, before_all = last(model_rows), last(all_rows)
+            out = install("--upgrade")
+            said = out.stdout + out.stderr
+            check(out.returncode == 0 and said.strip().splitlines()[-1].startswith("pass") and "pass  locked in" in out.stdout,
+                  "the upgrade from a store installed by main adds connections and reads and every design is unchanged: --upgrade, locked in (its dump the fresh install's, whole)", said)
+            upgraded_state = mysql_state()
+            check(upgraded_state == want, "a plugin migration registers and fits a table it adds on an upgraded store, as on a fresh one "
+                  f"({upgraded_state})", want)
+            new_tables = sf("SELECT count(*) FROM pg_class WHERE relnamespace = 'cortex'::regnamespace AND relkind = 'r' AND relname IN ('workspace_connections', "
+                            "'connection_tests', 'connection_test_steps', 'read_scopes', 'read_scope_kinds', 'read_scope_objects', 'workspace_design_connections', "
+                            "'source_reads', 'source_read_steps', 'source_read_counts');").stdout.split()[-1]
+            now_all = last(all_rows)
+            check(new_tables == "10" and now_all == before_all, f"before-sf88: the upgrade adds connections and reads ({new_tables} of 10 tables) and every row of the design "
+                  "is unchanged, the keys it added set aside", f"{before_all} then {now_all}")
+
+            def undo(what):
+                return sf(f"""BEGIN; SET ROLE cortex_service; {turn.format(kind='undo')}
+                    SELECT cortex.undo((SELECT id FROM cortex.turns WHERE design = {d} AND kind = '{what}' AND state = 'committed'));
+                    {done}""")
+            first = undo("edit")
+            after_first = last(model_rows)
+            second = undo("import")
+            after_second = last(model_rows)
+            check(first.returncode == 0 and after_first == imported and second.returncode == 0 and after_second == last("SELECT md5('') || ' 0';"),
+                  "a turn written before the upgrade is undone after it and its rows are put back exactly: the edit turn, then the import turn",
+                  f"{first.stderr}{second.stderr} after the edit's undo {after_first} (the import left {imported}); after the import's undo {after_second}")
+            check(after_edit != imported, "before-sf88: the edit turn changed the design (so its undo is seen)")
     finally:
         docker("rm", "-f", "-v", name)
         for tree in trees:

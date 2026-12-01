@@ -50,12 +50,15 @@ impl Model {
     }
 }
 
-/// Reads a design's whole model in a transaction: the shared model's tables and every plugin's, as registered.
+/// Reads a design's whole model in a transaction: the shared model's tables and every plugin's table of a design, as
+/// registered. A plugin's table that extends `cortex.workspace_connections` is the workspace's, keyed by id alone with
+/// no design, so it is no part of a design's model.
 pub(crate) async fn read(tx: &Transaction<'_>, design: DesignId) -> Result<Model, StoreError> {
     let mut names: Vec<String> = MODEL_TABLES.iter().map(|t| format!("cortex.{t}")).collect();
     for row in tx
         .query(
-            "SELECT p.namespace || '.' || t.name FROM cortex.plugin_tables t JOIN cortex.plugins p ON p.id = t.plugin ORDER BY 1",
+            "SELECT p.namespace || '.' || t.name FROM cortex.plugin_tables t JOIN cortex.plugins p ON p.id = t.plugin \
+             WHERE t.extends IS DISTINCT FROM 'workspace_connections' ORDER BY 1",
             &[],
         )
         .await?

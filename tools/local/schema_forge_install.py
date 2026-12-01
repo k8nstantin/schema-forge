@@ -177,10 +177,13 @@ def upgrade(db):
             lines.append(f"{card['namespace'].upper()}_SERVICE_PASSWORD={passwords[card['namespace'] + '_service']}\n")
             print(f"  plugged in {card['namespace']}, with {card['namespace']}_owner and {card['namespace']}_service")
         else:
+            # each migration in a transaction of its own: its file as the plugin's owner, its record as cortex_owner
+            # (migration_parts sets each part's role, as a fresh plug runs them)
             parts = migration_parts(folder, pid, int(installed[pid]))
             for i in range(0, len(parts), 2):
-                db.sql(script(parts[i:i + 2], role=f"{card['namespace']}_owner"))
+                db.sql(script(parts[i:i + 2]))
                 print(f"  migrated: {parts[i][0]}")
+                steps.append(parts[i])
     if lines:
         fd = os.open(ACCOUNTS_FILE, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
         with os.fdopen(fd, "a") as f:

@@ -434,6 +434,38 @@ async fn undo_is_exact_and_undoing_it_is_a_redo() {
 
 #[tokio::test]
 #[ignore = "needs a store in a container: python3 tools/app/app_proofs.py runs it"]
+async fn a_designs_hash_reads_no_table_that_extends_connections() {
+    let c = cortex();
+    let d = design(&c).await;
+    committed(&c, &d, "shop", 1).await;
+    // engine_mysql's version 2 registers engine_mysql.connections, which extends cortex.workspace_connections: a
+    // workspace's, keyed by id alone, with no design to ask by
+    let registered = c
+        .store()
+        .read(&Account::Reader, async |tx| {
+            Ok(tx
+                .query_one(
+                    "SELECT count(*) FROM cortex.plugin_tables WHERE extends = 'workspace_connections'",
+                    &[],
+                )
+                .await?
+                .get::<_, i64>(0))
+        })
+        .await
+        .unwrap();
+    assert!(registered >= 1, "a table extending connections is registered");
+    let model = c.model(d.id).await.expect("the model is read");
+    assert!(
+        model.tables.keys().all(|t| t != "engine_mysql.connections"),
+        "{:?}",
+        model.tables.keys().collect::<Vec<_>>()
+    );
+    assert!(model.tables.contains_key("engine_mysql.tables"));
+    assert_eq!(model.tables["cortex.namespaces"].len(), 1);
+}
+
+#[tokio::test]
+#[ignore = "needs a store in a container: python3 tools/app/app_proofs.py runs it"]
 async fn restore_comes_back_exactly_across_undos_and_restores() {
     let c = cortex();
     let d = design(&c).await;
