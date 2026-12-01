@@ -78,14 +78,14 @@ export function LinkDiagram({ cards, boxes, lines, onOpen, onPoint, onPin, label
   useEffect(() => {
     const el = svg.current;
     if (!el) return;
-    const measure = (w: number, h: number) =>
-      setSize((s) => (Math.abs(w - s.w) > 1 || Math.abs(h - s.h) > 1 ? { w, h } : s));
-    const r = el.getBoundingClientRect();
-    measure(r.width, r.height);
-    const observer = new ResizeObserver((entries) => {
-      const box = entries[0]?.contentRect;
-      if (box) measure(box.width, box.height);
-    });
+    // the border box, as toDrawing measures it, both when it is first drawn and on every change (a ResizeObserver's
+    // contentRect leaves the border out, so the two would differ)
+    const measure = () => {
+      const r = el.getBoundingClientRect();
+      setSize((s) => (Math.abs(r.width - s.w) > 1 || Math.abs(r.height - s.h) > 1 ? { w: r.width, h: r.height } : s));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
     observer.observe(el);
     return () => observer.disconnect();
   }, []);

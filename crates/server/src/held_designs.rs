@@ -5,8 +5,9 @@
 //! holds and is answered from memory; asked from before that, it is told to read the design again (a gap).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
-use std::sync::Arc;
+#[cfg(test)]
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, PoisonError};
 
 use schema_forge_core::Shape;
 use schema_forge_store::{Account, Store, StoreError};
@@ -58,9 +59,29 @@ pub(crate) struct HeldDesigns {
     /// One gate per design being read on its first request: the requests that arrive while it is read wait at it and
     /// then find it held, so a design is read once however many ask at once (the canvas asks for a design, its shape and
     /// its links together).
-    loading: Mutex<HashMap<Uuid, Arc<Mutex<()>>>>,
-    /// How many times a design was read whole on its first request.
+    /// A std mutex, never held across an await, so a request dropped mid-read (its client gone) can still take its
+    /// design's gate out of the map from Drop (Release).
+    loading: std::sync::Mutex<HashMap<Uuid, Arc<Mutex<()>>>>,
+    /// How many times a design was read whole on its first request (what the coalescing test counts).
+    #[cfg(test)]
     reads: AtomicUsize,
+}
+
+/// Takes a design's gate out of the map when the request that read it ends, however it ends: done, failed, or dropped
+/// mid-read because its client went away. Declared after the gate's guard, so it drops first: the entry goes, then
+/// the gate opens, and the design (when read) is already in the map.
+struct Release<'a> {
+    loading: &'a std::sync::Mutex<HashMap<Uuid, Arc<Mutex<()>>>>,
+    design: Uuid,
+}
+
+impl Drop for Release<'_> {
+    fn drop(&mut self) {
+        self.loading
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&self.design);
+    }
 }
 
 /// Reads a design whole, in one snapshot: its summary, its main branch, the kinds its shape draws, and every row.
@@ -214,25 +235,33 @@ impl HeldDesigns {
         if let Some(held) = self.held.read().await.get(&design) {
             return Ok(Some(held.clone()));
         }
-        let gate = self.loading.lock().await.entry(design).or_default().clone();
+        let gate = self
+            .loading
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(design)
+            .or_default()
+            .clone();
         let _reading = gate.lock().await;
+        let _release = Release {
+            loading: &self.loading,
+            design,
+        };
         // whoever read it while this request waited at the gate has put it in the map
         if let Some(held) = self.held.read().await.get(&design) {
             return Ok(Some(held.clone()));
         }
+        #[cfg(test)]
         self.reads.fetch_add(1, Ordering::Relaxed);
-        let read = match read(store, design).await {
-            Ok(Some(held)) => {
+        match read(store, design).await? {
+            Some(held) => {
                 let mut all = self.held.write().await;
                 Ok(Some(
                     all.entry(design).or_insert_with(|| Arc::new(RwLock::new(held))).clone(),
                 ))
             }
-            other => other.map(|_| None),
-        };
-        // the design is in the map before its gate goes, so a request that comes now finds it held
-        self.loading.lock().await.remove(&design);
-        read
+            None => Ok(None),
+        }
     }
 
     /// A turn of `design` numbered `seq` committed: a held design takes the turns after the number it holds, in order,
@@ -286,14 +315,21 @@ impl HeldDesigns {
         self.reads.load(Ordering::Relaxed)
     }
 
+    /// How many designs have a gate in the map: none once every request has ended.
+    #[cfg(test)]
+    pub(crate) fn gates(&self) -> usize {
+        self.loading.lock().unwrap_or_else(PoisonError::into_inner).len()
+    }
+
     /// Whether a design is held in memory.
     #[cfg(test)]
     pub(crate) async fn holds(&self, design: Uuid) -> bool {
         self.held.read().await.contains_key(&design)
     }
 
-    /// The bell came back after a break: every held design is read again, and one no longer in the store is let go, so
-    /// a deleted design is never served from memory.
+    /// The bell came back after a break: every held design is read again, and one no longer in the store is let go.
+    /// No ring tells of a deletion (cortex.notify_turn fires on a commit), so a design deleted by another process is
+    /// served from memory until this, or a ring that skips a number, reads it again.
     pub(crate) async fn reload_all(&self, store: &Store) -> Result<(), StoreError> {
         let designs: Vec<(Uuid, Arc<RwLock<Held>>)> =
             self.held.read().await.iter().map(|(k, v)| (*k, v.clone())).collect();
@@ -449,6 +485,22 @@ mod tests {
 
     #[tokio::test]
     #[ignore = "needs a store in a container: python3 tools/app/app_proofs.py runs it"]
+    async fn a_request_dropped_while_it_reads_a_design_leaves_no_gate_behind() {
+        let c = cortex();
+        let d = new_design(&c, "dropped").await;
+        add(&c, &d, "first", 1).await;
+        let designs = HeldDesigns::default();
+        // a timeout of nothing polls the request until it waits on the store, then drops it: a client gone mid-read
+        let dropped = tokio::time::timeout(std::time::Duration::ZERO, designs.get(c.store(), d.id.0)).await;
+        assert!(dropped.is_err(), "the request was dropped while it read");
+        assert_eq!(designs.reads(), 1, "it had begun to read");
+        assert_eq!(designs.gates(), 0, "its gate went with it");
+        assert!(designs.get(c.store(), d.id.0).await.expect("read").is_some());
+        assert_eq!(designs.gates(), 0);
+    }
+
+    #[tokio::test]
+    #[ignore = "needs a store in a container: python3 tools/app/app_proofs.py runs it"]
     async fn a_held_design_deleted_from_the_store_is_dropped_when_it_is_read_again() {
         let c = cortex();
         let d = new_design(&c, "gone").await;
@@ -461,7 +513,7 @@ mod tests {
         designs.reload_all(c.store()).await.expect("reloaded");
         assert!(
             !designs.holds(d.id.0).await,
-            "a deleted design is never served from memory"
+            "a deleted design is let go once it is read again"
         );
         assert!(designs.get(c.store(), d.id.0).await.expect("read").is_none());
         // the same through a ring that skips a number
