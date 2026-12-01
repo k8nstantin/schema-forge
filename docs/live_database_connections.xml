@@ -1,56 +1,64 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<doc id="connections" title="Connections: reading a schema from the live database">
-  <p>Every engine reads its schemas two ways: from <b>files</b> (a dump, definition files, table metadata) and from <b>the live database</b>, over a connection. This is the design for the live side, agreed before any code: what an engine provides, what the app shares across engines, how credentials are kept, and how a connection is set up and tested.</p>
-  <section title="What is shared, and what is the engine's">
-    <table>
-      <head><cell>Shared by every engine (the app)</cell><cell>Each engine's own (<c>engines/&lt;database&gt;</c>)</cell></head>
-      <row><cell>connection profiles, and where their secrets are kept</cell><cell>the fields a connection needs, declared as data</cell></row>
-      <row><cell>the Connections page: list, add, edit, test, remove</cell><cell>how to test a connection: reach, secure, sign in, version, rights</cell></row>
-      <row><cell>testing: running the engine's test and showing every step</cell><cell>how to read the live schema, read-only</cell></row>
-      <row><cell>reading: the engine's live read, with the same report as a file import</cell><cell>the driver, the queries, the parsing</cell></row>
-      <row><cell>the agent's view: connection names only, never a secret</cell><cell></cell></row>
-    </table>
-  </section>
-  <section title="Profiles and secrets">
-    <p>A <b>connection profile</b> is a name, an engine, and the values of the fields that engine declares (host, port, user, database, TLS mode…). Profiles live in the workspace, and <b>never hold a secret</b>.</p>
-    <p>A <b>secret</b> (a password, a token) is kept in one of these, chosen per profile:</p>
+<doc id="connections" title="Connections: reaching a source through its engine">
+  <p>Every engine reads its schemas two ways: from <b>files</b> (a dump, definition files, table metadata) and from <b>the live source</b>, over a connection. This is the design for the live side. Revised on 2026-12-01 (the owner): a person picks the source from the engines the app has (MySQL today, PostgreSQL and Apache Iceberg when they come), and from that choice on everything about the connection is the engine's. The person already knows what they connect to; nothing guesses or checks it for them.</p>
+
+  <section title="The flow">
     <steps>
-      <item><b>the operating system's keychain</b> (macOS Keychain, Windows Credential Manager, the Linux secret service): the default when the secret is typed on the Connections page;</item>
-      <item><b>a file the database's own tools already use</b>, by reference: <c>~/.my.cnf</c> or a <c>mysql_config_editor</c> login path for MySQL, <c>~/.pgpass</c> or a service file for PostgreSQL;</item>
-      <item><b>an environment variable</b>, by name;</item>
-      <item><b>ambient credentials</b> the database's cloud provides (gcloud application default credentials, an AWS profile), for the engines whose catalogs use them.</item>
+      <item><b>Pick the engine</b>: the Connections page lists the engines that can connect (those with a live part).</item>
+      <item><b>Fill in the engine's form</b>: its fields, its options, where its secret is kept, all declared by the engine. MySQL asks for a host and port (or a socket), a user, a password and how TLS is checked; an Iceberg catalog will ask for its URI, its warehouse and how it signs in. Shared code draws the form and never reads a field of it.</item>
+      <item><b>Test</b>: the engine runs the five steps (below) and the page shows each.</item>
+      <item><b>Read the schema</b>: the engine reads what the person chooses (decision read-scope), and the read screen shows it (decision read-screen).</item>
     </steps>
-    <p>A secret is never written to the workspace, never logged, never put in a URL, never returned by the server's API and never seen by the agent. The server serves this machine only (it already refuses other hosts and origins).</p>
   </section>
-  <section title="The Connections page">
-    <p>One page in the canvas, shared by every engine, drawn from what each engine declares:</p>
+
+  <section title="Who owns what">
+    <table>
+      <head><cell>The cortex and the app (shared, never naming an engine)</cell><cell>The engine plugin (engines/&lt;engine&gt;)</cell></head>
+      <row><cell><c>cortex.workspace_connections</c>: id, name, engine, comment, created_at; nothing more</cell><cell><c>engine_&lt;engine&gt;.connections</c>, one row per connection with the same id: where the source is and how it signs in, every field typed with its checks</cell></row>
+      <row><cell>the list of engines, the Connections page drawn from each engine's form, the test's steps shown as they come</cell><cell>the form, saving a connection, what each test step does against its source</cell></row>
+      <row><cell>keeping secrets: where each is kept, and handing it to the engine when it signs in</cell><cell>which secrets its connection needs</cell></row>
+      <row><cell>the record of tests and reads (<c>cortex.connection_tests</c> and their steps, <c>cortex.source_reads</c> and their steps and counts)</cell><cell>what the source says it is when it is read: its version and its own identity</cell></row>
+    </table>
+    <p>Decisions cortex-and-engine-schemas, plugin-writes and typed-core; rule engine-neutral-shared-code. Core, the server and the canvas pass a connection's id; the engine loads its row, asks the app for its secrets, and signs in. Nothing outside an engine builds or parses an address of a source.</p>
+  </section>
+
+  <section title="The rows">
     <list>
-      <item><b>the list</b>: each connection's name, engine, where it points (host and database, never the secret), when it was last tested and how that went;</item>
-      <item><b>adding or editing</b>: choose the engine, and its form appears, built from the fields it declares (each with its label, kind, default and help); the secret field says where the secret will be kept;</item>
-      <item><b>Test</b>: runs the engine's test and shows <b>each step</b> with what happened, so a failure says exactly where it failed: 1. <b>reach</b>: the host answers on the port; 2. <b>secure</b>: TLS as the profile asks (required, verified, or off), and the certificate; 3. <b>sign in</b>: the user and the secret are accepted; 4. <b>version</b>: the server's version, and the engine version a schema read from it will be designed for; 5. <b>rights</b>: what the server will not let this user read, if anything, found by asking it; which user to connect as, root included, is the person's choice, and the test never judges it (the owner, 2026-12-01);</item>
-      <item><b>Read the schema</b>: reads it into a new schema, or into an existing one to compare, with the same report a file import gives.</item>
+      <item><b><c>cortex.workspace_connections</c></b>: a connection is the workspace's, never a design's, and is not logged; several designs may be read from one.</item>
+      <item><b><c>engine_&lt;engine&gt;.connections</c></b>: id, its foreign key to that row (<c>ON DELETE CASCADE</c>), and the engine's own typed columns, whose checks hold only what the engine's code supports.</item>
+      <item><b>The plugin contract takes that shape</b>: today <c>cortex.check_plugin</c> accepts only a design's table (keyed <c>(design, id)</c>); a plugin table may now also extend <c>workspace_connections</c>, keyed by its id alone, fenced by engine, as a plugin's account is fenced to its engine's designs.</item>
+      <item><b>Who writes</b>: the engine's own account writes a connection whole, both rows in one transaction (decision plugin-operations). The cortex's accounts read both rows; neither holds a secret.</item>
     </list>
   </section>
-  <section title="What an engine provides">
-    <p>A new optional part of the engine interface, <c>Live</c>:</p>
-    <list>
-      <item><b>its connection fields</b>, as data: key, label, kind (text, number, one of a list, secret), default, help, required; so the Connections page and the agent's tools are built from them, and a new engine's connection form needs no canvas code;</item>
-      <item><b><c>test(profile, secret) -&gt; steps</c></b>: the five steps above, each passed or failed with what happened;</item>
-      <item><b><c>read(profile, secret, which) -&gt; the schema and its report</c></b>: read-only, every object the engine models, with the report adding up exactly as a file read's does; <c>which</c> names the databases (or namespaces) to read.</item>
-    </list>
-    <p>Every live read uses only statements that read. An engine reads the definitions the way its database writes them when it can (<c>SHOW CREATE TABLE</c>, <c>SHOW CREATE PROCEDURE</c> in MySQL), through the same reader its dumps go through, so a schema read live and one read from a dump of the same database are the same model.</p>
+
+  <section title="MySQL's connection">
+    <p>engine_mysql.connections: <c>host</c> and <c>port</c>, or <c>socket</c>; <c>user_name</c>; where the password is kept; <c>tls</c> (off; required, encrypted with the certificate not checked; verified, checked) and <c>ca_file</c>, the certificate authority bundle a verified connection is checked against when it is not one the web's roots sign (Amazon RDS and Cloud SQL give their own). The same form serves MySQL, Percona Server, RDS, Aurora and Cloud SQL, which all take a user and a password. Signing in by IAM on RDS, Aurora or Cloud SQL comes later, each a new option of the same form (AWS: a token signed with Signature Version 4, valid 15 minutes, sent as the password through the cleartext plugin over TLS, <a href="https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.IAMDBAuth.html">AWS</a>; Google: an access token sent the same way, <a href="https://docs.cloud.google.com/sql/docs/mysql/iam-logins">Google</a>); the driver, mysql_async 0.37.1, supports the cleartext plugin, client certificates and sockets (its src/conn/mod.rs and src/opts/mod.rs).</p>
   </section>
+
+  <section title="Secrets">
+    <p>A secret (a password, a key, a token) is never written to a table, a log, a URL, an answer of the API or the agent's view. Where it is kept is the app's, the same for every engine: <b>the operating system's keychain</b>, the default when the secret is typed on the Connections page (entry <c>schema-forge/&lt;connection id&gt;/&lt;secret&gt;</c>); or <b>an environment variable</b>, by name, as serve started with it. Later: a file the source's own tools keep (<c>~/.my.cnf</c>, <c>~/.pgpass</c>), and credentials the machine already holds (an AWS profile, Google's application default). The engine's row says, for each secret it needs, where it is kept; signing in, the engine asks the app for it, and the app hands it over as a <c>SecretString</c>, wiped when dropped.</p>
+  </section>
+
+  <section title="The test">
+    <steps>
+      <item><b>reach</b>: the source answers where the connection says;</item>
+      <item><b>secure</b>: TLS as the connection asks; off and required are warned;</item>
+      <item><b>sign in</b>: the account and its secret are accepted;</item>
+      <item><b>version</b>: the source's version, and the version a design read from it is made for, as the cortex declares;</item>
+      <item><b>rights</b>: what the source will not let this account read, found by asking it. Which account to use, root included, is the person's choice (the owner, 2026-12-01), and the test never judges it.</item>
+    </steps>
+    <p>Each test is kept with its steps, so the page shows when a connection was last tested and how.</p>
+  </section>
+
+  <section title="What a read records about its source">
+    <p>Each read (<c>cortex.source_reads</c>) keeps the source's version, the account it read as (never a secret), and the source's <b>own identity</b> as the source gives it (MySQL: <c>@@server_uuid</c>), so two connections, or two reads, of one real system are known as one: what a change followed across systems will hang from.</p>
+  </section>
+
   <section title="The agent">
-    <p>The agent sees connection names, their engines and where they point, and can ask to read a schema from one; the server connects, with the secret it keeps. The agent never sees, sends or chooses a secret, and cannot create a profile; the person does that on the Connections page.</p>
-  </section>
-  <section title="Reading a schema from its connection">
-    <p>A schema is tied to the saved connection it is read from and the database on it, with what it reads each time (decision read-scope): everything, or the parts (definitions only, with metadata, with usage), the kinds of object and the objects chosen. A read asks the server's version first and then only what that version has, as the engine declares it (decision version-facts); it reads gently, never inside the database it reads (decision gentle-read); it takes the server's usage when the server keeps it (decision usage-apart); and it reports every step for the read screen (decision read-screen). The connection test names the grants the server's version needs that the account lacks. The research behind it, measured on MySQL 5.7, 8.0, 8.4 and 9.7: <a href="live-mysql.xml">live-mysql.xml</a>.</p>
+    <p>The agent sees connection names, their engines and where they point, and can ask for a read from one; the server signs in with what it keeps. It never sees, sends or chooses a secret, and cannot create a connection.</p>
   </section>
 
   <section title="Where it is built">
-    <list>
-      <item><b>Each engine's live part</b> (its connection fields, its test, its live read, and the <c>Live</c> part of the interface the first engine needs) is built in that engine's own branch and pull request, with its dump reader: the MySQL engine first. The scoped read, its catalog sources and its usage are the task mysql live (t05, <a href="../specs/tasks/SF-121-mysql-live.xml">SF-121</a>).</item>
-      <item><b>Connections in the app</b> (profiles in the workspace, secrets in the keychain or referenced, the Connections page with its test, the agent's tools) is its own piece of work, built with the server and the canvas: task <a href="../specs/tasks/SF-88-app-entry.xml">SF-88</a>, the app's way in (decision connection-profiles). It keeps profiles in <c>cortex.workspace_connections</c> and secrets in the keychain or an environment variable; a database's own files and a cloud's credentials come later. The agent's tools are the MCP's (o7).</item>
-    </list>
+    <p>Task <a href="../specs/tasks/SF-88-app-entry.xml">SF-88</a>, the app's way in (decision connection-profiles). The research behind MySQL's read: <a href="live-mysql.xml">live-mysql.xml</a>.</p>
   </section>
 </doc>
