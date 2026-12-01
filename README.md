@@ -1,22 +1,31 @@
 # SchemaForge
 
-**The intelligent, multi-engine schema design and management tool, with your coding agent, under standards that hold.**
-Design from scratch, reverse-engineer what exists, prompt your agent and work together, or let it design while you
-watch. A schema converts from one engine to another, and its intelligence (what depends on what, what it means, what is wrong) is stored with it.
+**Every data system speaks a dialect of the same thing: a SQL schema. Change one, and see what it breaks in the others, where and when, before it lands.**
 
-AI agents now change code faster than anyone can review it, and the database schema is where their mistakes stick: a
-wrong type, a missing key or a dropped column outlives every commit that caused it. Each prompt invents its own
-conventions, and the same data flows from MySQL or PostgreSQL through Debezium into an Iceberg lakehouse, where one
-careless change breaks the rest.
+MySQL, PostgreSQL, Spanner, CockroachDB, Apache Iceberg, Snowflake, BigQuery: under the hood they could not be more
+different, and every one of them is described the same way, by namespaces, tables, views, routines, columns, types,
+keys and the SQL that reads and writes them. The tools around them fall into two traps. Tools that span many
+databases flatten a schema to a table name, a column name and a type string, and throw away the details that break
+production. Tools that keep the details are one engine's catalog and know nothing past it. So nobody can answer the
+question every data team keeps asking: if I change this, what breaks, where, and when? Rename `orders.total` in MySQL
+and the views and routines that name it break; the CDC connector that streams it now carries another field, and what
+that does to the Iceberg table it lands in, and to the models and dashboards that read that table, nobody can see. In Iceberg the rename keeps the column's field-id, so the table's
+files are safe, and every query that names the column breaks just the same.
 
-SchemaForge is an open-source, multi-engine schema design and management tool where an AI coding agent and an architect work on the same live
-design, and nothing lands unchecked. The agent designs through **MCP** (the protocol agents like Claude Code use to
-work with tools); the architect watches every change land on a live canvas, steers it, or edits by hand. Every change,
-the agent's and the architect's, is checked against **rules**: the team's design standards, written down once.
+SchemaForge is one relational catalog, in PostgreSQL, for every engine, with nothing lost: a thin shared core, and an
+exact plugin per engine that keeps every fact of its versions and flavors as typed data, proven server against
+server. What we are building on it: a change followed across systems, what the definitions state, what actually
+runs, and how far that can be seen, so that before a change lands the architect and the coding agent see the same
+blast radius, a check that informs both. The agent works through **MCP** (the protocol agents like Claude Code use to work with tools); the
+architect watches every change land on a live canvas, steers it, or edits by hand, and every change is a turn that
+can be undone whole. Agents made changing a schema cheap; what a change touches cannot be generated on the fly. It is
+read, correlated and kept over time: [the design](https://k8nstantin.github.io/schema-forge/doc-change-across-systems.html).
 
-> **Status:** being built in the open, every database a plugin. What works on main today is below under *What works
-> today*; everything else on this page is planned, and *Where it stands* gives the order. Next: the owner tests the
-> canvas; then the agent loop, the server with the MCP, editing, then PostgreSQL. A working prototype proved the whole loop (tag
+> **Status:** being built in the open, every database a plugin, one engine completed before the next: MySQL first,
+> the whole product on it, then PostgreSQL, then Apache Iceberg. What works on main today is below under *What works
+> today*; everything else on this page is planned, and *Where it stands* gives the order. Next: the app's way in
+> ([#88](https://github.com/k8nstantin/schema-forge/issues/88)), then the owner tests the canvas; then the agent loop,
+> the server with the MCP, editing, then PostgreSQL. A working prototype proved the whole loop (tag
 > [`prototype`](https://github.com/k8nstantin/schema-forge/tree/prototype)); the design is on
 > [the site](https://k8nstantin.github.io/schema-forge/).
 
@@ -56,8 +65,14 @@ the agent's and the architect's, is checked against **rules**: the team's design
 
 ## What it will do
 
-Planned, in the order *Where it stands* gives; the prototype proved each of these, and the product is rebuilding them.
+Planned, in the order *Where it stands* gives; the prototype proved most of these, and the product is rebuilding them.
 
+- **A change followed across systems.** Pick a column and see its path: the views, routines and triggers that name
+  it, the applications whose queries use it, the CDC pipeline that carries it, the table it lands in on another
+  engine, and the models and dashboards that read that. Each step says whether a definition states it, a log shows it,
+  or it cannot be known, and when it was last seen. Impact by column, not only by table; a rename recorded as a
+  rename, so the old name is followed to the new; links between designs, column to column, so a path crosses
+  engines ([the design](https://k8nstantin.github.io/schema-forge/doc-change-across-systems.html)).
 - **An agent and an architect on one live model.** Claude Code (or any MCP agent) changes the schema one checked
   operation at a time; every change lands at once on the canvas. Point at anything (`@orders.customer_id`), paste it
   into a prompt, and the agent knows exactly what is meant. The agent's changes for one prompt form a **turn**,
@@ -347,6 +362,10 @@ reading pg_dumps and Iceberg Spark SQL, and writing PostgreSQL and Iceberg SQL.
 only the spec (`specs/`, `docs/`, this site and this README). It is rebuilt in this order, one objective at a time,
 each with its own issue, ETA, branch and PR, merged before the next starts and done only when its proofs pass in CI:
 
+Three engines carry the product, one completed before the next begins: MySQL first (objectives 1 to 8, the whole
+product on it), then PostgreSQL (9), then Apache Iceberg (9a); Spanner and CockroachDB, subsets of the PostgreSQL
+family, after them. The dates after 6a are planned again once 6a's design is finished.
+
 | # | Objective | Issue | ETA (UTC) | Status |
 |---|---|---|---|---|
 | 1 | The spec and README: this order, every engine a plugin, UUIDv7 everywhere | [#138](https://github.com/k8nstantin/schema-forge/issues/138) | 2026-11-27 06:00 | merged ([#147](https://github.com/k8nstantin/schema-forge/pull/147)) |
@@ -359,7 +378,8 @@ each with its own issue, ETA, branch and PR, merged before the next starts and d
 | 7 | The server whole: the write routes, the MCP for agents, read-only SQL on Apache DataFusion | [#157](https://github.com/k8nstantin/schema-forge/issues/157) | 2026-12-06 06:00 | after #88 |
 | 8 | Editing on the canvas: a complete product on its first engine | [#159](https://github.com/k8nstantin/schema-forge/issues/159) | 2026-12-08 06:00 | after #157 |
 | 9 | `engine_postgresql`: PostgreSQL 15 to 18 and its subsets Cloud SQL, RDS, Aurora and AlloyDB | [#141](https://github.com/k8nstantin/schema-forge/issues/141) | 2026-12-11 06:00 | after #159 |
-| 10 | Spanner, a subset of the PostgreSQL family | [#145](https://github.com/k8nstantin/schema-forge/issues/145) | 2026-12-12 18:00 | after #141 |
+| 9a | `engine_iceberg`: the Apache Iceberg engine, whole: its catalogs, its tables by field-id, a change followed into it | [#62](https://github.com/k8nstantin/schema-forge/issues/62) | set when 9 is planned | after #141 |
+| 10 | Spanner, a subset of the PostgreSQL family | [#145](https://github.com/k8nstantin/schema-forge/issues/145) | 2026-12-12 18:00 | after #62 |
 | 11 | CockroachDB, a subset of the PostgreSQL family | [#146](https://github.com/k8nstantin/schema-forge/issues/146) | 2026-12-14 06:00 | after #145 |
 
 The same state, read from the spec and checked against GitHub on every pull request: [Where it stands](https://k8nstantin.github.io/schema-forge/start.html#stands).
@@ -408,7 +428,7 @@ python3 tools/ui/canvas_build.py && cargo build --release
 ./target/release/schema-forge serve
 ```
 
-Apache Iceberg, BigQuery, Snowflake, ClickHouse and others come after them.
+BigQuery, Snowflake, ClickHouse and others come after them, each a plugin the app takes as it is.
 
 To try the prototype:
 
