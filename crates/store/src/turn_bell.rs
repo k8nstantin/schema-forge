@@ -117,11 +117,14 @@ async fn run(mut l: Listening) {
                 let Some((design, seq)) = parse(note.payload()) else {
                     continue;
                 };
+                // a catch-up that fails (its connection broken, or a query refused) connects again, which catches up
+                // every design, rather than waiting for the next notice to show the connection is gone
                 if catch_up(&l.client, &mut l.last, &l.send, Some((design, seq)))
                     .await
                     .is_err()
+                    && !reconnect(&mut l).await
                 {
-                    continue;
+                    return;
                 }
             }
             Some(Err(_)) | None => {

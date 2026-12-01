@@ -1,7 +1,7 @@
 // One drawing, used by the Table and the Map (docs/canvas_perspectives.xml, the link diagram): cards placed by
 // src/diagram_layout.ts, one curved line per link, panned by dragging the background and zoomed by the wheel. Only the
 // cards and lines in view are drawn. Dragging a card pins it where it is dropped, when the drawing allows pins.
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { type Box, CARD_WIDTH, HEAD_HEIGHT, ROW_HEIGHT, SHOWN_ROWS, inView } from "./diagram_layout.ts";
 
@@ -73,6 +73,22 @@ export function LinkDiagram({ cards, boxes, lines, onOpen, onPoint, onPin, label
   const [dragging, setDragging] = useState<Drag | null>(null);
   const panning = useRef<{ x: number; y: number; vx: number; vy: number } | null>(null);
   const svg = useRef<SVGSVGElement | null>(null);
+  // the drawing's size on screen: measured once it is there, then whenever it changes (the window resized), so what
+  // is drawn always fills it; a ref measured on every render missed a resize no state change followed
+  useEffect(() => {
+    const el = svg.current;
+    if (!el) return;
+    const measure = (w: number, h: number) =>
+      setSize((s) => (Math.abs(w - s.w) > 1 || Math.abs(h - s.h) > 1 ? { w, h } : s));
+    const r = el.getBoundingClientRect();
+    measure(r.width, r.height);
+    const observer = new ResizeObserver((entries) => {
+      const box = entries[0]?.contentRect;
+      if (box) measure(box.width, box.height);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   const byId = useMemo(() => new Map(cards.map((c) => [c.id, c])), [cards]);
   const placed = (id: string): Box | undefined => {
@@ -102,17 +118,12 @@ export function LinkDiagram({ cards, boxes, lines, onOpen, onPoint, onPin, label
 
   return (
     <svg
-      ref={(el) => {
-        svg.current = el;
-        if (el) {
-          const r = el.getBoundingClientRect();
-          if (Math.abs(r.width - size.w) > 1 || Math.abs(r.height - size.h) > 1) setSize({ w: r.width, h: r.height });
-        }
-      }}
+      ref={svg}
       className="diagram"
       role="img"
       aria-label={label}
       data-cards={visible.length}
+      data-width={Math.round(size.w)}
       onWheel={(e) => {
         const at = toDrawing(e.clientX, e.clientY);
         const scale = Math.min(3, Math.max(0.15, view.scale * (e.deltaY < 0 ? 1.1 : 1 / 1.1)));

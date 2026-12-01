@@ -44,7 +44,16 @@ export function applyChanges(view: View, changes: Change[]): View {
     } else if (at >= 0) {
       rows[at] = row;
     } else {
-      rows.push(row);
+      // in its place by id, as the server keeps every table (ORDER BY id): a UUID's text, lower-case hex of a fixed
+      // length, sorts as its bytes do, and a row an undo puts back is older than the rows after it
+      let lo = 0;
+      let hi = rows.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if ((rows[mid] as { id: string }).id < row.id) lo = mid + 1;
+        else hi = mid;
+      }
+      rows.splice(lo, 0, row);
     }
   }
   return next;
@@ -82,6 +91,8 @@ function group<T>(rows: T[], key: (row: T) => string | null | undefined): Map<st
 export function index(view: View): Indexed {
   const columnsOf = group(view.columns, (c) => c.object);
   for (const list of columnsOf.values()) list.sort((a, b) => a.position - b.position);
+  const notesOf = group(view.pinned_notes, (n) => n.object);
+  for (const list of notesOf.values()) list.sort((a, b) => a.position - b.position);
   const constraintColumns = group(view.constraint_columns, (c) => c.constraint);
   const keyColumns = new Map<string, { primary: Set<string>; unique: Set<string>; foreign: Set<string> }>();
   for (const k of view.constraints) {
@@ -101,7 +112,7 @@ export function index(view: View): Indexed {
     columns: new Map(view.columns.map((c) => [c.id, c])),
     keyColumns,
     pinsOf: group(view.layout_pins, (p) => p.object),
-    notesOf: group(view.pinned_notes, (n) => n.object),
+    notesOf,
   };
 }
 
