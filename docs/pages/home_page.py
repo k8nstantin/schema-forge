@@ -62,8 +62,8 @@ body = f"""
   <p class="eyebrow">Start here</p>
   <h1>%PRODUCT%</h1>
   <p>Every data system speaks a dialect of the same thing, a SQL schema, and no tool can say what a change to one of them breaks in the others.
-  %PRODUCT% is one relational catalog for every engine, with nothing lost, on which a change is followed across systems, so you and your coding
-  agent see the same blast radius before it lands.</p>
+  %PRODUCT% is being built as one relational catalog for every engine, with nothing lost, on which a change is followed across systems, so you
+  and your coding agent see the same blast radius before it lands.</p>
   <p>Three engines carry it, one completed before the next: MySQL first, then PostgreSQL, then Apache Iceberg. Every managed service or
   compatible database (RDS, Cloud SQL, Aurora, Percona, AlloyDB, TiDB, Spanner, CockroachDB) is a subset that falls into MySQL's family or PostgreSQL's.</p>
   <p>Everything it knows of a design is rows of one PostgreSQL 18 database, kept consistent by the database itself.</p>
