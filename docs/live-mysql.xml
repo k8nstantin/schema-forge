@@ -89,7 +89,7 @@
       <row><cell><c>SELECT ON mysql.proc</c></cell><cell>yes</cell><cell>no</cell><cell>5.7: without it a routine not defined by the account is invisible (tested: <c>PROCEDURE does not exist</c>)</cell></row>
       <row><cell><c>SHOW_ROUTINE ON *.*</c></cell><cell>no</cell><cell>yes (8.0.20 on)</cell><cell>routine bodies; without it <c>ROUTINE_DEFINITION</c> is NULL (<a href="https://dev.mysql.com/doc/refman/8.4/en/information-schema-routines-table.html">8.4 manual</a>)</cell></row>
     </table>
-    <p>The Connections page shows these grants for the server's version, and the connection test's last step says which are missing and what will be read without them.</p>
+    <p>This table is research: which account to connect as, root included, is the person's choice, and the app never judges it (the owner, 2026-12-01: "mysql permission is not your concern; if users want to use root, their prerogative"). The connection test's last step says only what the server will not let the account read, found by asking it (task SF-88, step 3).</p>
   </section>
 
   <section title="What was decided, and what is left">
