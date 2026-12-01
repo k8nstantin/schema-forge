@@ -67,20 +67,30 @@ pub(crate) struct HeldDesigns {
     reads: AtomicUsize,
 }
 
-/// Takes a design's gate out of the map when the request that read it ends, however it ends: done, failed, or dropped
+/// Takes a design's gate out of the map when the last request at it ends, however it ends: done, failed, or dropped
 /// mid-read because its client went away. Declared after the gate's guard, so it drops first: the entry goes, then
 /// the gate opens, and the design (when read) is already in the map.
 struct Release<'a> {
     loading: &'a std::sync::Mutex<HashMap<Uuid, Arc<Mutex<()>>>>,
     design: Uuid,
+    /// The gate this request took from the map.
+    gate: &'a Arc<Mutex<()>>,
 }
 
 impl Drop for Release<'_> {
     fn drop(&mut self) {
-        self.loading
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(&self.design);
+        // Only this request's own gate, and only when no other request holds it: one dropped mid-read while others
+        // wait leaves it for them, so a request arriving then waits too rather than making a second gate and reading
+        // again; and a request never takes out a gate made after its own. Counted under the map's lock, which every
+        // request takes its clone under, so none can take one between the count and the removal. Two holders: the
+        // map, and this request's own `gate` (a waiter holds a third).
+        let mut loading = self.loading.lock().unwrap_or_else(PoisonError::into_inner);
+        if loading
+            .get(&self.design)
+            .is_some_and(|g| Arc::ptr_eq(g, self.gate) && Arc::strong_count(self.gate) == 2)
+        {
+            loading.remove(&self.design);
+        }
     }
 }
 
@@ -246,6 +256,7 @@ impl HeldDesigns {
         let _release = Release {
             loading: &self.loading,
             design,
+            gate: &gate,
         };
         // whoever read it while this request waited at the gate has put it in the map
         if let Some(held) = self.held.read().await.get(&design) {
@@ -447,6 +458,59 @@ mod tests {
             held.read_at, 3,
             "what was missed is not served as changes: it was read whole"
         );
+    }
+
+    #[test]
+    fn a_gate_another_request_still_waits_at_stays_until_the_last_of_them_ends() {
+        let designs = HeldDesigns::default();
+        let design = Uuid::now_v7();
+        let gate = designs
+            .loading
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(design)
+            .or_default()
+            .clone();
+        // a second request took the same gate and waits at it (its client gone, the first is dropped mid-read)
+        let waiting = gate.clone();
+        drop(Release {
+            loading: &designs.loading,
+            design,
+            gate: &gate,
+        });
+        assert_eq!(
+            designs.gates(),
+            1,
+            "the gate stays while a request waits at it, so a third finds it and waits too"
+        );
+        // a gate put in its place is never taken out by a request that holds the one before it
+        let newer = designs
+            .loading
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(design, Arc::default());
+        assert!(newer.is_some_and(|old| Arc::ptr_eq(&old, &gate)));
+        drop(Release {
+            loading: &designs.loading,
+            design,
+            gate: &waiting,
+        });
+        assert_eq!(designs.gates(), 1, "another request's gate stays");
+        designs.loading.lock().unwrap_or_else(PoisonError::into_inner).clear();
+        // the last request at a gate takes it out
+        let only = designs
+            .loading
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(design)
+            .or_default()
+            .clone();
+        drop(Release {
+            loading: &designs.loading,
+            design,
+            gate: &only,
+        });
+        assert_eq!(designs.gates(), 0, "the last request at its gate takes it out");
     }
 
     async fn new_design(c: &Cortex, prefix: &str) -> Design {
