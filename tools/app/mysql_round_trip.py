@@ -157,8 +157,10 @@ def run(label, cmd, env=None, quiet=False):
 
 
 def tables_of(store):
-    mine = store.value("SELECT string_agg(table_name, ' ' ORDER BY table_name) FROM information_schema.tables "
-                       "WHERE table_schema = 'engine_mysql'").split()
+    """The tables of a design: the cortex's model and engine_mysql's tables of a design, as registered; its connections
+    (a table extending cortex.workspace_connections, the workspace's, with no design) are no part of a design."""
+    mine = store.value("SELECT string_agg(name, ' ' ORDER BY name) FROM cortex.plugin_tables "
+                       "WHERE plugin = 'mysql' AND extends IS DISTINCT FROM 'workspace_connections'").split()
     return [f"cortex.{t}" for t in CORTEX_TABLES] + [f"engine_mysql.{t}" for t in mine]
 
 
