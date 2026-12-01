@@ -117,11 +117,21 @@ async fn run(mut l: Listening) {
                 let Some((design, seq)) = parse(note.payload()) else {
                     continue;
                 };
-                if catch_up(&l.client, &mut l.last, &l.send, Some((design, seq)))
+                let mut caught = catch_up(&l.client, &mut l.last, &l.send, Some((design, seq)))
                     .await
-                    .is_err()
-                {
-                    continue;
+                    .is_ok();
+                // a catch-up that failed on a connection still open (a statement cut by its time limit) is tried once
+                // more for this design alone, after a pause: connecting again would make the server read every design
+                // it holds again. A connection closed, or a second failure, connects again, which catches up every
+                // design, rather than waiting for a next notice that may never come.
+                if !caught && !l.client.is_closed() {
+                    tokio::time::sleep(l.options.reconnect_first).await;
+                    caught = catch_up(&l.client, &mut l.last, &l.send, Some((design, seq)))
+                        .await
+                        .is_ok();
+                }
+                if !caught && !reconnect(&mut l).await {
+                    return;
                 }
             }
             Some(Err(_)) | None => {

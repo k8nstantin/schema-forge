@@ -136,6 +136,17 @@ test("a table dragged in its family's drawing stays there after a reload, as a r
   expect(Math.abs((after?.y ?? 0) - (moved?.y ?? 0))).toBeLessThan(3);
 });
 
+test("a link diagram follows the window when it is resized, with nothing else done", async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await open(page, `#/${SAMPLES()}/map`);
+  const diagram = page.locator("svg.diagram").first();
+  await expect(diagram.locator("g.card").first()).toBeVisible();
+  const wide = Number(await diagram.getAttribute("data-width"));
+  await page.setViewportSize({ width: 900, height: 900 });
+  // no click, no key: only the window changed
+  await expect.poll(async () => Number(await diagram.getAttribute("data-width")), { timeout: 3000 }).toBeLessThan(wide - 200);
+});
+
 test("a turn committed by another session appears without a reload in under a second", async ({ page }) => {
   const view = await api<View>(`/api/designs/${SAMPLES()}`);
   const table = view.objects.find((o) => o.kind === "table");
