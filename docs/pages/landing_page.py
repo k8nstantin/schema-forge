@@ -54,7 +54,8 @@ LIMIT  10;"""
 body = f"""
 <header class="hero">
   <p class="eyebrow">Open source · multi-engine · MCP</p>
-  <h1>The intelligent, multi-engine schema design and management tool.</h1>
+  <h1>Every data system speaks a dialect of the same thing: a SQL schema. Change one, and see what it breaks in the others, before it lands.</h1>
+  <p>Being built in the open: one relational catalog for every engine, with nothing lost, on which a change is followed across systems: what the definitions state, what actually runs, and how far that can be seen. The architect and the coding agent see the same blast radius (<a href="doc-change-across-systems.html">the design</a>).</p>
   <p>%PRODUCT% is where you and your coding agent design and manage database schemas together, for every database you run: the agent through MCP, you on the canvas, every change checked against your team's rules, nothing landing unchecked. Each database is an engine plugin, so a schema converts from one engine to another, and everything known about it is stored with it.</p>
   <div class="btns"><a class="btn btn-primary" href="#does">What it does</a>
   <a class="btn btn-secondary" href="%REPO%">GitHub</a>

@@ -61,9 +61,11 @@ body = f"""
 <header class="hero">
   <p class="eyebrow">Start here</p>
   <h1>%PRODUCT%</h1>
-  <p>An open-source schema design and management tool where you and your coding agent work on the same live design.</p>
-  <p>It is built on two full-feature engines, MySQL and PostgreSQL, and every managed service or compatible database (RDS, Cloud SQL, Aurora,
-  Percona, AlloyDB, TiDB, Spanner, CockroachDB) is a subset that falls into one of them.</p>
+  <p>Every data system speaks a dialect of the same thing, a SQL schema, and no tool can say what a change to one of them breaks in the others.
+  %PRODUCT% is being built as one relational catalog for every engine, with nothing lost, on which a change is followed across systems, so you
+  and your coding agent see the same blast radius before it lands.</p>
+  <p>Three engines carry it, one completed before the next: MySQL first, then PostgreSQL, then Apache Iceberg. Every managed service or
+  compatible database (RDS, Cloud SQL, Aurora, Percona, AlloyDB, TiDB, Spanner, CockroachDB) is a subset that falls into MySQL's family or PostgreSQL's.</p>
   <p>Everything it knows of a design is rows of one PostgreSQL 18 database, kept consistent by the database itself.</p>
   <div class="btns"><a class="btn btn-primary" href="#try">Try it</a><a class="btn btn-secondary" href="{L.get('engines', '#')}">The engines</a>
   <a class="btn btn-secondary" href="{L.get('database', '#')}">The database</a></div>
@@ -74,7 +76,7 @@ body = f"""
 the store: the cortex every engine shares, and <code>engine_mysql</code>, proven by round-tripping every object of MySQL 5.7 to 9.7 and Percona
 Server through it on every pull request; and the app's store and core in Rust (turns, undo, restore, the bell, <code>schema-forge check</code>),
 proven against a real store on every pull request. The rest of the app comes next (the engine interface, the server with the agent's MCP, the
-canvas), a complete product on its first engine; then <code>engine_postgresql</code> and its family, each a plugin the app takes as it is.</p>
+canvas), a complete product on its first engine; then <code>engine_postgresql</code> and its family, then <code>engine_iceberg</code>, each a plugin the app takes as it is.</p>
 <div class="scroll"><table class="t"><thead><tr><th>Objective</th><th>What</th><th>Issue</th><th>State</th></tr></thead><tbody>{rows}</tbody></table></div>
 <p class="small">Read from the spec's sequence in <a href="%REPO%/blob/main/specs/spec_root.xml">specs/spec_root.xml</a>; <a href="%REPO%/blob/main/tools/objectives_state_check.py">tools/objectives_state_check.py</a> checks it against the issues on every pull request.</p></section>
 

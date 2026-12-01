@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<doc id="change-across-systems" title="A change, followed across systems">
+  <p>The design session of 2026-12-01 (the owner), after an exchange about Apache Iceberg renames showed what SchemaForge is for. Every data system speaks a dialect of the same thing, a SQL schema, and no tool can say what a change to one of them breaks in the others. SchemaForge already holds each source's design exactly, the links its bodies state, and a walk over them; it is the one place that can join every hop. This page is what that changes in the product and in its schema, decided before the core is built further, since four of its choices cost little now and much later. Decisions product-identity, engine-order (revised), estate-links, schemas-beyond-databases, rename-recorded and column-impact in <a href="../specs/spec_root.xml">specs/spec_root.xml</a>.</p>
+
+  <section title="The problem">
+    <p>A rename is the plainest case. In MySQL or PostgreSQL, renaming <c>orders.total</c> breaks the views, routines and triggers that name it, the applications that query it, the CDC connector that streams it (its events now carry another field), the table it lands in downstream, and the models and dashboards that read that table. In Apache Iceberg the rename keeps the column's field-id, so the table's own files are safe, and every query that names the column breaks just the same. Each tool sees one hop: the database its own catalog, the connector its stream, the lakehouse one table's metadata, dbt its project, a dashboard its queries. Nobody can answer: if I change this, what breaks, where, and when?</p>
+    <p>Two traps keep it so. Tools that span many databases flatten a schema to a table name, a column name and a type string, and throw away the details that break production. Tools that keep the details are one engine's catalog and know nothing past it; Iceberg has no catalog to query with SQL across tables at all.</p>
+  </section>
+
+  <section title="What SchemaForge is, said once">
+    <p>One relational catalog, in PostgreSQL, for every engine, with nothing lost: a thin shared core, and an exact plugin per engine that keeps every fact of its versions and flavors as typed data, proven server against server. On it, a change is followed across systems: what the definitions state, what actually runs, and how far that can be seen. Before a change lands, the person and the coding agent see the same blast radius, a check that informs both, never a gate on either (the owner, 2026-12-01). Agents made changing a schema cheap; what a change touches cannot be generated on the fly, it is read, correlated and kept over time.</p>
+  </section>
+
+  <section title="The engines, in their order">
+    <p>Three engines carry the product: MySQL, PostgreSQL (also the database SchemaForge keeps its own work in) and Apache Iceberg. One is completed before the next begins, MySQL first: the whole product works on it, its canvas, its way in, its editing, its agent and its change map, before PostgreSQL starts, and every shared part is built so the next engine plugs in without a change to it (rule engine-neutral-shared-code). Then PostgreSQL (o9, #141), then Iceberg (o9a, #62), then Spanner and CockroachDB (o10, o11), subsets of the PostgreSQL family. A change followed from MySQL or PostgreSQL through CDC into Iceberg is the case the product is shown by.</p>
+  </section>
+
+  <section title="Four choices, made now">
+    <list>
+      <item><b>Links between designs (decision estate-links).</b> A change crosses designs: a MySQL design, the Iceberg design its CDC lands in, a dbt project reading that. Today every reference stays inside one design (decision database-per-schema). A link between designs is a row of the workspace, not of a design: column to column (or object to object), each end held by its design and its id, so it survives a rename and goes with either design. Its kinds: a CDC pipeline's mapping (decision pipelines-tables becomes this kind), a derivation one system states of another (a model built from a table), and one observed in what runs. Each says where it came from: declared by a person, stated by a definition, or observed, with its evidence.</item>
+      <item><b>Schemas beyond databases (decision schemas-beyond-databases).</b> A dbt project, a schema registry's subjects, a BI tool's semantic model each hold a schema: objects with columns and types. Each is an engine plugin like any other, with its own kinds, its own tables and its own live part, which reads it; it may write nothing back (its write unsupported). No new kind of plugin, and no second model: the cortex already holds namespaces, objects and columns of any engine.</item>
+      <item><b>A rename is recorded as a rename (decision rename-recorded).</b> A rename made in SchemaForge is an operation of its own kind (rename_namespace, rename_object, rename_column), naming the part by its id with the name before and after, never an update that merely changes a name, and never a drop and an add. A design read again from its source is compared with what it held by the engine's own identity where the engine has one (Iceberg's field-id), and by name where it has none, where a rename read from the source is a drop and an add unless a recorded turn says otherwise; the engine says which it has. The rest of decision operation-kinds stays open.</item>
+      <item><b>Impact by column (decision column-impact).</b> Today the links say which object a body uses (insight.links) and the walk goes object to object. A change is to a column, so the links gain the columns a definition reads or writes, and how (selected, filtered, joined, grouped, written), worked out by planning the definition against the design (the query layer of o7, Apache DataFusion), and the walk takes a column as well as an object. A reference the planner cannot resolve, and a SELECT * that exposes every column, are kept as what they are and counted as what cannot be known, never as nothing.</item>
+    </list>
+  </section>
+
+  <section title="What is not decided here">
+    <list>
+      <item>Evidence of use: which systems' query history is read (each engine's own, a warehouse's, a query gateway's, a lineage standard's events), how far back, and how coverage is shown. Decision usage-apart holds where it is kept; the design comes with the first evidence source.</item>
+      <item>Whether a catalog's own reports serve as evidence (Iceberg's REST catalog defines scan and commit reports; which clients send them, and which catalogs keep and expose them, is to be verified per catalog before any design rests on it).</item>
+      <item>What Debezium, a schema registry and an Iceberg sink each do on a rename: to be proven in containers, hop by hop, before it is written as fact.</item>
+    </list>
+  </section>
+
+  <section title="The first proof">
+    <p>Before the Iceberg engine exists, a tool proves the chain in containers: a MySQL server, Debezium and an Iceberg table fed by it; a column renamed at the source; and what each hop does, recorded as it happens. It turns what this page says may happen into what does, and it is the demo of the product. It is written when MySQL's change map is built, and run again on PostgreSQL after o9.</p>
+  </section>
+</doc>
