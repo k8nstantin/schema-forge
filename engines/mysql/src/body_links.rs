@@ -185,8 +185,8 @@ impl Names {
         names
     }
 
-    /// Names of the tests' own: (namespace, group, name, id).
-    #[cfg(test)]
+    /// Names from a list, (namespace, group, name, id): a test's own, or a server's inventory before any design holds
+    /// them (task SF-88, step 3: what a body names, offered as a need).
     pub(crate) fn from_list(list: &[(&str, Group, &str, Uuid)], tables_fold: bool) -> Names {
         let mut names = Names {
             namespaces: HashMap::new(),

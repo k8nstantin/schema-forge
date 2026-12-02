@@ -13,6 +13,7 @@ use schema_forge_engine::EngineError;
 use schema_forge_store::{Account, Store, StoreError, begin_operation};
 use uuid::Uuid;
 
+use crate::server_reader::Told;
 use crate::store_rows::Rows;
 
 /// A refusal of the store, with the table that was being stored named in its message.
@@ -42,11 +43,17 @@ pub(crate) async fn store_rows(
     design: Uuid,
     turn: Uuid,
     summary: &str,
+    told: &Told<'_>,
 ) -> Result<usize, EngineError> {
     // a table built unevenly is refused here, before a connection is used
     let statements = rows.statements()?;
     let sent = statements.len() + 2;
     let summary = summary.to_string();
+    // each statement told in its order as the one transaction that sends them all begins: the store's retrying closure
+    // holds nothing borrowed, or its future is not Send (rust-lang/rust#100013), so the watcher cannot ride inside it
+    for statement in &statements {
+        told.sent(&statement.sql);
+    }
     store
         .write(account, async move |tx| {
             begin_operation(tx, design, turn, "import", &summary).await?;
@@ -561,6 +568,7 @@ pub(crate) mod tests {
             design.id.0,
             turn.id.0,
             "imported 8.0.46 from a test",
+            &crate::server_reader::Told::start(&schema_forge_engine::NoProgress, crate::server_reader::STORE),
         )
         .await
         .expect("stored");

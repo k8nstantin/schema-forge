@@ -11,10 +11,14 @@
 mod body_links;
 mod catalog_rows;
 mod column_type_map;
+mod connection_test;
 mod ddl_writer;
 mod design_loader;
+mod read_choice;
+mod saved_connection;
 mod server_reader;
 mod show_create_parser;
+mod source_inventory;
 mod sql_quoting;
 mod store_rows;
 mod store_rows_builder;
@@ -26,7 +30,8 @@ use std::time::Instant;
 
 use async_trait::async_trait;
 use schema_forge_engine::{
-    BodyLink, Engine, EngineError, ImportReport, Mapped, Probe, ReadProgress, ReadScope, Source,
+    BodyLink, ConnectionField, Engine, EngineError, FieldValue, ImportReport, Inventory, Live, Mapped, Probe,
+    ReadProgress, ReadScope, ReadStepDecl, SavedConnection, Source, TestStep,
 };
 use schema_forge_store::{Account, Store};
 use uuid::Uuid;
@@ -67,7 +72,7 @@ impl Engine for Mysql {
     }
 
     async fn probe(&self, store: &Store, source: &Source) -> Result<Probe, EngineError> {
-        let identity = server_reader::identify_source(source).await?;
+        let identity = server_reader::identify_source(store, source).await?;
         // a version the cortex does not declare is refused before anything else is read
         let version = identity.version.design();
         let declared = declared_versions(store).await?;
@@ -82,7 +87,7 @@ impl Engine for Mysql {
             version,
             flavor: identity.flavor,
             identity: identity.info.server_uuid,
-            account: identity.info.current_user,
+            account: identity.info.signed_in_as,
         })
     }
 
@@ -91,27 +96,21 @@ impl Engine for Mysql {
         store: &Store,
         source: &Source,
         scope: &ReadScope,
-        _progress: &dyn ReadProgress,
+        progress: &dyn ReadProgress,
         design: Uuid,
         turn: Uuid,
     ) -> Result<ImportReport, EngineError> {
-        if !scope.everything {
-            return Err(EngineError::Unsupported(
-                "a read of chosen kinds or objects is not built yet: read everything".into(),
-            ));
-        }
-        // the server is read first, holding no transaction in the store
+        // the server is read first, holding no transaction in the store: the chosen objects alone, every reference to
+        // one left out kept by its name
         let started = Instant::now();
-        let read = server_reader::read(source).await?;
+        let read = server_reader::read(store, source, scope, progress).await?;
         let read_time = started.elapsed();
-        let rows = store_rows_builder::build(&read.catalog, &read.identity, design)?;
+        let told = server_reader::Told::start(progress, server_reader::STORE);
+        let rows =
+            store_rows_builder::build(&read.catalog, &read.held, &read.identity, design).map_err(|e| told.failed(e))?;
         let (objects, count) = (rows.objects.len(), rows.count());
         let started = Instant::now();
-        let summary = format!(
-            "imported {} from {}",
-            read.identity.info.version,
-            server_reader::host(source)?
-        );
+        let summary = format!("imported {} from {}", read.identity.info.version, read.host);
         let statements = store_writer::store_rows(
             store,
             &Account::Plugin(NAMESPACE.into()),
@@ -119,8 +118,11 @@ impl Engine for Mysql {
             design,
             turn,
             &summary,
+            &told,
         )
-        .await?;
+        .await
+        .map_err(|e| told.failed(e))?;
+        told.done(vec![("objects", objects), ("rows", count)], None);
         Ok(ImportReport {
             version: read.identity.info.version.clone(),
             flavor: read.identity.flavor.clone(),
@@ -159,5 +161,52 @@ impl Engine for Mysql {
 
     fn arrow_type(&self, column_type: &str) -> Mapped {
         column_type_map::arrow_type(column_type)
+    }
+
+    fn live(&self) -> Option<&dyn Live> {
+        Some(self)
+    }
+}
+
+/// MySQL's live part: its connection, its test, its inventory, its read's steps and limits (task SF-88, step 3).
+#[async_trait]
+impl Live for Mysql {
+    fn connection_fields(&self) -> Vec<ConnectionField> {
+        saved_connection::fields()
+    }
+
+    async fn save(
+        &self,
+        store: &Store,
+        connection: Option<Uuid>,
+        name: &str,
+        comment: Option<&str>,
+        values: &[FieldValue],
+    ) -> Result<Uuid, EngineError> {
+        saved_connection::save(store, connection, name, comment, values).await
+    }
+
+    async fn saved(&self, store: &Store, connections: &[Uuid]) -> Result<Vec<SavedConnection>, EngineError> {
+        saved_connection::saved(store, connections).await
+    }
+
+    async fn remove(&self, store: &Store, connection: Uuid) -> Result<Vec<String>, EngineError> {
+        saved_connection::remove(store, connection).await
+    }
+
+    async fn test(&self, store: &Store, source: &Source) -> Vec<TestStep> {
+        connection_test::test(store, source, declared_versions(store).await).await
+    }
+
+    async fn inventory(&self, store: &Store, source: &Source) -> Result<Inventory, EngineError> {
+        source_inventory::inventory(store, source).await
+    }
+
+    fn read_steps(&self, _version: &str) -> Vec<ReadStepDecl> {
+        server_reader::read_steps()
+    }
+
+    fn limits(&self, connections: usize) -> Vec<String> {
+        server_reader::limits(connections)
     }
 }
