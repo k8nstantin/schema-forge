@@ -16,6 +16,7 @@ use schema_forge_engine::EngineError;
 use uuid::Uuid;
 
 use crate::catalog_rows::{self, Catalog};
+use crate::read_choice::{Held, kind_id};
 use crate::server_reader::Identity;
 use crate::show_create_parser::{
     AccountShow, ColumnShow, IndexShow, Name, PartitionOptions, RoutineKind, RoutineName, TableShow, UserName,
@@ -87,7 +88,7 @@ impl Kind {
     }
 
     /// The kind's place among the kinds, as the seeds order them.
-    fn position(self) -> i32 {
+    pub(crate) fn position(self) -> i32 {
         match self {
             Kind::Table => 1,
             Kind::View => 2,
@@ -170,7 +171,7 @@ fn definer(text: &str) -> String {
 }
 
 /// A grantee as the privilege tables write it: `'user'@'host'`, a quote doubled.
-fn parse_grantee(text: &str) -> Option<UserName> {
+pub(crate) fn parse_grantee(text: &str) -> Option<UserName> {
     fn quoted(text: &str) -> Option<(String, &str)> {
         let rest = text.strip_prefix('\'')?;
         let mut out = String::new();
@@ -263,8 +264,33 @@ fn rule(text: &str, table: &str) -> Result<&'static str, EngineError> {
     })
 }
 
-/// The rows of an import, built from a catalog.
-pub(crate) fn build(catalog: &Catalog, identity: &Identity, design: Uuid) -> Result<Rows, EngineError> {
+/// What a reference from an object read names.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Target {
+    /// An object read, by its id.
+    Id(Uuid),
+    /// An object the server holds and the read left out, by its namespace, name and kind (`mysql/table`).
+    Named {
+        namespace: String,
+        name: String,
+        kind: String,
+    },
+}
+
+/// What a role or proxy grant names.
+enum AccountRef {
+    /// An account or role read.
+    Id(Uuid),
+    /// One the server holds and the read left out, by its user and host.
+    Named(String, String),
+    /// One of the server's own, never a design's.
+    System,
+}
+
+/// The rows of an import, built from the catalog of the objects read; `held` names everything the server holds, so a
+/// reference to an object left out is kept by its name (task SF-88, step 1's columns). Read whole, every reference
+/// resolves to an id.
+pub(crate) fn build(catalog: &Catalog, held: &Held, identity: &Identity, design: Uuid) -> Result<Rows, EngineError> {
     let mut b = Builder {
         design,
         rows: Rows::default(),
@@ -273,6 +299,7 @@ pub(crate) fn build(catalog: &Catalog, identity: &Identity, design: Uuid) -> Res
         objects: HashMap::new(),
         columns: HashMap::new(),
         accounts: HashMap::new(),
+        held: held.clone(),
     };
     b.namespaces(catalog, identity)?;
     b.plan_objects(catalog, identity)?;
@@ -303,6 +330,8 @@ struct Builder {
     columns: HashMap<ColumnKey, Uuid>,
     /// Every account and role's object id, by its name.
     accounts: HashMap<UserName, Uuid>,
+    /// Everything the server holds, read or not.
+    held: Held,
 }
 
 /// An object to make: where it goes and what is said of it.
@@ -325,6 +354,59 @@ impl Builder {
         [Kind::Table, Kind::View]
             .into_iter()
             .find_map(|kind| self.objects.get(&ObjectKey::database(database, kind, name)).copied())
+    }
+
+    /// A table or a view: read, by its id; held and left out, by its name; held by nobody, none.
+    fn relation_target(&self, database: &str, name: &str) -> Option<Target> {
+        if let Some(id) = self.table_or_view(database, name) {
+            return Some(Target::Id(id));
+        }
+        let kind = if self.held.table(database, name) {
+            Kind::Table
+        } else if self.held.view(database, name) {
+            Kind::View
+        } else {
+            return None;
+        };
+        Some(Target::Named {
+            namespace: database.to_string(),
+            name: name.to_string(),
+            kind: kind_id(kind),
+        })
+    }
+
+    /// An object of a kind the server must hold: read, by its id; held and left out, by its name; else an error naming
+    /// it, as when the catalog lacks it.
+    fn target(&self, key: &ObjectKey, held: bool) -> Result<Target, EngineError> {
+        if let Some(id) = self.objects.get(key) {
+            return Ok(Target::Id(*id));
+        }
+        match (&key.scope, held) {
+            (Scope::Database(database), true) => Ok(Target::Named {
+                namespace: database.clone(),
+                name: key.name.clone(),
+                kind: kind_id(key.kind),
+            }),
+            _ => Err(fail(format!("the catalog has no {}", key.describe()))),
+        }
+    }
+
+    /// An account or role a grant names: read, by its id; held and left out, by its user and host; the server's own,
+    /// none; else an error.
+    fn account_ref(&self, user: &str, host: &str, what: &str) -> Result<AccountRef, EngineError> {
+        if let Some(id) = self.accounts.get(&UserName {
+            user: user.to_string(),
+            host: host.to_string(),
+        }) {
+            return Ok(AccountRef::Id(*id));
+        }
+        if is_system_account(user) {
+            return Ok(AccountRef::System);
+        }
+        if self.held.account(user, host) {
+            return Ok(AccountRef::Named(user.to_string(), host.to_string()));
+        }
+        Err(fail(format!("{what}: the catalog has no account {user}@{host}")))
     }
 
     fn column(&self, object: Uuid, name: &str, what: &str) -> Result<Uuid, EngineError> {
@@ -704,9 +786,16 @@ impl Builder {
                 },
                 id,
             );
-            let dictionary = match shown.and_then(|s| s.compression_dictionary.as_ref()) {
-                Some(d) => Some(self.object(&ObjectKey::server(Kind::CompressionDictionary, d))?),
-                None => None,
+            // the dictionary read, by its id; held and left out, by its name
+            let (dictionary, dictionary_name) = match shown.and_then(|s| s.compression_dictionary.as_ref()) {
+                Some(d) => match self.objects.get(&ObjectKey::server(Kind::CompressionDictionary, d)) {
+                    Some(id) => (Some(*id), None),
+                    None if self.held.compression_dictionaries.contains(d) => (None, Some(d.clone())),
+                    None => {
+                        return Err(fail(format!("{what}: the catalog has no compression dictionary {d}")));
+                    }
+                },
+                None => (None, None),
             };
             self.rows.columns.push(ColumnRow {
                 id,
@@ -736,8 +825,7 @@ impl Builder {
                 compression_dictionary: dictionary,
                 engine_attribute: shown.and_then(|s| s.engine_attribute.clone()),
                 secondary_engine_attribute: shown.and_then(|s| s.secondary_engine_attribute.clone()),
-                // a dictionary left out of the read, by its name: step 3 of task SF-88 (a read of everything holds it)
-                compression_dictionary_name: None,
+                compression_dictionary_name: dictionary_name,
             });
         }
         Ok(())
@@ -944,11 +1032,20 @@ impl Builder {
             })?;
             list.sort_by_key(|f| f.ordinal_position);
             let first = list[0];
-            let target = self.object(&ObjectKey::database(
-                &first.unique_constraint_schema,
-                Kind::Table,
-                &first.referenced_table_name,
-            ))?;
+            // the referenced table read, by its id; held and left out, by its name, its columns by theirs
+            let target = self.target(
+                &ObjectKey::database(
+                    &first.unique_constraint_schema,
+                    Kind::Table,
+                    &first.referenced_table_name,
+                ),
+                self.held
+                    .table(&first.unique_constraint_schema, &first.referenced_table_name),
+            )?;
+            let (to_object, to_namespace, to_name) = match &target {
+                Target::Id(id) => (Some(*id), None, None),
+                Target::Named { namespace, name, .. } => (None, Some(namespace.clone()), Some(name.clone())),
+            };
             constraint_position += 1;
             let constraint = Uuid::now_v7();
             self.rows.constraints.push(ConstraintRow {
@@ -959,32 +1056,37 @@ impl Builder {
                 name: Some(fk_name.clone()),
                 kind: "foreign".into(),
                 expression: None,
-                to_object: Some(target),
+                to_object,
                 on_delete: Some(rule(&first.delete_rule, &what)?.into()),
                 on_update: Some(rule(&first.update_rule, &what)?.into()),
                 enforced: true,
-                // a table left out of the read, by its name: step 3 of task SF-88 (a read of everything holds it)
-                to_namespace: None,
-                to_name: None,
+                to_namespace,
+                to_name,
             });
             for (n, f) in list.iter().enumerate() {
                 let column = self.column(table, &f.column_name, &format!("{what}, foreign key {fk_name}"))?;
-                let to_column = self.column(
-                    target,
-                    &f.referenced_column_name,
-                    &format!(
-                        "{what}, foreign key {fk_name}, referenced table {}",
-                        f.referenced_table_name
+                let (to_column, to_column_name) = match to_object {
+                    Some(target) => (
+                        Some(self.column(
+                            target,
+                            &f.referenced_column_name,
+                            &format!(
+                                "{what}, foreign key {fk_name}, referenced table {}",
+                                f.referenced_table_name
+                            ),
+                        )?),
+                        None,
                     ),
-                )?;
+                    None => (None, Some(f.referenced_column_name.clone())),
+                };
                 self.rows.constraint_columns.push(ConstraintColumnRow {
                     id: Uuid::now_v7(),
                     design: self.design,
                     constraint,
                     position: number(i64::try_from(n + 1).unwrap_or(i64::MAX), &what)?,
                     column,
-                    to_column: Some(to_column),
-                    to_column_name: None,
+                    to_column,
+                    to_column_name,
                 });
             }
         }
@@ -1416,11 +1518,14 @@ impl Builder {
 
     fn role_grants(&mut self, catalog: &Catalog) -> Result<(), EngineError> {
         for e in &catalog.role_edges {
-            let (Some(role), Some(grantee)) = (
-                self.account(&e.from_user, &e.from_host, "a role grant")?,
-                self.account(&e.to_user, &e.to_host, "a role grant")?,
-            ) else {
+            let Some(grantee) = self.account(&e.to_user, &e.to_host, "a role grant")? else {
                 continue;
+            };
+            // the role read, by its id; held and left out, by its user and host
+            let (role, role_user, role_host) = match self.account_ref(&e.from_user, &e.from_host, "a role grant")? {
+                AccountRef::Id(id) => (Some(id), None, None),
+                AccountRef::Named(user, host) => (None, Some(user), Some(host)),
+                AccountRef::System => continue,
             };
             let is_default = catalog.default_roles.iter().any(|d| {
                 d.user == e.to_user
@@ -1432,12 +1537,11 @@ impl Builder {
                 id: Uuid::now_v7(),
                 design: self.design,
                 grantee,
-                role: Some(role),
+                role,
                 admin_option: e.with_admin_option,
                 is_default,
-                // a role left out of the read, by its user and host: step 3 of task SF-88
-                role_user: None,
-                role_host: None,
+                role_user,
+                role_host,
             });
         }
         Ok(())
@@ -1470,7 +1574,6 @@ impl Builder {
             column_name,
             proxied,
             grant_option,
-            // an account left out of the read, by its user and host: step 3 of task SF-88
             proxied_user: None,
             proxied_host: None,
         });
@@ -1609,21 +1712,42 @@ impl Builder {
             let Some(grantee) = self.account(&p.user, &p.host, "a proxy privilege")? else {
                 continue;
             };
-            let Some(proxied) = self.account(&p.proxied_user, &p.proxied_host, "a proxy privilege")? else {
-                continue;
+            // the account proxied, read, by its id; held and left out, by its user and host
+            let named = match self.account_ref(&p.proxied_user, &p.proxied_host, "a proxy privilege")? {
+                AccountRef::Id(proxied) => {
+                    self.push_privilege(
+                        grantee,
+                        "PROXY",
+                        "proxy",
+                        None,
+                        None,
+                        None,
+                        None,
+                        None,
+                        Some(proxied),
+                        p.with_grant,
+                    );
+                    continue;
+                }
+                AccountRef::Named(user, host) => (user, host),
+                AccountRef::System => continue,
             };
-            self.push_privilege(
+            self.rows.mysql_privileges.push(MysqlPrivilegeRow {
+                id: Uuid::now_v7(),
+                design: self.design,
                 grantee,
-                "PROXY",
-                "proxy",
-                None,
-                None,
-                None,
-                None,
-                None,
-                Some(proxied),
-                p.with_grant,
-            );
+                privilege: "PROXY".into(),
+                level: "proxy".into(),
+                database_name: None,
+                object: None,
+                object_name: None,
+                routine_kind: None,
+                column_name: None,
+                proxied: None,
+                grant_option: p.with_grant,
+                proxied_user: Some(named.0),
+                proxied_host: Some(named.1),
+            });
         }
         Ok(())
     }
@@ -1734,10 +1858,11 @@ impl Builder {
         static DOTTED: LazyLock<Regex> = LazyLock::new(|| {
             Regex::new(r"`((?:[^`]|``)*)`\.`((?:[^`]|``)*)`").expect("a pattern written in the source")
         });
-        // a view's reads: each table or view of the catalog it reads
+        // a view's reads: each table or view the server holds that it reads, by its id when it is read, by its name
+        // when it is left out
         for v in &catalog.views {
             let view = self.object(&ObjectKey::database(&v.table_schema, Kind::View, &v.table_name))?;
-            let mut uses: Vec<(Name, Uuid)> = Vec::new();
+            let mut uses: Vec<(Name, Target)> = Vec::new();
             if !catalog.has_view_table_usage {
                 // 5.7: the `db`.`name` pairs of the definition read from outside its database (every name qualified,
                 // its own database's among them) that name a table or view of the catalog
@@ -1751,8 +1876,8 @@ impl Builder {
                             database: found[1].replace("``", "`"),
                             name: found[2].replace("``", "`"),
                         };
-                        if let Some(id) = self.table_or_view(&name.database, &name.name) {
-                            uses.push((name, id));
+                        if let Some(target) = self.relation_target(&name.database, &name.name) {
+                            uses.push((name, target));
                         }
                     }
                 }
@@ -1762,14 +1887,14 @@ impl Builder {
                     .iter()
                     .filter(|u| u.view_schema == v.table_schema && u.view_name == v.table_name)
                 {
-                    // a name that is neither a table nor a view of the catalog is not a dependency
-                    if let Some(id) = self.table_or_view(&u.table_schema, &u.table_name) {
+                    // a name that is neither a table nor a view the server holds is not a dependency
+                    if let Some(target) = self.relation_target(&u.table_schema, &u.table_name) {
                         uses.push((
                             Name {
                                 database: u.table_schema.clone(),
                                 name: u.table_name.clone(),
                             },
-                            id,
+                            target,
                         ));
                     }
                 }
@@ -1779,7 +1904,9 @@ impl Builder {
             self.push_dependencies(
                 view,
                 "reads",
-                uses.into_iter().map(|(_, id)| id).filter(|id| *id != view),
+                uses.into_iter()
+                    .map(|(_, target)| target)
+                    .filter(|target| *target != Target::Id(view)),
             );
         }
         // a MERGE table's tables, in its UNION's order; a table named bare is in the MERGE table's own database
@@ -1798,25 +1925,31 @@ impl Builder {
             let mut targets = Vec::new();
             for u in &show.options.union {
                 let database = u.database.as_deref().unwrap_or(&t.table_schema);
-                targets.push(self.object(&ObjectKey::database(database, Kind::Table, &u.name))?);
+                targets.push(self.target(
+                    &ObjectKey::database(database, Kind::Table, &u.name),
+                    self.held.table(database, &u.name),
+                )?);
             }
             self.push_dependencies(table, "union", targets.into_iter());
         }
         // a routine's libraries, in (database, name) order
         for r in &catalog.routines {
-            let mut libraries: Vec<(Name, Uuid)> = Vec::new();
+            let mut libraries: Vec<(Name, Target)> = Vec::new();
             for l in catalog.routine_libraries.iter().filter(|l| {
                 l.routine_schema == r.routine_schema
                     && l.routine_name == r.routine_name
                     && l.routine_type == r.routine_type
             }) {
-                let id = self.object(&ObjectKey::database(&l.library_schema, Kind::Library, &l.library_name))?;
+                let target = self.target(
+                    &ObjectKey::database(&l.library_schema, Kind::Library, &l.library_name),
+                    self.held.library(&l.library_schema, &l.library_name),
+                )?;
                 libraries.push((
                     Name {
                         database: l.library_schema.clone(),
                         name: l.library_name.clone(),
                     },
-                    id,
+                    target,
                 ));
             }
             if libraries.is_empty() {
@@ -1829,25 +1962,29 @@ impl Builder {
                 Kind::Function
             };
             let routine = self.object(&ObjectKey::database(&r.routine_schema, kind, &r.routine_name))?;
-            self.push_dependencies(routine, "library", libraries.into_iter().map(|(_, id)| id));
+            self.push_dependencies(routine, "library", libraries.into_iter().map(|(_, target)| target));
         }
         Ok(())
     }
 
-    /// Each target of an object, as one thing, in order from 1.
-    fn push_dependencies(&mut self, object: Uuid, as_: &str, targets: impl Iterator<Item = Uuid>) {
-        for (n, uses) in targets.enumerate() {
+    /// Each target of an object, as one thing, in order from 1: by its id when it is read, by its name when it is left
+    /// out.
+    fn push_dependencies(&mut self, object: Uuid, as_: &str, targets: impl Iterator<Item = Target>) {
+        for (n, target) in targets.enumerate() {
+            let (uses, uses_namespace, uses_name, uses_kind) = match target {
+                Target::Id(id) => (Some(id), None, None, None),
+                Target::Named { namespace, name, kind } => (None, Some(namespace), Some(name), Some(kind)),
+            };
             self.rows.dependencies.push(DependencyRow {
                 id: Uuid::now_v7(),
                 design: self.design,
                 object,
-                uses: Some(uses),
+                uses,
                 r#as: as_.to_string(),
                 position: i32::try_from(n + 1).unwrap_or(i32::MAX),
-                // an object left out of the read, by its name: step 3 of task SF-88
-                uses_namespace: None,
-                uses_name: None,
-                uses_kind: None,
+                uses_namespace,
+                uses_name,
+                uses_kind,
             });
         }
     }
@@ -1875,6 +2012,8 @@ mod tests {
                 collation_server: "utf8mb4_0900_ai_ci".into(),
                 lower_case_table_names: 0,
                 sql_mode: String::new(),
+                server_uuid: None,
+                signed_in_as: "root@%".into(),
             },
             version: Version {
                 major: 8,
@@ -1920,6 +2059,7 @@ mod tests {
             character_set_client: "utf8mb4".into(),
             collation_connection: "utf8mb4_0900_ai_ci".into(),
             database_collation: "utf8mb4_unicode_ci".into(),
+            routine_definition: None,
         }
     }
 
@@ -1972,7 +2112,7 @@ mod tests {
                 },
             );
         }
-        let rows = build(&catalog, &identity(), Uuid::now_v7()).expect("rows");
+        let rows = build(&catalog, &Held::of(&catalog), &identity(), Uuid::now_v7()).expect("rows");
         let kinds: Vec<&str> = rows.objects.kind.iter().map(String::as_str).collect();
         assert_eq!(kinds, ["table", "procedure", "function"]);
         let ids = &rows.objects.id;
@@ -2026,7 +2166,8 @@ mod tests {
                 ..TableShow::default()
             },
         );
-        let refused = build(&catalog, &identity(), Uuid::now_v7()).expect_err("a foreign key to nothing");
+        let refused =
+            build(&catalog, &Held::of(&catalog), &identity(), Uuid::now_v7()).expect_err("a foreign key to nothing");
         assert!(refused.to_string().contains("ghost"), "{refused}");
         // a trigger on a table the catalog does not list
         let catalog = Catalog {
@@ -2047,7 +2188,8 @@ mod tests {
             }],
             ..Catalog::default()
         };
-        let refused = build(&catalog, &identity(), Uuid::now_v7()).expect_err("a trigger on nothing");
+        let refused =
+            build(&catalog, &Held::of(&catalog), &identity(), Uuid::now_v7()).expect_err("a trigger on nothing");
         assert!(refused.to_string().contains("missing"), "{refused}");
     }
 
@@ -2082,7 +2224,7 @@ mod tests {
             },
         ];
         catalog.shows.tables.insert(name("shop", "archive_wide"), wide);
-        let rows = build(&catalog, &identity(), Uuid::now_v7()).expect("rows");
+        let rows = build(&catalog, &Held::of(&catalog), &identity(), Uuid::now_v7()).expect("rows");
         let (wide, in_legacy, in_shop) = (
             id_of(&rows, "archive_wide"),
             id_of(&rows, "archive_2018"),
@@ -2195,7 +2337,7 @@ mod tests {
                 ..TableShow::default()
             },
         );
-        let rows = build(&catalog, &identity(), Uuid::now_v7()).expect("rows");
+        let rows = build(&catalog, &Held::of(&catalog), &identity(), Uuid::now_v7()).expect("rows");
         let (sales, named) = (id_of(&rows, "sales"), id_of(&rows, "sales_named"));
         let of = |table: Uuid| -> Vec<(String, Option<Uuid>, Option<String>)> {
             let p = &rows.mysql_partitions;

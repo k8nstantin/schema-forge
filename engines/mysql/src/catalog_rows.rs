@@ -5,14 +5,14 @@
 //! Which sources a server has is decided once, from its version and a probe of `information_schema.COLUMNS` ([`Sources`]),
 //! never by trying a query and failing. Every source is asked with the system databases left out.
 
+use mysql_async::Conn;
 use mysql_async::prelude::{FromRow, Queryable};
-use mysql_async::{Conn, Pool};
 use schema_forge_engine::EngineError;
 
 use crate::show_create_parser::Shows;
 
 /// The databases of the server itself, never a design's.
-const SYSTEM: &str = "('mysql', 'information_schema', 'performance_schema', 'sys')";
+pub(crate) const SYSTEM: &str = "('mysql', 'information_schema', 'performance_schema', 'sys')";
 
 /// The accounts a server ships with, never a design's: root, MySQL's own (`mysql.sys`, `mysql.session`,
 /// `mysql.infoschema`) and Percona Server's (`percona.telemetry`) (quirk server-accounts).
@@ -65,20 +65,27 @@ pub(crate) struct Sources {
 }
 
 impl Sources {
-    /// Asks `information_schema.COLUMNS` for every source this reader may use that a version may lack.
-    pub(crate) async fn probe(conn: &mut Conn) -> Result<Sources, EngineError> {
+    /// The statement [`Sources::probe`] sends.
+    pub(crate) fn statement() -> String {
         const INFORMATION_SCHEMA: &str = "'SCHEMATA', 'COLUMNS', 'STATISTICS', 'ROUTINES', 'TABLE_CONSTRAINTS', \
             'SCHEMATA_EXTENSIONS', 'CHECK_CONSTRAINTS', 'VIEW_TABLE_USAGE', 'LIBRARIES', 'ROUTINE_LIBRARIES', \
             'INNODB_TABLESPACES', 'INNODB_SYS_TABLESPACES', 'ST_SPATIAL_REFERENCE_SYSTEMS', 'RESOURCE_GROUPS', \
-            'COMPRESSION_DICTIONARY', 'XTRADB_ZIP_DICT'";
+            'COMPRESSION_DICTIONARY', 'XTRADB_ZIP_DICT', 'COMPRESSION_DICTIONARY_TABLES', 'XTRADB_ZIP_DICT_COLS'";
         const MYSQL: &str = "'role_edges', 'default_roles', 'component'";
-        let sql = format!(
+        format!(
             "SELECT TABLE_SCHEMA AS table_schema, TABLE_NAME AS table_name, COLUMN_NAME AS column_name \
              FROM information_schema.COLUMNS \
              WHERE (TABLE_SCHEMA = 'information_schema' AND TABLE_NAME IN ({INFORMATION_SCHEMA})) \
                 OR (TABLE_SCHEMA = 'mysql' AND TABLE_NAME IN ({MYSQL}))"
-        );
-        let seen: Vec<Seen> = conn.query(sql).await.map_err(crate::server_reader::source)?;
+        )
+    }
+
+    /// Asks `information_schema.COLUMNS` for every source this reader may use that a version may lack.
+    pub(crate) async fn probe(conn: &mut Conn) -> Result<Sources, EngineError> {
+        let seen: Vec<Seen> = conn
+            .query(Sources::statement())
+            .await
+            .map_err(crate::server_reader::source)?;
         Ok(Sources {
             seen: seen
                 .into_iter()
@@ -154,6 +161,44 @@ impl Sources {
     fn resource_groups(&self) -> bool {
         self.table("information_schema", "RESOURCE_GROUPS")
     }
+
+    /// The compressed columns and their dictionaries, for the inventory alone (Percona asks SUPER of both sources):
+    /// `COMPRESSION_DICTIONARY_TABLES` (Percona 8.0 and later: its schema, table, column and dictionary by name, seen
+    /// on a live Percona Server 8.0, 2026-12-01), or `XTRADB_ZIP_DICT_COLS` (Percona 5.7: a table's InnoDB id, a
+    /// column's position and a dictionary's id, joined to `INNODB_SYS_TABLES`, whose `NAME` is `database/table`,
+    /// `INNODB_SYS_COLUMNS` and `XTRADB_ZIP_DICT`, seen on a live Percona Server 5.7, 2026-12-01).
+    pub(crate) fn compressed_columns(&self) -> Option<String> {
+        if self.table("information_schema", "COMPRESSION_DICTIONARY_TABLES") {
+            Some(
+                "SELECT TABLE_SCHEMA AS table_schema, TABLE_NAME AS table_name, COLUMN_NAME AS column_name, \
+                 DICT_NAME AS dict_name FROM information_schema.COMPRESSION_DICTIONARY_TABLES \
+                 ORDER BY TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME"
+                    .to_string(),
+            )
+        } else if self.table("information_schema", "XTRADB_ZIP_DICT_COLS") {
+            Some(
+                "SELECT SUBSTRING_INDEX(t.NAME, '/', 1) AS table_schema, \
+                 SUBSTRING(t.NAME, LOCATE('/', t.NAME) + 1) AS table_name, col.NAME AS column_name, \
+                 d.name AS dict_name FROM information_schema.XTRADB_ZIP_DICT_COLS c \
+                 JOIN information_schema.INNODB_SYS_TABLES t ON t.TABLE_ID = c.table_id \
+                 JOIN information_schema.INNODB_SYS_COLUMNS col ON col.TABLE_ID = c.table_id AND col.POS = c.column_pos \
+                 JOIN information_schema.XTRADB_ZIP_DICT d ON d.id = c.dict_id \
+                 ORDER BY table_schema, table_name, column_name"
+                    .to_string(),
+            )
+        } else {
+            None
+        }
+    }
+}
+
+/// A compressed column and its dictionary (Percona), for the inventory.
+#[derive(Clone, Debug, FromRow)]
+pub(crate) struct CompressedColumn {
+    pub table_schema: String,
+    pub table_name: String,
+    pub column_name: String,
+    pub dict_name: String,
 }
 
 // --- the structs: one per source ----------------------------------------------------------------------------------------
@@ -276,6 +321,9 @@ pub(crate) struct View {
     pub check_option: String,
     pub character_set_client: String,
     pub collation_connection: String,
+    /// `VIEW_DEFINITION`, every name qualified by its database (seen on a live 5.7, 2026-12-01): for the inventory's
+    /// needs, never stored (the definition stored is `SHOW CREATE VIEW`'s).
+    pub view_definition: Option<String>,
 }
 
 /// `information_schema.VIEW_TABLE_USAGE` (8.0.13 and later).
@@ -303,6 +351,9 @@ pub(crate) struct Routine {
     pub character_set_client: String,
     pub collation_connection: String,
     pub database_collation: String,
+    /// `ROUTINE_DEFINITION`: NULL where the account may not read it; for the inventory's needs and the rights step,
+    /// never stored (the body stored is `SHOW CREATE`'s).
+    pub routine_definition: Option<String>,
 }
 
 /// `information_schema.PARAMETERS`, of routines' parameters (not a function's return).
@@ -461,6 +512,11 @@ pub(crate) struct ColumnPrivilege {
 pub(crate) struct UserAccount {
     pub user: String,
     pub host: String,
+    /// Locked, its password expired and no hash: what `CREATE ROLE` makes, read from the columns `SHOW CREATE USER`
+    /// prints those from (`account_locked`, `password_expired`, `authentication_string`: the grant tables of the
+    /// manual; seen on a live Percona Server 8.0, 2026-12-01), so a role is told from an account before `SHOW CREATE
+    /// USER` is asked, as [`crate::show_create_parser::AccountShow::is_role`] tells it after.
+    pub role_like: bool,
 }
 
 /// `mysql.role_edges` (8.0 and later).
@@ -711,7 +767,8 @@ impl Queries {
             views: format!(
                 "SELECT TABLE_SCHEMA AS table_schema, TABLE_NAME AS table_name, DEFINER AS definer, \
                  SECURITY_TYPE AS security_type, CHECK_OPTION AS check_option, \
-                 CHARACTER_SET_CLIENT AS character_set_client, COLLATION_CONNECTION AS collation_connection \
+                 CHARACTER_SET_CLIENT AS character_set_client, COLLATION_CONNECTION AS collation_connection, \
+                 VIEW_DEFINITION AS view_definition \
                  FROM information_schema.VIEWS WHERE TABLE_SCHEMA NOT IN {SYSTEM} ORDER BY TABLE_SCHEMA, TABLE_NAME"
             ),
             view_table_usage: sources.view_table_usage().then(|| {
@@ -727,7 +784,7 @@ impl Queries {
                  SECURITY_TYPE AS security_type, DEFINER AS definer, {language} AS external_language, \
                  SQL_MODE AS sql_mode, ROUTINE_COMMENT AS routine_comment, \
                  CHARACTER_SET_CLIENT AS character_set_client, COLLATION_CONNECTION AS collation_connection, \
-                 DATABASE_COLLATION AS database_collation \
+                 DATABASE_COLLATION AS database_collation, ROUTINE_DEFINITION AS routine_definition \
                  FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA NOT IN {SYSTEM} \
                  ORDER BY ROUTINE_SCHEMA, ROUTINE_TYPE, ROUTINE_NAME"
             ),
@@ -844,7 +901,9 @@ impl Queries {
                 FROM information_schema.COLUMN_PRIVILEGES"
                 .to_string(),
             accounts: format!(
-                "SELECT User AS user, Host AS host FROM mysql.user WHERE NOT {SYSTEM_ACCOUNTS} ORDER BY User, Host"
+                "SELECT User AS user, Host AS host, \
+                 (account_locked = 'Y' AND password_expired = 'Y' AND authentication_string = '') AS role_like \
+                 FROM mysql.user WHERE NOT {SYSTEM_ACCOUNTS} ORDER BY User, Host"
             ),
             role_edges: sources.roles().then(|| {
                 "SELECT FROM_USER AS from_user, FROM_HOST AS from_host, TO_USER AS to_user, TO_HOST AS to_host, \
@@ -878,16 +937,4 @@ impl Queries {
             }),
         }
     }
-}
-
-/// Asks one source: a connection of the pool for one statement, its rows typed. A source this server lacks gives none.
-pub(crate) async fn fetch<T: FromRow + Send + 'static>(
-    pool: &Pool,
-    sql: Option<&String>,
-) -> Result<Vec<T>, EngineError> {
-    let Some(sql) = sql else {
-        return Ok(Vec::new());
-    };
-    let mut conn = pool.get_conn().await.map_err(crate::server_reader::source)?;
-    conn.query(sql.as_str()).await.map_err(crate::server_reader::source)
 }

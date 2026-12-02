@@ -50,7 +50,15 @@ impl Engine for Writer {
     async fn probe(&self, _: &Store, _: &Source) -> Result<Probe, EngineError> {
         Err(EngineError::Unsupported("the test's engine reads nothing".into()))
     }
-    async fn import(&self, _: &Store, _: &Source, _: Uuid, _: Uuid) -> Result<ImportReport, EngineError> {
+    async fn import(
+        &self,
+        _: &Store,
+        _: &Source,
+        _: &schema_forge_engine::ReadScope,
+        _: &dyn schema_forge_engine::ReadProgress,
+        _: Uuid,
+        _: Uuid,
+    ) -> Result<ImportReport, EngineError> {
         Err(EngineError::Unsupported("the test's engine reads nothing".into()))
     }
     async fn write(&self, _: &Store, _: Uuid) -> Result<String, EngineError> {

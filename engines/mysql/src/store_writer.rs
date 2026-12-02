@@ -3,16 +3,19 @@
 //! `begin_operation`'s two, however many objects.
 //!
 //! The closure builds nothing: it binds vectors built before it, so a retry after a serialization failure runs only the
-//! inserts again. Before anything is sent, a table whose columns differ in length is an error naming it (`unnest` pads
-//! a shorter array with nulls, so an unevenly built table would be stored wrong without a word); a refusal of the
-//! store names the table it was storing, its SQLSTATE kept so a collision is still retried.
+//! inserts again, each told to the read's store step and counted again as it is sent. Before anything is sent, a table
+//! whose columns differ in length is an error naming it (`unnest` pads a shorter array with nulls, so an unevenly built
+//! table would be stored wrong without a word); a refusal of the store names the table it was storing, its SQLSTATE
+//! kept so a collision is still retried.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use schema_forge_engine::EngineError;
 use schema_forge_store::{Account, Store, StoreError, begin_operation};
 use uuid::Uuid;
 
+use crate::server_reader::Told;
 use crate::store_rows::Rows;
 
 /// A refusal of the store, with the table that was being stored named in its message.
@@ -42,24 +45,41 @@ pub(crate) async fn store_rows(
     design: Uuid,
     turn: Uuid,
     summary: &str,
+    told: &Told<'_>,
 ) -> Result<usize, EngineError> {
     // a table built unevenly is refused here, before a connection is used
     let statements = rows.statements()?;
-    let sent = statements.len() + 2;
+    // every attempt's statements counted, a retry's again; read once the write is done with the closure
+    let sent = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&sent);
     let summary = summary.to_string();
-    store
-        .write(account, async move |tx| {
-            begin_operation(tx, design, turn, "import", &summary).await?;
-            for statement in &statements {
-                let params = (statement.params)(&rows);
-                tx.execute(statement.sql.as_str(), &params)
-                    .await
-                    .map_err(|e| naming(statement.table, StoreError::from(e)))?;
-            }
-            Ok(())
-        })
-        .await?;
-    Ok(sent)
+    // each statement told as it is sent, a retry's again: the store's retrying closure holds nothing borrowed, or its
+    // future is not Send (rust-lang/rust#100013), so it hands each statement to a channel that never fills, and the step
+    // tells them while the write runs; the channel closes when the write is done with the closure
+    let (said, mut heard) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let write = store.write(account, async move |tx| {
+        // begin_operation's two statements, counted as it is called (one it refuses at its first is counted two: the
+        // attempt then fails, and is run again or ends the write in an error)
+        counted.fetch_add(2, Ordering::Relaxed);
+        begin_operation(tx, design, turn, "import", &summary).await?;
+        for statement in &statements {
+            let _ = said.send(statement.sql.clone());
+            counted.fetch_add(1, Ordering::Relaxed);
+            let params = (statement.params)(&rows);
+            tx.execute(statement.sql.as_str(), &params)
+                .await
+                .map_err(|e| naming(statement.table, StoreError::from(e)))?;
+        }
+        Ok(())
+    });
+    let tell = async {
+        while let Some(statement) = heard.recv().await {
+            told.sent(&statement);
+        }
+    };
+    let (written, ()) = tokio::join!(write, tell);
+    written?;
+    Ok(sent.load(Ordering::Relaxed))
 }
 
 #[cfg(test)]
@@ -561,6 +581,7 @@ pub(crate) mod tests {
             design.id.0,
             turn.id.0,
             "imported 8.0.46 from a test",
+            &crate::server_reader::Told::start(&schema_forge_engine::NoProgress, crate::server_reader::STORE),
         )
         .await
         .expect("stored");

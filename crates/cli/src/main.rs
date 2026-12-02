@@ -10,7 +10,9 @@ use std::time::Duration;
 use anyhow::{Context, anyhow};
 use clap::{Parser, Subcommand};
 use schema_forge_core::{Cortex, NewDesign, Turn, TurnKind};
-use schema_forge_engine::{Engine, ImportReport, Registry, Source};
+use schema_forge_engine::{
+    Engine, EnvironmentSecrets, ImportReport, Kept, Location, NoProgress, ReadScope, Registry, Source,
+};
 use schema_forge_engine_mysql::Mysql;
 use schema_forge_store::{Account, Accounts, Endpoint, Store, Tls, Verdict, built_objects};
 
@@ -142,19 +144,15 @@ async fn main() -> ExitCode {
                 ImportRequest {
                     name: design,
                     flavor,
+                    // the address as given, which only the engine parses; its password read from the variable named,
+                    // by the engine, when it opens the connection
                     source: Source {
-                        url: source,
-                        password: match password_env {
-                            Some(variable) => match std::env::var(&variable) {
-                                Ok(password) => password,
-                                Err(e) => {
-                                    println!("FAIL  the environment variable {variable}: {e}");
-                                    return ExitCode::FAILURE;
-                                }
-                            },
-                            None => String::new(),
+                        location: Location::Address {
+                            address: source,
+                            password: password_env.map(|name| Kept::Env { name }),
+                            tls,
                         },
-                        tls,
+                        secrets: std::sync::Arc::new(EnvironmentSecrets),
                         connections: connections.max(1),
                     },
                     pause: Duration::from_millis(500),
@@ -299,7 +297,14 @@ async fn run_import(cortex: &Cortex, engine: &dyn Engine, request: &ImportReques
     let report = match cortex
         .holding(
             &turn,
-            engine.import(cortex.store(), &request.source, design.id.0, turn.id.0),
+            engine.import(
+                cortex.store(),
+                &request.source,
+                &ReadScope::everything(),
+                &NoProgress,
+                design.id.0,
+                turn.id.0,
+            ),
         )
         .await
     {
@@ -559,9 +564,19 @@ mod tests {
             Ok(Probe {
                 version: "8.0".into(),
                 flavor: "mysql".into(),
+                identity: None,
+                account: "nobody@%".into(),
             })
         }
-        async fn import(&self, store: &Store, _: &Source, _: Uuid, turn: Uuid) -> Result<ImportReport, EngineError> {
+        async fn import(
+            &self,
+            store: &Store,
+            _: &Source,
+            _: &ReadScope,
+            _: &dyn schema_forge_engine::ReadProgress,
+            _: Uuid,
+            turn: Uuid,
+        ) -> Result<ImportReport, EngineError> {
             match self.0 {
                 Imports::Fails => Err(EngineError::Source("the server went away".into())),
                 Imports::EndsTheTurn => {
@@ -620,9 +635,12 @@ mod tests {
             name: name.into(),
             flavor: None,
             source: Source {
-                url: "mysql://nobody@127.0.0.1:1".into(),
-                password: String::new(),
-                tls: false,
+                location: Location::Address {
+                    address: "mysql://nobody@127.0.0.1:1".into(),
+                    password: None,
+                    tls: false,
+                },
+                secrets: std::sync::Arc::new(EnvironmentSecrets),
                 connections: 1,
             },
             pause: Duration::from_millis(10),
