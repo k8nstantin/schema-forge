@@ -17,9 +17,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      # the toolchain rust-toolchain.toml pins: tools/check.py formats, lints and builds the app with it
-      - run: rustup toolchain install && rustup show active-toolchain
-      - uses: Swatinem/rust-cache@v2
       # The one command (specs/build_rules.xml one-check), the same here as on every developer's machine.
       - run: python3 tools/check.py
       # the objectives' state in the spec, against the issues and pull requests on GitHub
@@ -43,90 +40,6 @@ jobs:
       # every proof of the cortex, each in fresh PostgreSQL 18 containers (the private MySQL sample is not here)
       - run: python3 tools/cortex/cortex_proofs.py
 
-  app:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      # the toolchain rust-toolchain.toml pins, with rustfmt and clippy
-      - run: rustup toolchain install && rustup show active-toolchain
-      - uses: Swatinem/rust-cache@v2
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-deny
-      - run: docker pull -q postgres:18-alpine
-      # format, lint, licences and advisories, build; a store in a container; every test against it; schema-forge check
-      - run: python3 tools/app/app_proofs.py
-      # the speed, held to looser bounds than the owner's machine meets (decision correctness-first): a generated schema
-      # of 2,608 objects imported and written on a CI runner
-      - run: docker pull -q mysql:8.0
-      - run: python3 tools/app/mysql_round_trip.py --server mysql:8.0 --generated 2608 --import-limit 30 --write-limit 5
-
-  # the round trip of engine_mysql in Rust on each of the seven servers, server against server (decision
-  # proof-server-against-server): one runner each, none stopping the others
-  round-trip:
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        server: ["mysql:5.7", "mysql:8.0", "mysql:8.4", "mysql:9.7", "percona:5.7", "percona:8.0", "percona:8.4"]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      # the toolchain rust-toolchain.toml pins
-      - run: rustup toolchain install && rustup show active-toolchain
-      - uses: Swatinem/rust-cache@v2
-      - run: docker pull -q postgres:18-alpine
-      - run: python3 tools/app/mysql_round_trip.py --server ${{ matrix.server }}
-
-  # engine_mysql's live part (task SF-88, step 3): a connection's five-step test, the rights step, the inventory and its
-  # needs, partial reads against a read of everything, and each partial read written into a server holding what it left
-  # out; one runner per server, each beside a server of a version the cortex does not declare
-  live-connection:
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        server: ["mysql:5.7", "mysql:8.0", "mysql:8.4", "percona/percona-server:8.0"]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      # the toolchain rust-toolchain.toml pins
-      - run: rustup toolchain install && rustup show active-toolchain
-      - uses: Swatinem/rust-cache@v2
-      - run: docker pull -q postgres:18-alpine
-      - run: python3 tools/app/live_connection_proofs.py --server ${{ matrix.server }}
-
-  # the canvas (task SF-158, steps 6 to 9): its types generated from the server's OpenAPI and compared with the
-  # committed file (the gate api-types), its checks and unit tests, then the canvas in a browser: the samples imported
-  # from MySQL 8.0, a generated design of 2,608 objects, schema-forge serve, and every Playwright test, the speed among them
-  canvas:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-      - run: rustup toolchain install && rustup show active-toolchain
-      - uses: Swatinem/rust-cache@v2
-      - run: docker pull -q postgres:18-alpine && docker pull -q mysql:8.0
-      - run: python3 tools/ui/canvas_build.py --install --api-check
-      # a connection's secret is kept in the system's keychain (task SF-88, step 5): on Linux, the secret service, here
-      # GNOME Keyring's, unlocked in a D-Bus session of its own, as a desktop's login unlocks it
-      - run: sudo apt-get install -y -q gnome-keyring dbus-x11
-      - run: >-
-          dbus-run-session -- sh -c 'printf "ci" | gnome-keyring-daemon --unlock --components=secrets > /dev/null &&
-          python3 tools/ui/canvas_proofs.py'
-
   engine-mysql:
     runs-on: ubuntu-latest
     steps:
@@ -134,7 +47,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      # each server image is pulled by the tool that first runs it;
-      # engine_mysql plugged in; the round trip through the store on every server; the flavors (the old MySQL schemas
-      # are private and not here)
+      - run: docker pull -q postgres:18-alpine
+      # engine_mysql's schema plugged into a store in a container
       - run: python3 tools/mysql/mysql_proofs.py

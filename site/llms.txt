@@ -35,4 +35,5 @@ Start with the brief for coding agents: https://k8nstantin.github.io/schema-forg
 - [docs/market_scan.xml](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/market_scan.xml)
 - [docs/mysql_engine.xml](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/mysql_engine.xml)
 - [docs/postgres_store.xml](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/postgres_store.xml)
+- [docs/ui_screens.xml](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/ui_screens.xml)
 - [docs/writing-an-engine.xml](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/writing-an-engine.xml)

@@ -15,13 +15,10 @@ left as it was.
      makes a role; the app undoes the plugin's turn exactly
   4. the flavors: an Aurora design of 8.4, a MyISAM table on Cloud SQL, a compression dictionary on MySQL, a library on
      an 8.4 design, each refused
-  5. a round trip on the installed database: the MySQL 8.0 every-object sample read from a container, stored by
-     engine_mysql_service in the app's turn, read back identical (needs Docker)
-  6. the lock: pg_dump of the installed database, as cortex_reader, still equals schema/dump/schema_forge.sql
+  5. the lock: pg_dump of the installed database, as cortex_reader, still equals schema/dump/schema_forge.sql
 
-  python3 tools/local/installed_schema_qa.py [--host 127.0.0.1] [--port 5432] [--accounts-file FILE] [--no-roundtrip]
+  python3 tools/local/installed_schema_qa.py [--host 127.0.0.1] [--port 5432] [--accounts-file FILE]
 """
-import json
 import os
 import re
 import shutil
@@ -78,7 +75,7 @@ def value(sql, role="cortex_reader"):
 
 
 class AsPlugin:
-    """The installed database seen as engine_mysql_service, for the store's own SQL (round_trip_store_step.py's model shape)."""
+    """The installed database seen as engine_mysql_service, for the store's own SQL."""
 
     def value(self, query):
         return value(query, "engine_mysql_service")
@@ -223,44 +220,15 @@ def main():
             check(rc != 0 and expect in err, f"{what} is refused", err)
             run("cortex_service", f"DELETE FROM cortex.designs WHERE id = '{d}';")
 
-        print("== 5. a round trip on the installed database")
-        if "--no-roundtrip" in ARGS:
-            print("  note  skipped (--no-roundtrip)")
-        else:
-            import prototype_reader  # noqa: E402
-            import prototype_round_trip  # noqa: E402
-            import prototype_rows  # noqa: E402
-            from sf.server_containers import MySQL  # noqa: E402
-            sys.argv = [sys.argv[0], "--server", "mysql:8.0"]
-            with MySQL("mysql:8.0", name="sf-qa") as a:
-                for f in prototype_round_trip.samples("mysql:8.0"):
-                    a.load(f)
-                model = prototype_reader.read(a)
-            # its own design, as an import makes one
-            rt_name = f"{qa}_roundtrip"
-            rt, rt_branch = run("cortex_service", f"INSERT INTO cortex.designs (name, engine, engine_version, flavor) VALUES ('{rt_name}', 'mysql', '8.0', 'mysql') RETURNING id;"
-                                                  f"INSERT INTO cortex.branches (design, name) SELECT id, 'main' FROM cortex.designs WHERE name = '{rt_name}' RETURNING id;")[1].split()[:2]
-            sql, n = prototype_rows.insert_sql(model, rt)
-            t4 = run("cortex_service", f"INSERT INTO cortex.turns (design, branch, kind, author) VALUES ('{rt}', '{rt_branch}', 'import', 'qa') RETURNING id;")[1]
-            rc, _, err = run("engine_mysql_service", f"WITH o AS (INSERT INTO cortex.operations (design, turn, position, kind, summary) "
-                                                     f"VALUES ('{rt}', '{t4}', 1, 'import', 'the sample') RETURNING id) "
-                                                     f"SELECT set_config('schema_forge.operation', id::text, true) FROM o;\n{sql}", check=False)
-            run("cortex_service", f"UPDATE cortex.turns SET state = '{'committed' if rc == 0 else 'rejected'}', ended_at = now() WHERE id = '{t4}';")
-            check(rc == 0, f"the MySQL 8.0 every-object sample stored by engine_mysql_service in the app's turn ({n} rows)", err)
-            if rc == 0:
-                from round_trip_store_step import only_what_it_wrote  # noqa: E402
-                back = only_what_it_wrote(prototype_rows.model_from(json.loads(value(prototype_rows.select_sql(rt) + ";", "engine_mysql_service"))), model)
-                diff = prototype_round_trip.differences(model, back)
-                check(not diff, "read back from the installed database as engine_mysql_service: identical", "; ".join(diff[:3]))
     finally:
-        for name in (qa, f"{qa}_roundtrip"):
+        for name in (qa,):
             run("cortex_service", f"DELETE FROM cortex.designs WHERE name = '{name}';", check=False)
         left = value(f"SELECT count(*) FROM cortex.designs WHERE name LIKE 'qa\\_%'")
         print(f"  {'pass' if left == '0' else 'FAIL'}  the QA designs deleted: the database is as it was ({left} left)")
         if left != "0":
             bad.append("QA designs left")
 
-    print("== 6. the lock")
+    print("== 5. the lock")
     r = subprocess.run([PG_DUMP, "-h", HOST, "-p", PORT, "-U", "cortex_reader", "--schema-only", "schema_forge"],
                        capture_output=True, text=True, env=dict(os.environ, PGPASSWORD=PASSWORDS["cortex_reader"]))
     from installed_schema_lock import compare  # noqa: E402

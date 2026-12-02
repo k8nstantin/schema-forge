@@ -1,0 +1,2985 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-lens="telemetry" data-notes="show">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SchemaForge — Cut 1 V2 Interactive UI &amp; Rich Metadata Showcase (23 Screens)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+<style>
+  /* ==========================================================================
+     1. DESIGN TOKENS — STRICTLY HONORING docs/ui_screens.xml + V2 ELEVATION
+     ========================================================================== */
+  :root, html[data-theme="light"] {
+    --bg:           #F8F4FB;
+    --surface:      #FFFFFF;
+    --raised:       #FBF8FD;
+    --glass:        rgba(255, 255, 255, 0.88);
+    --ink:          #1F062A;
+    --ink-2:        #4A3556;
+    --muted:        #766083;
+    --border:       rgba(31, 6, 42, 0.12);
+    --border-strong:rgba(31, 6, 42, 0.24);
+    --accent:       #9500BF;
+    --accent-2:     #6F0090;
+    --accent-soft:  rgba(149, 0, 191, 0.10);
+    --accent-glow:  rgba(149, 0, 191, 0.22);
+    --engine:       #0E7C86;
+    --engine-soft:  rgba(14, 124, 134, 0.11);
+    --log:          #8A5A00;
+    --log-soft:     rgba(138, 90, 0, 0.12);
+    --crit:         #B42318;
+    --crit-soft:    rgba(180, 35, 24, 0.11);
+    --ok:           #0F7B4C;
+    --ok-soft:      rgba(15, 123, 76, 0.12);
+    --shadow-sm:    0 2px 6px rgba(31, 6, 42, 0.05);
+    --shadow:       0 8px 28px rgba(31, 6, 42, 0.08), 0 1px 3px rgba(31, 6, 42, 0.05);
+    --shadow-lg:    0 18px 46px rgba(31, 6, 42, 0.16);
+    --stage-grid:   rgba(31, 6, 42, 0.07);
+  }
+  html[data-theme="dark"] {
+    --bg:           #1F062A;
+    --surface:      #2A0F38;
+    --raised:       #331545;
+    --glass:        rgba(42, 15, 56, 0.88);
+    --ink:          #FFFFFF;
+    --ink-2:        #E3D4EC;
+    --muted:        #B39BC2;
+    --border:       rgba(255, 255, 255, 0.12);
+    --border-strong:rgba(255, 255, 255, 0.25);
+    --accent:       #CC66FF;
+    --accent-2:     #9500BF;
+    --accent-soft:  rgba(204, 102, 255, 0.15);
+    --accent-glow:  rgba(204, 102, 255, 0.30);
+    --engine:       #4FD1C5;
+    --engine-soft:  rgba(79, 209, 197, 0.15);
+    --log:          #E8B04A;
+    --log-soft:     rgba(232, 176, 74, 0.16);
+    --crit:         #F97066;
+    --crit-soft:    rgba(249, 112, 102, 0.16);
+    --ok:           #34D399;
+    --ok-soft:      rgba(52, 211, 153, 0.15);
+    --shadow-sm:    0 2px 8px rgba(0, 0, 0, 0.25);
+    --shadow:       0 10px 32px rgba(0, 0, 0, 0.42), 0 1px 3px rgba(0, 0, 0, 0.3);
+    --shadow-lg:    0 22px 58px rgba(0, 0, 0, 0.65);
+    --stage-grid:   rgba(255, 255, 255, 0.07);
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--bg); color: var(--ink);
+    font: 14px/1.5 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  h1, h2, h3, h4, .brand, .display {
+    font-family: 'Space Grotesk', sans-serif;
+    letter-spacing: -0.02em; margin: 0;
+  }
+  code, pre, .mono {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12.5px;
+  }
+
+  /* Telemetry Lens Visibility Controller */
+  html[data-lens="definitions"] .tele-only { display: none !important; }
+  html[data-notes="hide"] .v2-note-banner { display: none !important; }
+
+  /* ==========================================================================
+     2. TOP SHOWCASE STUDIO BAR (SCREEN SWITCHER + LENS + THEME + CMD PALETTE)
+     ========================================================================== */
+  .studio-bar {
+    position: sticky; top: 0; z-index: 200;
+    background: var(--glass);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--border);
+    padding: 8px 16px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .studio-top {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  }
+  .studio-badge {
+    display: inline-flex; align-items: center; gap: 7px;
+    padding: 4px 10px; border-radius: 999px;
+    background: var(--accent-soft); color: var(--accent);
+    font-weight: 700; font-size: 12px; letter-spacing: 0.02em;
+    border: 1px solid var(--accent-glow);
+  }
+  .studio-title {
+    font-family: 'Space Grotesk', sans-serif;
+    font-weight: 700; font-size: 14px;
+  }
+  .studio-controls {
+    margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  }
+  .seg-group {
+    display: inline-flex; align-items: center;
+    background: var(--bg); border: 1px solid var(--border);
+    border-radius: 8px; padding: 2px; gap: 2px;
+  }
+  .seg-btn {
+    border: 0; background: transparent; color: var(--ink-2);
+    padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 600;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+    transition: all 0.15s ease;
+  }
+  .seg-btn:hover { color: var(--ink); }
+  .seg-btn.active {
+    background: var(--surface); color: var(--accent);
+    box-shadow: var(--shadow-sm);
+  }
+  .seg-btn.tele-active.active {
+    background: var(--engine-soft); color: var(--engine);
+  }
+
+  .studio-nav {
+    display: flex; align-items: center; gap: 4px;
+    overflow-x: auto; padding-bottom: 2px;
+    scrollbar-width: thin;
+  }
+  .studio-nav a {
+    font-size: 11.5px; padding: 4px 8px; border-radius: 6px;
+    color: var(--ink-2); text-decoration: none; white-space: nowrap;
+    border: 1px solid transparent; transition: all 0.12s ease;
+    display: inline-flex; align-items: center; gap: 4px;
+  }
+  .studio-nav a .s-num {
+    font-family: 'JetBrains Mono', monospace; font-size: 10.5px; opacity: 0.7;
+  }
+  .studio-nav a:hover { background: var(--raised); color: var(--ink); border-color: var(--border); }
+  .studio-nav a.current {
+    background: var(--accent); color: #FFFFFF; font-weight: 600;
+    box-shadow: 0 2px 8px var(--accent-glow);
+  }
+  html[data-theme="dark"] .studio-nav a.current { color: #1F062A; }
+
+  /* ==========================================================================
+     3. SCREEN CONTAINER & V2 DESIGN CALLOUT BANNER
+     ========================================================================== */
+  main { padding: 18px 20px 64px; max-width: 1440px; margin: 0 auto; }
+  section.screen { display: none; animation: fadeIn 0.18s ease-out; }
+  section.screen.active { display: block; }
+  body.show-all section.screen { display: block; margin-bottom: 42px; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
+
+  .screen-meta-bar {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; margin-bottom: 8px; padding: 0 4px;
+  }
+  .screen-meta-left {
+    display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--muted);
+  }
+  .screen-meta-left .num {
+    font-family: 'JetBrains Mono', monospace; font-weight: 700;
+    padding: 2px 8px; border-radius: 99px;
+    background: var(--accent-soft); color: var(--accent);
+  }
+  .screen-meta-left .title { font-weight: 700; color: var(--ink); font-size: 14px; }
+
+  .v2-note-banner {
+    background: linear-gradient(90deg, var(--accent-soft), var(--engine-soft));
+    border: 1px solid var(--border-strong);
+    border-left: 4px solid var(--accent);
+    border-radius: 10px;
+    padding: 10px 14px;
+    margin-bottom: 12px;
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 14px;
+    font-size: 12.5px; color: var(--ink-2);
+  }
+  .v2-note-banner strong { color: var(--ink); }
+  .v2-tag {
+    display: inline-block; padding: 1px 7px; border-radius: 4px;
+    background: var(--surface); color: var(--accent);
+    font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 600;
+    margin-right: 6px; border: 1px solid var(--border);
+  }
+
+  /* ==========================================================================
+     4. APPLICATION FRAME & TOPBAR / SUBBAR / BREADCRUMBS
+     ========================================================================== */
+  .frame {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    box-shadow: var(--shadow);
+    overflow: hidden;
+    min-height: 600px;
+    display: flex; flex-direction: column;
+    position: relative;
+  }
+  .topbar {
+    height: 54px; padding: 0 18px;
+    display: flex; align-items: center; gap: 12px;
+    border-bottom: 1px solid var(--border);
+    background: var(--raised);
+  }
+  .brand-lockup {
+    display: inline-flex; align-items: center; gap: 10px;
+    font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 16px;
+    color: var(--ink); text-decoration: none; cursor: pointer;
+  }
+  .brand-mark {
+    width: 26px; height: 26px; border-radius: 7px;
+    background: linear-gradient(135deg, var(--accent), var(--engine));
+    display: inline-flex; align-items: center; justify-content: center;
+    color: #fff; font-size: 13px; font-weight: 800;
+    box-shadow: 0 2px 8px var(--accent-glow);
+  }
+  .crumbs {
+    display: flex; align-items: center; gap: 6px;
+    color: var(--ink-2); font-size: 13px; flex-wrap: wrap;
+  }
+  .crumbs a, .crumbs .crumb-link {
+    color: var(--ink-2); text-decoration: none; cursor: pointer;
+    padding: 3px 6px; border-radius: 6px; transition: background 0.12s;
+  }
+  .crumbs a:hover, .crumbs .crumb-link:hover {
+    background: var(--accent-soft); color: var(--accent);
+  }
+  .crumbs .sep { color: var(--muted); opacity: 0.6; }
+  .crumbs .here {
+    color: var(--ink); font-weight: 600;
+    padding: 3px 8px; border-radius: 6px; background: var(--surface);
+    border: 1px solid var(--border);
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .topbar .spacer { flex: 1; }
+
+  .subbar {
+    min-height: 46px; padding: 6px 18px;
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+  }
+
+  /* ==========================================================================
+     5. INTERACTIVE CONTROLS (BUTTONS, CHIPS, TABS, INPUTS, BADGES)
+     ========================================================================== */
+  .btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 6px 12px; border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--surface); color: var(--ink);
+    font-size: 13px; font-weight: 500; cursor: pointer;
+    text-decoration: none; white-space: nowrap;
+    transition: all 0.14s ease;
+    font-family: inherit;
+  }
+  .btn:hover {
+    border-color: var(--accent); background: var(--raised);
+    transform: translateY(-1px);
+  }
+  .btn:active { transform: translateY(0); }
+  .btn.primary {
+    background: var(--accent); color: #FFFFFF;
+    border-color: var(--accent); font-weight: 600;
+    box-shadow: 0 2px 10px var(--accent-glow);
+  }
+  html[data-theme="dark"] .btn.primary { color: #1F062A; }
+  .btn.primary:hover { filter: brightness(1.08); }
+  .btn.danger {
+    background: var(--crit); color: #FFFFFF;
+    border-color: var(--crit); font-weight: 600;
+  }
+  .btn.ghost { background: transparent; border-color: transparent; color: var(--ink-2); }
+  .btn.ghost:hover { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+  .btn.sm { padding: 4px 9px; font-size: 12px; border-radius: 6px; }
+
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 3px 10px; border-radius: 999px;
+    font-size: 12px; font-weight: 500;
+    background: var(--raised); color: var(--ink-2);
+    border: 1px solid var(--border);
+  }
+  .chip .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--engine); }
+  .chip.live .dot { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
+  .chip.warn { color: var(--log); border-color: var(--log); background: var(--log-soft); }
+  .chip. warn .dot { background: var(--log); }
+  .chip.crit { color: var(--crit); border-color: var(--crit); background: var(--crit-soft); }
+  .chip.engine { color: var(--engine); border-color: rgba(79,209,197,0.35); background: var(--engine-soft); }
+  .chip.accent { color: var(--accent); border-color: var(--accent-glow); background: var(--accent-soft); }
+
+  .badge {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 2px 7px; border-radius: 5px;
+    font-size: 11px; font-weight: 600;
+    font-family: 'JetBrains Mono', monospace;
+    background: var(--raised); color: var(--ink-2);
+    border: 1px solid var(--border);
+  }
+  .badge.pk { background: var(--log-soft); color: var(--log); border-color: rgba(232,176,74,0.4); }
+  .badge.fk { background: var(--engine-soft); color: var(--engine); border-color: rgba(79,209,197,0.4); }
+  .badge.uq { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-glow); }
+  .badge.crit { background: var(--crit-soft); color: var(--crit); border-color: rgba(249,112,102,0.4); }
+  .badge.ok { background: var(--ok-soft); color: var(--ok); border-color: rgba(52,211,153,0.4); }
+
+  /* Semantic Data Type Badges (Recommendation #6) */
+  .dtype {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-family: 'JetBrains Mono', monospace; font-size: 12px;
+  }
+  .dtype-icon {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 22px; height: 18px; border-radius: 4px;
+    font-size: 10px; font-weight: 700;
+  }
+  .dtype-int .dtype-icon  { background: var(--accent-soft); color: var(--accent); }
+  .dtype-dec .dtype-icon  { background: var(--ok-soft); color: var(--ok); }
+  .dtype-str .dtype-icon  { background: var(--engine-soft); color: var(--engine); }
+  .dtype-time .dtype-icon { background: var(--log-soft); color: var(--log); }
+  .dtype-json .dtype-icon { background: var(--crit-soft); color: var(--crit); }
+
+  .tabs {
+    display: inline-flex; gap: 2px; background: var(--bg);
+    padding: 3px; border-radius: 9px; border: 1px solid var(--border);
+  }
+  .tabs .tab {
+    padding: 5px 12px; border-radius: 6px; font-size: 12.5px;
+    color: var(--ink-2); cursor: pointer; border: 0; background: transparent;
+    font-weight: 500; font-family: inherit;
+    display: inline-flex; align-items: center; gap: 6px;
+    transition: all 0.12s;
+  }
+  .tabs .tab:hover { color: var(--ink); }
+  .tabs .tab.on {
+    background: var(--surface); color: var(--accent); font-weight: 600;
+    box-shadow: var(--shadow-sm);
+  }
+
+  .input {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 6px 11px; border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--bg); color: var(--ink);
+    font-size: 13px; min-width: 220px;
+  }
+  .input input, .input select {
+    border: 0; outline: 0; background: transparent; color: var(--ink);
+    font: inherit; width: 100%;
+  }
+  .input:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+
+  .body { padding: 22px; flex: 1; display: flex; flex-direction: column; gap: 18px; }
+  .body.tight { padding: 0; gap: 0; }
+
+  /* ==========================================================================
+     6. CARDS, TABLES & TELEMETRY SPARKBARS (RECOMMENDATIONS #1, #2, #3, #4, #5)
+     ========================================================================== */
+  .cards {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+    gap: 16px;
+  }
+  .card {
+    background: var(--raised);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px;
+    display: flex; flex-direction: column; gap: 12px;
+    transition: all 0.16s ease;
+    position: relative;
+  }
+  .card.clickable { cursor: pointer; }
+  .card.clickable:hover {
+    border-color: var(--accent);
+    box-shadow: var(--shadow);
+    transform: translateY(-2px);
+  }
+  .card h3 { font-size: 16px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .card .meta { color: var(--muted); font-size: 12.5px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .card .counts {
+    display: flex; gap: 12px; flex-wrap: wrap;
+    font-size: 12.5px; color: var(--ink-2);
+    padding-top: 8px; border-top: 1px solid var(--border);
+  }
+  .card .counts b { color: var(--ink); font-family: 'JetBrains Mono', monospace; }
+  .card .foot {
+    display: flex; align-items: center; justify-content: space-between;
+    padding-top: 10px; border-top: 1px solid var(--border);
+    font-size: 12px; color: var(--muted); margin-top: auto;
+  }
+
+  /* Telemetry Storage & Heat Micro-Bars */
+  .storage-bar-wrap {
+    display: flex; flex-direction: column; gap: 4px; min-width: 145px;
+  }
+  .storage-bar-labels {
+    display: flex; justify-content: space-between; font-size: 11px;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .storage-bar-track {
+    height: 7px; border-radius: 99px; background: var(--bg);
+    overflow: hidden; display: flex; border: 1px solid var(--border);
+  }
+  .storage-bar-data { background: var(--accent); height: 100%; }
+  .storage-bar-idx  { background: var(--engine); height: 100%; }
+
+  .heat-bar-wrap {
+    display: flex; flex-direction: column; gap: 4px; min-width: 125px;
+  }
+  .heat-track {
+    height: 6px; border-radius: 99px; background: var(--bg);
+    overflow: hidden; display: flex;
+  }
+  .heat-read  { background: var(--engine); height: 100%; }
+  .heat-write { background: var(--log); height: 100%; }
+
+  /* Partition Timeline Strip (Recommendation #5) */
+  .partition-strip {
+    background: var(--raised); border: 1px solid var(--border);
+    border-radius: 10px; padding: 12px 14px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .partition-segments {
+    display: flex; height: 26px; border-radius: 7px; overflow: hidden;
+    border: 1px solid var(--border-strong); gap: 2px; background: var(--bg); padding: 2px;
+  }
+  .part-seg {
+    display: flex; align-items: center; justify-content: center;
+    font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 600;
+    border-radius: 4px; color: #fff; cursor: pointer;
+    transition: filter 0.15s; white-space: nowrap; overflow: hidden;
+  }
+  .part-seg:hover { filter: brightness(1.15); }
+
+  table.list {
+    width: 100%; border-collapse: collapse; font-size: 13px;
+  }
+  table.list th, table.list td {
+    text-align: left; padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: middle;
+  }
+  table.list th {
+    font-weight: 600; color: var(--muted); font-size: 11.5px;
+    text-transform: uppercase; letter-spacing: 0.04em;
+    background: var(--raised); user-select: none;
+  }
+  table.list th.sortable { cursor: pointer; }
+  table.list th.sortable:hover { color: var(--accent); }
+  table.list tbody tr { transition: background 0.1s; }
+  table.list tbody tr:hover { background: var(--accent-soft); }
+  table.list td.num, table.list th.num {
+    text-align: right; font-variant-numeric: tabular-nums;
+    font-family: 'JetBrains Mono', monospace;
+  }
+
+  /* ==========================================================================
+     7. INTERACTIVE GRAPH STAGE (SCREENS 16, 18, 19)
+     ========================================================================== */
+  .stage-shell {
+    position: relative;
+    background:
+      radial-gradient(circle at 18% 20%, var(--accent-soft), transparent 45%),
+      radial-gradient(circle at 82% 80%, var(--engine-soft), transparent 45%),
+      radial-gradient(var(--stage-grid) 1.2px, transparent 1.2px);
+    background-size: 100% 100%, 100% 100%, 18px 18px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+    user-select: none;
+  }
+  .stage-toolbar {
+    position: absolute; top: 12px; left: 12px; right: 12px; z-index: 10;
+    display: flex; align-items: center; justify-content: space-between;
+    pointer-events: none; gap: 10px; flex-wrap: wrap;
+  }
+  .stage-toolbar > * { pointer-events: auto; }
+  .stage-pill-bar {
+    background: var(--glass); backdrop-filter: blur(10px);
+    border: 1px solid var(--border-strong); border-radius: 9px;
+    padding: 4px 8px; display: inline-flex; align-items: center; gap: 6px;
+    box-shadow: var(--shadow-sm); font-size: 12px;
+  }
+  .stage-hud-card {
+    position: absolute; bottom: 12px; left: 12px; z-index: 10;
+    background: var(--glass); backdrop-filter: blur(12px);
+    border: 1px solid var(--border-strong); border-left: 4px solid var(--accent);
+    border-radius: 10px; padding: 10px 14px; max-width: 540px;
+    box-shadow: var(--shadow); font-size: 12.5px;
+  }
+  .stage-minimap {
+    position: absolute; bottom: 12px; right: 12px; z-index: 10;
+    width: 170px; height: 106px;
+    background: var(--glass); backdrop-filter: blur(10px);
+    border: 1px solid var(--border-strong); border-radius: 8px;
+    box-shadow: var(--shadow); overflow: hidden; cursor: grab;
+  }
+  .stage-svg {
+    width: 100%; height: 100%; display: block; cursor: grab;
+  }
+  .stage-svg:active { cursor: grabbing; }
+
+  /* Animated particle flow on active/hovered graph edges */
+  @keyframes edgeFlow {
+    to { stroke-dashoffset: -28; }
+  }
+  .edge-flow-anim {
+    stroke-dasharray: 6 8;
+    animation: edgeFlow 0.9s linear infinite;
+  }
+
+  /* ==========================================================================
+     8. CODE, SQL SYNTAX HIGHLIGHTING, MODALS, TOASTS & COMMAND PALETTE
+     ========================================================================== */
+  pre.code {
+    margin: 0; padding: 16px 18px;
+    background: var(--raised);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: auto;
+    font: 12.5px/1.65 'JetBrains Mono', monospace;
+    color: var(--ink);
+  }
+  .sql-kw   { color: var(--accent); font-weight: 600; }
+  .sql-type { color: var(--engine); }
+  .sql-str  { color: var(--ok); }
+  .sql-num  { color: var(--log); }
+  .sql-cmt  { color: var(--muted); font-style: italic; }
+  .sql-ln   { display: inline-block; width: 28px; color: var(--muted); opacity: 0.55; user-select: none; }
+
+  .banner {
+    display: flex; align-items: flex-start; gap: 12px;
+    padding: 13px 16px; border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--raised); font-size: 13px;
+  }
+  .banner.warn { border-color: var(--log); background: var(--log-soft); }
+  .banner.crit { border-color: var(--crit); background: var(--crit-soft); }
+  .banner.ok   { border-color: var(--ok);   background: var(--ok-soft); }
+
+  .modal-scrim {
+    background: rgba(15, 3, 22, 0.58);
+    backdrop-filter: blur(4px);
+    padding: 36px; flex: 1;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .modal {
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 14px;
+    box-shadow: var(--shadow-lg);
+    padding: 24px;
+    width: 100%; max-width: 540px;
+    display: flex; flex-direction: column; gap: 16px;
+  }
+
+  .field { display: flex; flex-direction: column; gap: 5px; }
+  .field label { font-size: 12px; color: var(--ink-2); font-weight: 600; }
+  .field .ctl {
+    padding: 8px 11px; border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--bg); color: var(--ink);
+    font: 13px 'Inter', sans-serif;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .field .ctl.mono { font-family: 'JetBrains Mono', monospace; font-size: 12.5px; }
+  .field .hint { font-size: 11.5px; color: var(--muted); }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .grid-3 { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 12px; }
+
+  .split-sidebar {
+    display: grid; grid-template-columns: 250px 1fr; flex: 1; min-height: 520px;
+  }
+  .side {
+    border-right: 1px solid var(--border);
+    padding: 14px; background: var(--raised);
+    display: flex; flex-direction: column; gap: 4px;
+  }
+  .side .item {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 9px 11px; border-radius: 8px;
+    color: var(--ink-2); font-size: 13px; cursor: pointer;
+    transition: all 0.12s;
+  }
+  .side .item:hover { background: var(--surface); color: var(--ink); }
+  .side .item.on {
+    background: var(--accent-soft); color: var(--accent); font-weight: 600;
+    border: 1px solid var(--accent-glow);
+  }
+
+  /* Command Palette Modal (Recommendation #17) */
+  .cmd-backdrop {
+    position: fixed; inset: 0; z-index: 500;
+    background: rgba(12, 2, 18, 0.65); backdrop-filter: blur(5px);
+    display: none; align-items: flex-start; justify-content: center;
+    padding-top: 90px;
+  }
+  .cmd-backdrop.open { display: flex; }
+  .cmd-box {
+    width: 100%; max-width: 620px;
+    background: var(--surface); border: 1px solid var(--border-strong);
+    border-radius: 14px; box-shadow: var(--shadow-lg); overflow: hidden;
+  }
+  .cmd-input-wrap {
+    padding: 14px 16px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 10px;
+  }
+  .cmd-input-wrap input {
+    flex: 1; border: 0; outline: 0; background: transparent;
+    color: var(--ink); font-size: 15px; font-family: inherit;
+  }
+  .cmd-list { max-height: 360px; overflow-y: auto; padding: 8px; }
+  .cmd-item {
+    padding: 9px 12px; border-radius: 8px; cursor: pointer;
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 13px; color: var(--ink-2);
+  }
+  .cmd-item:hover, .cmd-item.selected {
+    background: var(--accent-soft); color: var(--ink);
+  }
+
+  /* Floating Live Toast Notification */
+  .global-toast {
+    position: fixed; bottom: 22px; right: 22px; z-index: 400;
+    background: var(--surface); border: 1px solid var(--accent);
+    border-left: 4px solid var(--ok);
+    border-radius: 10px; padding: 12px 16px;
+    box-shadow: var(--shadow-lg);
+    display: none; align-items: center; gap: 12px; font-size: 13px;
+  }
+  .global-toast.show { display: flex; animation: fadeIn 0.2s ease; }
+
+  kbd {
+    font-family: 'JetBrains Mono', monospace; font-size: 11px;
+    padding: 2px 6px; border-radius: 5px;
+    background: var(--bg); border: 1px solid var(--border); color: var(--ink-2);
+  }
+</style>
+</head>
+<body>
+
+<!-- ============================================================================
+     TOP STUDIO SHOWCASE BAR (23-SCREEN SWITCHER + TELEMETRY LENS + THEME + CMD)
+     ============================================================================ -->
+<header class="studio-bar">
+  <div class="studio-top">
+    <span class="studio-badge">✨ V2 VETERAN DESIGN SHOWCASE</span>
+    <span class="studio-title">SchemaForge Cut 1 — 23 Connected Screens + Optional Telemetry Lens</span>
+    <span class="chip engine" id="active-screen-indicator">01 / 23 · Home</span>
+
+    <div class="studio-controls">
+      <!-- Recommendation #1: Optional Telemetry & Deep Metadata Lens Toggle -->
+      <div class="seg-group" title="Toggle between pure Cut 1 Definitions and enriched Sizes, Partitions & Usage Telemetry">
+        <button class="seg-btn" id="lens-def-btn" onclick="setLens('definitions')">Definitions Only</button>
+        <button class="seg-btn tele-active active" id="lens-tele-btn" onclick="setLens('telemetry')">📊 + Sizes &amp; Usage Telemetry</button>
+      </div>
+
+      <!-- V2 Design Notes Toggle -->
+      <button class="btn sm" id="notes-toggle-btn" onclick="toggleNotes()" title="Show/hide veteran design rationale per screen">💡 V2 Design Notes: ON</button>
+
+      <!-- Command Palette Trigger (Recommendation #17) -->
+      <button class="btn sm" onclick="openCmdPalette()" title="Instant jump across all 23 screens, tables, and views">🔍 Jump <kbd>⌘K</kbd></button>
+
+      <!-- Show All vs Single Screen -->
+      <button class="btn sm" id="mode-btn" onclick="toggleShowAll()">Single screen</button>
+
+      <!-- Theme Switcher -->
+      <button class="btn sm" id="theme-btn" onclick="toggleTheme()">☀️ Light / 🌙 Dark</button>
+    </div>
+  </div>
+
+  <nav class="studio-nav" id="nav">
+    <a href="#home" data-idx="1"><span class="s-num">01</span>Home</a>
+    <a href="#delete" data-idx="2"><span class="s-num">02</span>Delete</a>
+    <a href="#schema-sql" data-idx="3"><span class="s-num">03</span>Schema SQL</a>
+    <a href="#new" data-idx="4"><span class="s-num">04</span>New</a>
+    <a href="#scratch" data-idx="5"><span class="s-num">05</span>Scratch</a>
+    <a href="#source" data-idx="6"><span class="s-num">06</span>Source</a>
+    <a href="#choose" data-idx="7"><span class="s-num">07</span>Choose DB</a>
+    <a href="#extract" data-idx="8"><span class="s-num">08</span>Extract ⚙️</a>
+    <a href="#failed" data-idx="9"><span class="s-num">09</span>Failed</a>
+    <a href="#refused" data-idx="10"><span class="s-num">10</span>Refused</a>
+    <a href="#connections" data-idx="11"><span class="s-num">11</span>Connections</a>
+    <a href="#conn-add" data-idx="12"><span class="s-num">12</span>Conn Add</a>
+    <a href="#conn-test" data-idx="13"><span class="s-num">13</span>Conn Test</a>
+    <a href="#tables" data-idx="14"><span class="s-num">14</span>Tables 📊</a>
+    <a href="#categories" data-idx="15"><span class="s-num">15</span>Categories</a>
+    <a href="#table" data-idx="16"><span class="s-num">16</span>Table 🕸️</a>
+    <a href="#definition" data-idx="17"><span class="s-num">17</span>Definition</a>
+    <a href="#impact" data-idx="18"><span class="s-num">18</span>Impact ⚡</a>
+    <a href="#map" data-idx="19"><span class="s-num">19</span>Map 🗺️</a>
+    <a href="#live" data-idx="20"><span class="s-num">20</span>Live</a>
+    <a href="#empty" data-idx="21"><span class="s-num">21</span>Empty</a>
+    <a href="#build" data-idx="22"><span class="s-num">22</span>Build 🛠️</a>
+    <a href="#edit" data-idx="23"><span class="s-num">23</span>Edit ✏️</a>
+  </nav>
+</header>
+
+<main>
+
+<!-- ============================================================================
+     01. HOME — SCHEMAS WORKSPACE
+     ============================================================================ -->
+<section class="screen" id="s-home" data-hash="home" data-num="01" data-title="Schemas (Home)">
+  <div class="screen-meta-bar">
+    <div class="screen-meta-left"><span class="num">01 / 23</span><span class="title">Schemas (Home)</span><span>Saved schemas inventory with optional storage &amp; workload telemetry summary</span></div>
+  </div>
+  <div class="v2-note-banner">
+    <div><span class="v2-tag">V2 UPGRADE</span><strong>Connected Cards + Telemetry Footprint Strip:</strong> Cards are now live clickable surfaces (click <code>billing_prod</code> to enter Screen 14) and display optional total footprint, row volume, and engine health pills when the Telemetry Lens is active.</div>
+  </div>
+  <div class="frame">
+    <div class="topbar">
+      <a class="brand-lockup" onclick="go('home')"><span class="brand-mark">SF</span>SchemaForge</a>
+      <div class="crumbs"><span class="here">Schemas <span class="badge">3</span></span></div>
+      <div class="spacer"></div>
+      <div class="input" style="min-width:210px"><span>🔎</span><input type="text" placeholder="Filter schemas..." oninput="filterHomeCards(this.value)"></div>
+      <button class="btn" onclick="go('connections')">🔌 Connections</button>
+      <button class="btn primary" onclick="go('new')">+ New schema</button>
+    </div>
+    <div class="body">
+      <div class="cards" id="home-cards-grid">
+        <!-- Card 1: billing_prod -->
+        <div class="card clickable" data-name="billing_prod" onclick="go('tables')">
+          <div class="meta">
+            <span class="chip engine"><span class="dot"></span>MySQL 8.0.36</span>
+            <span class="chip live"><span class="dot"></span>prod-ro · live</span>
+            <span class="badge ok tele-only">TLS 1.3</span>
+          </div>
+          <h3>
+            <span>billing_prod</span>
+            <span class="badge tele-only" title="Total Data + Index Footprint">3.41 GB</span>
+          </h3>
+          <div class="counts">
+            <span><b>8</b> tables</span>
+            <span><b>2</b> views</span>
+            <span><b>3</b> routines</span>
+            <span><b>2</b> triggers</span>
+            <span><b>1</b> event</span>
+          </div>
+          <div class="storage-bar-wrap tele-only">
+            <div class="storage-bar-labels">
+              <span>10.6M rows · Data 2.61 GB (76%)</span>
+              <span style="color:var(--engine)">Index 800 MB (24%)</span>
+            </div>
+            <div class="storage-bar-track">
+              <div class="storage-bar-data" style="width:76%"></div>
+              <div class="storage-bar-idx" style="width:24%"></div>
+            </div>
+          </div>
+          <div class="foot" onclick="event.stopPropagation()">
+            <span>Updated 14m ago · 0 drift warnings</span>
+            <span style="display:flex;gap:6px">
+              <button class="btn sm" onclick="go('schema-sql')">SQL</button>
+              <button class="btn sm" onclick="go('map')">Map</button>
+              <button class="btn sm" onclick="go('delete')">Delete</button>
+            </span>
+          </div>
+        </div>
+
+        <!-- Card 2: reporting -->
+        <div class="card clickable" data-name="reporting" onclick="go('tables')">
+          <div class="meta">
+            <span class="chip engine"><span class="dot"></span>MySQL 8.0.36</span>
+            <span class="chip live"><span class="dot"></span>staging</span>
+          </div>
+          <h3>
+            <span>reporting</span>
+            <span class="badge tele-only">14.8 GB</span>
+          </h3>
+          <div class="counts">
+            <span><b>14</b> tables</span>
+            <span><b>6</b> views</span>
+            <span><b>5</b> routines</span>
+            <span><b>0</b> triggers</span>
+            <span><b>3</b> events</span>
+          </div>
+          <div class="storage-bar-wrap tele-only">
+            <div class="storage-bar-labels">
+              <span>48.2M rows · Data 11.8 GB (80%)</span>
+              <span style="color:var(--engine)">Index 3.0 GB (20%)</span>
+            </div>
+            <div class="storage-bar-track">
+              <div class="storage-bar-data" style="width:80%"></div>
+              <div class="storage-bar-idx" style="width:20%"></div>
+            </div>
+          </div>
+          <div class="foot" onclick="event.stopPropagation()">
+            <span>Updated yesterday</span>
+            <span style="display:flex;gap:6px">
+              <button class="btn sm" onclick="go('schema-sql')">SQL</button>
+              <button class="btn sm" onclick="go('delete')">Delete</button>
+            </span>
+          </div>
+        </div>
+
+        <!-- Card 3: checkout_v2 -->
+        <div class="card clickable" data-name="checkout_v2" onclick="go('empty')">
+          <div class="meta">
+            <span class="chip"><span class="dot" style="background:var(--accent)"></span>MySQL 8.0 · Draft</span>
+            <span class="chip">Built here</span>
+          </div>
+          <h3>
+            <span>checkout_v2</span>
+            <span class="badge">Draft DDL</span>
+          </h3>
+          <div class="counts">
+            <span><b>3</b> tables</span>
+            <span><b>0</b> views</span>
+            <span><b>0</b> routines</span>
+            <span><b>1</b> trigger</span>
+          </div>
+          <div class="storage-bar-wrap tele-only">
+            <div class="storage-bar-labels">
+              <span>Local scratch schema (no live telemetry)</span>
+              <span>3 InnoDB tables</span>
+            </div>
+            <div class="storage-bar-track">
+              <div class="storage-bar-data" style="width:100%;opacity:0.35"></div>
+            </div>
+          </div>
+          <div class="foot" onclick="event.stopPropagation()">
+            <span>Edited 2h ago</span>
+            <span style="display:flex;gap:6px">
+              <button class="btn sm" onclick="go('build')">Edit</button>
+              <button class="btn sm" onclick="go('schema-sql')">SQL</button>
+              <button class="btn sm" onclick="go('delete')">Delete</button>
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================================
+     02. DELETE SCHEMA CONFIRMATION
+     ============================================================================ -->
+<section class="screen" id="s-delete" data-hash="delete" data-num="02" data-title="Delete schema">
+  <div class="screen-meta-bar">
+    <div class="screen-meta-left"><span class="num">02 / 23</span><span class="title">Delete schema</span><span>Safety confirmation explicitly distinguishing local store vs. live MySQL server</span></div>
+  </div>
+  <div class="v2-note-banner">
+    <div><span class="v2-tag">V2 UPGRADE</span><strong>Zero-Ambiguity Safety Callout:</strong> Explicitly shows a green shield verifying that the live database on <code>prod-ro (db.internal:3306)</code> is untouched and read-only.</div>
+  </div>
+  <div class="frame">
+    <div class="topbar">
+      <a class="brand-lockup" onclick="go('home')"><span class="brand-mark">SF</span>SchemaForge</a>
+      <div class="crumbs"><a onclick="go('home')">Schemas</a><span class="sep">▸</span><span class="here">Delete billing_prod</span></div>
+      <div class="spacer"></div>
+    </div>
+    <div class="modal-scrim">
+      <div class="modal">
+        <div style="display:flex;align-items:center;gap:10px">
+          <span class="badge crit" style="padding:5px 9px;font-size:12px">🗑️ Local Store Removal</span>
+          <h2>Delete local schema “billing_prod”?</h2>
+        </div>
+        <p style="margin:0;color:var(--ink-2)">
+          This removes the extracted snapshot of <b>billing_prod</b> (8 tables, 2 views, 3 routines, 2 triggers, 1 event) from your local SchemaForge workspace.
+        </p>
+        <div class="banner ok">
+          <span>🛡️</span>
+          <div>
+            <b>Live database is 100% safe:</b> The source database on <code>prod-ro (db.internal:3306)</code> is <b>never modified</b> by SchemaForge. You can re-extract it at any time.
+          </div>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:6px">
+          <button class="btn" onclick="go('home')">Cancel</button>
+          <button class="btn danger" onclick="showToast('Deleted local snapshot billing_prod');go('home')">Delete from SchemaForge</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================================
+     03. SCHEMA SQL — FULL DDL SCRIPT
+     ============================================================================ -->
+<section class="screen" id="s-schema-sql" data-hash="schema-sql" data-num="03" data-title="Schema SQL">
+  <div class="screen-meta-bar">
+    <div class="screen-meta-left"><span class="num">03 / 23</span><span class="title">Schema SQL</span><span>Complete syntax-highlighted DDL export with section jump pills &amp; one-click copy</span></div>
+  </div>
+  <div class="v2-note-banner">
+    <div><span class="v2-tag">V2 UPGRADE</span><strong>Rec #21 — Semantic SQL Highlighting + Object Jump Bar:</strong> Replaced unstyled text dump with numbered, token-colored SQL and instant section filter pills (Tables, Views, Routines, Triggers).</div>
+  </div>
+  <div class="frame">
+    <div class="topbar">
+      <a class="brand-lockup" onclick="go('home')"><span class="brand-mark">SF</span>SchemaForge</a>
+      <div class="crumbs"><a onclick="go('home')">Schemas</a><span class="sep">▸</span><a onclick="go('tables')">billing_prod</a><span class="sep">▸</span><span class="here">Schema SQL</span></div>
+      <div class="spacer"></div>
+      <span class="chip engine"><span class="dot"></span>MySQL 8.0.36</span>
+      <button class="btn" onclick="showToast('Copied 15 object CREATE statements to clipboard!')">📋 Copy SQL</button>
+      <button class="btn primary" onclick="showToast('Downloaded billing_prod.sql (18.4 KB)')">⬇ Download .sql</button>
+    </div>
+    <div class="subbar">
+      <span style="font-size:12px;color:var(--muted)">Jump to section:</span>
+      <span class="badge uq">Tables (8)</span>
+      <span class="badge fk">Views (2)</span>
+      <span class="badge pk">Routines (3)</span>
+      <span class="badge">Triggers (2)</span>
+      <span class="badge">Events (1)</span>
+      <div class="spacer"></div>
+      <button class="btn sm" onclick="go('tables')">← Back to workspace</button>
+    </div>
+    <div class="body">
+      <pre class="code"><span class="sql-ln">01</span><span class="sql-cmt">-- SchemaForge 2.0 Canonical DDL Export · Schema: billing_prod (MySQL 8.0.36)</span>
+<span class="sql-ln">02</span><span class="sql-cmt">-- Objects: 8 tables, 2 views, 3 routines, 2 triggers, 1 event, 2 accounts</span>
+<span class="sql-ln">03</span>
+<span class="sql-ln">04</span><span class="sql-kw">CREATE DATABASE IF NOT EXISTS</span> `billing_prod`
+<span class="sql-ln">05</span>  <span class="sql-kw">DEFAULT CHARACTER SET</span> <span class="sql-type">utf8mb4</span> <span class="sql-kw">COLLATE</span> <span class="sql-type">utf8mb4_0900_ai_ci</span>;
+<span class="sql-ln">06</span><span class="sql-kw">USE</span> `billing_prod`;
+<span class="sql-ln">07</span>
+<span class="sql-ln">08</span><span class="sql-kw">CREATE TABLE</span> `customers` (
+<span class="sql-ln">09</span>  `id`         <span class="sql-type">bigint unsigned</span> <span class="sql-kw">NOT NULL AUTO_INCREMENT</span>,
+<span class="sql-ln">10</span>  `email`      <span class="sql-type">varchar(255)</span>    <span class="sql-kw">NOT NULL</span>,
+<span class="sql-ln">11</span>  `tier`       <span class="sql-type">varchar(16)</span>     <span class="sql-kw">NOT NULL DEFAULT</span> <span class="sql-str">'standard'</span>,
+<span class="sql-ln">12</span>  `created_at` <span class="sql-type">datetime</span>        <span class="sql-kw">NOT NULL DEFAULT CURRENT_TIMESTAMP</span>,
+<span class="sql-ln">13</span>  <span class="sql-kw">PRIMARY KEY</span> (`id`),
+<span class="sql-ln">14</span>  <span class="sql-kw">UNIQUE KEY</span> `uk_customers_email` (`email`)
+<span class="sql-ln">15</span>) <span class="sql-kw">ENGINE</span>=<span class="sql-type">InnoDB</span> <span class="sql-kw">DEFAULT CHARSET</span>=<span class="sql-type">utf8mb4</span> <span class="sql-kw">COLLATE</span>=<span class="sql-type">utf8mb4_0900_ai_ci</span>;
+<span class="sql-ln">16</span>
+<span class="sql-ln">17</span><span class="sql-kw">CREATE TABLE</span> `orders` (
+<span class="sql-ln">18</span>  `id`          <span class="sql-type">bigint unsigned</span> <span class="sql-kw">NOT NULL AUTO_INCREMENT</span>,
+<span class="sql-ln">19</span>  `code`        <span class="sql-type">varchar(32)</span>     <span class="sql-kw">NOT NULL</span>,
+<span class="sql-ln">20</span>  `customer_id` <span class="sql-type">bigint unsigned</span> <span class="sql-kw">NOT NULL</span>,
+<span class="sql-ln">21</span>  `total`       <span class="sql-type">decimal(10,2)</span>   <span class="sql-kw">NOT NULL DEFAULT</span> <span class="sql-str">'0.00'</span>,
+<span class="sql-ln">22</span>  `status`      <span class="sql-type">varchar(16)</span>     <span class="sql-kw">NOT NULL DEFAULT</span> <span class="sql-str">'open'</span>,
+<span class="sql-ln">23</span>  `placed_at`   <span class="sql-type">datetime</span>        <span class="sql-kw">NOT NULL</span>,
+<span class="sql-ln">24</span>  <span class="sql-kw">PRIMARY KEY</span> (`id`),
+<span class="sql-ln">25</span>  <span class="sql-kw">UNIQUE KEY</span> `uk_orders_code` (`code`),
+<span class="sql-ln">26</span>  <span class="sql-kw">KEY</span> `ix_customer_placed` (`customer_id`, `placed_at` <span class="sql-kw">DESC</span>),
+<span class="sql-ln">27</span>  <span class="sql-kw">CONSTRAINT</span> `fk_orders_customer` <span class="sql-kw">FOREIGN KEY</span> (`customer_id`) <span class="sql-kw">REFERENCES</span> `customers` (`id`) <span class="sql-kw">ON DELETE RESTRICT</span>
+<span class="sql-ln">28</span>) <span class="sql-kw">ENGINE</span>=<span class="sql-type">InnoDB</span> <span class="sql-kw">DEFAULT CHARSET</span>=<span class="sql-type">utf8mb4</span> <span class="sql-kw">COLLATE</span>=<span class="sql-type">utf8mb4_0900_ai_ci</span>;
+<span class="sql-ln">29</span>
+<span class="sql-ln">30</span><span class="sql-kw">CREATE OR REPLACE SQL SECURITY INVOKER VIEW</span> `invoice_totals` <span class="sql-kw">AS</span>
+<span class="sql-ln">31</span>  <span class="sql-kw">SELECT</span> `o`.`customer_id`, <span class="sql-kw">SUM</span>(`o`.`total`) <span class="sql-kw">AS</span> ` lifetime_spend`
+<span class="sql-ln">32</span>  <span class="sql-kw">FROM</span> `orders` `o` <span class="sql-kw">WHERE</span> `o`.`status` = <span class="sql-str">'paid'</span> <span class="sql-kw">GROUP BY</span> `o`.`customer_id`;</pre>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================================
+     04. NEW SCHEMA — TWO CLEAR PATHS
+     ============================================================================ -->
+<section class="screen" id="s-new" data-hash="new" data-num="04" data-title="New schema">
+  <div class="screen-meta-bar">
+    <div class="screen-meta-left"><span class="num">04 / 23</span><span class="title">New schema</span><span>Two-card decision fork: Live Database Extraction vs. Greenfield Design</span></div>
+  </div>
+  <div class="v2-note-banner">
+    <div><span class="v2-tag">V2 UPGRADE</span><strong>Visual Capability Checklist:</strong> Each path card now previews exactly what gets harvested or authored so first-time users choose with confidence.</div>
+  </div>
+  <div class="frame">
+    <div class="topbar">
+      <a class="brand-lockup" onclick="go('home')"><span class="brand-mark">SF</span>SchemaForge</a>
+      <div class="crumbs"><a onclick="go('home')">Schemas</a><span class="sep">▸</span><span class="here">New schema</span></div>
+      <div class="spacer"></div>
+      <button class="btn" onclick="go('home')">Cancel</button>
+    </div>
+    <div class="body" style="max-width:900px;margin:28px auto;width:100%">
+      <div style="text-align:center;margin-bottom:10px">
+        <h2 style="font-size:24px">How do you want to start?</h2>
+        <p style="color:var(--muted);margin:6px 0 0">Choose a live database to reverse-engineer or start with a clean canvas.</p>
+      </div>
+      <div class="cards" style="grid-template-columns:1fr 1fr">
+        <div class="card clickable" onclick="go('source')" style="border-width:2px">
+          <span class="chip engine" style="align-self:flex-start"><span class="dot"></span>Reverse Engineer Live DB</span>
+          <h3 style="font-size:19px">🔌 From a database</h3>
+          <p style="margin:0;color:var(--ink-2)">Connect to a running MySQL server and extract its complete schema graph, definitions, and optional telemetry.</p>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px">
+            <span class="badge fk">Tables &amp; FKs</span>
+            <span class="badge uq">Views &amp; Routines</span>
+            <span class="badge pk">Triggers &amp; Events</span>
+            <span class="badge ok tele-only">+ Sizes &amp; I/O Stats</span>
+          </div>
+          <div class="foot"><span>Read-only safe extraction</span><button class="btn primary">Continue →</button></div>
+        </div>
+        <div class="card clickable" onclick="go('scratch')" style="border-width:2px">
+          <span class="chip accent" style="align-self:flex-start">✏️ Greenfield Authoring</span>
+          <h3 style="font-size:19px">✨ From scratch</h3>
+          <p style="margin:0;color:var(--ink-2)">Name an empty schema, pick your target dialect &amp; collation, and build tables visually with live SQL DDL preview.</p>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px">
+            <span class="badge">Visual Column Grid</span>
+            <span class="badge">FK Builder</span>
+            <span class="badge">Instant DDL Export</span>
+          </div>
+          <div class="foot"><span>No database connection needed</span><button class="btn">Start blank →</button></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================================
+     05. NEW SCHEMA: FROM SCRATCH
+     ============================================================================ -->
+<section class="screen" id="s-scratch" data-hash="scratch" data-num="05" data-title="New schema: from scratch">
+  <div class="screen-meta-bar">
+    <div class="screen-meta-left"><span class="num">05 / 23</span><span class="title">New schema: from scratch</span><span>Dialect, default charset, and collation configuration</span></div>
+  </div>
+  <div class="frame">
+    <div class="topbar">
+      <a class="brand-lockup" onclick="go('home')"><span class="brand-mark">SF</span>SchemaForge</a>
+      <div class="crumbs"><a onclick="go('home')">Schemas</a><span class="sep">▸</span><a onclick="go('new')">New schema</a><span class="sep">▸</span><span class="here">From scratch</span></div>
+      <div class="spacer"></div>
+      <button class="btn" onclick="go('new')">← Back</button>
+    </div>
+    <div class="body" style="max-width:560px;margin:24px auto;width:100%">
+      <h2>Name your new schema</h2>
+      <div class="field">
+        <label>Schema name</label>
+        <div class="ctl mono">checkout_v2</div>
+        <span class="hint">Used as the MySQL database identifier in generated <code>CREATE DATABASE</code> DDL.</span>
+      </div>
+      <div class="grid-2">
+        <div class="field">
+          <label>Database engine</label>
+          <div class="ctl"><span>MySQL 8.0</span><span class="badge ok">Active</span></div>
+        </div>
+        <div class="field">
+          <label>Default storage engine</label>
+          <div class="ctl mono">InnoDB</div>
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="field">
+          <label>Default character set</label>
+          <div class="ctl mono">utf8mb4</div>
+        </div>
+        <div class="field">
+          <label>Default collation</label>
+          <div class="ctl mono">utf8mb4_0900_ai_ci</div>
+        </div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:8px">
+        <button class="btn" onclick="go('home')">Cancel</button>
+        <button class="btn primary" onclick="go('empty')">Create empty schema →</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================================
+     06. NEW SCHEMA: SOURCE CONNECTION
+     ============================================================================ -->
+<section class="screen" id="s-source" data-hash="source" data-num="06" data-title="New schema: source">
+  <div class="screen-meta-bar">
+    <div class="screen-meta-left"><span class="num">06 / 23</span><span class="title">New schema: source</span><span>Step 1 of 3 — Select a saved connection or configure a new MySQL endpoint</span></div>
+  </div>
+  <div class="frame">
+    <div class="topbar">
+      <a class="brand-lockup" onclick="go('home')"><span class="brand-mark">SF</span>SchemaForge</a>
+      <div class="crumbs"><a onclick="go('home')">Schemas</a><span class="sep">▸</span><a onclick="go('new')">New schema</a><span class="sep">▸</span><span class="here">1. Source connection</span></div>
+      <div class="spacer"></div>
+      <span class="chip accent">Step 1 of 3 · Connection</span>
+    </div>
+    <div class="body" style="max-width:740px;margin:16px auto;width:100%">
+      <h2>Pick a MySQL connection</h2>
+      <div class="card clickable" onclick="go('choose')" style="border-color:var(--accent);background:var(--accent-soft)">
+        <div style="display:flex;align-items:center;justify-content:space-between">
+          <div>
+            <h3 style="margin-bottom:4px">prod-ro <span class="badge ok">TLS 1.3 Verified</span></h3>
+            <div class="meta mono">readonly @ db.internal:3306 · MySQL 8.0.36 · 4ms latency</div>
+          </div>
+          <button class="btn primary">Use connection →</button>
+        </div>
+      </div>
+      <div class="card clickable" onclick="go('choose')">
+        <div style="display:flex;align-items:center;justify-content:space-between">
+          <div>
+            <h3 style="margin-bottom:4px">staging</h3>
+            <div class="meta mono">dev @ staging.db.internal:3306 · MySQL 8.0.36</div>
+          </div>
+          <button class="btn">Use connection →</button>
+        </div>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;padding-top:8px">
+        <button class="btn" onclick="go('conn-add')">+ New connection…</button>
+        <button class="btn" onclick="go('new')">← Back</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================================
+     07. NEW SCHEMA: CHOOSE DATABASE
+     ============================================================================ -->
+<section class="screen" id="s-choose" data-hash="choose" data-num="07" data-title="New schema: choose database">
+  <div class="screen-meta-bar">
+    <div class="screen-meta-left"><span class="num">07 / 23</span><span class="title">New schema: choose database</span><span>Step 2 of 3 — Pick schema on server + toggle optional telemetry harvest</span></div>
+  </div>
+  <div class="v2-note-banner">
+    <div><span class="v2-tag">V2 UPGRADE</span><strong>Rec #1 — Pre-Extraction Telemetry Option:</strong> Users can see the estimated object count and opt in to pulling non-blocking size &amp; index usage telemetry from <code>information_schema</code> / <code>performance_schema</code>.</div>
+  </div>
+  <div class="frame">
+    <div class="topbar">
+      <a class="brand-lockup" onclick="go('home')"><span class="brand-mark">SF</span>SchemaForge</a>
+      <div class="crumbs"><a onclick="go('home')">Schemas</a><span class="sep">▸</span><a onclick="go('source')">prod-ro</a><span class="sep">▸</span><span class="here">2. Choose database</span></div>
+      <div class="spacer"></div>
+      <span class="chip accent">Step 2 of 3 · Database</span>
+    </div>
+    <div class="body" style="max-width:740px;margin:12px auto;width:100%">
+      <div style="display:flex;align-items:center;justify-content:space-between">
+        <h2>Databases on <span class="mono">prod-ro</span></h2>
+        <span class="chip"><span class="dot"></span>4 system schemas hidden (`mysql`, `sys`, `information_schema`, `performance_schema`)</span>
+      </div>
+      <table class="list">
+        <thead>
+          <tr><th>Database</th><th>Charset</th><th class="num">Tables</th><th class="num tele-only">Est. Footprint</th><th></th></tr>
+        </thead>
+        <tbody>
+          <tr style="background:var(--accent-soft);cursor:pointer" onclick="go('extract')">
+            <td><b>billing_prod</b> <span class="badge ok">Selected</span></td>
+            <td class="mono">utf8mb4</td>
+            <td class="num">8</td>
+            <td class="num tele-only">3.41 GB</td>
+            <td class="num"><button class="btn primary sm">Extract →</button></td>
+          </tr>
+          <tr style="cursor:pointer" onclick="go('extract')">
+            <td><b>reporting</b></td>
+            <td class="mono">utf8mb4</td>
+            <td class="num">14</td>
+            <td class="num tele-only">14.80 GB</td>
+            <td class="num"><button class="btn sm">Select</button></td>
+          </tr>
+          <tr style="cursor:pointer" onclick="go('extract')">
+            <td><b>auth</b></td>
+            <td class="mono">utf8mb4</td>
+            <td class="num">5</td>
+            <td class="num tele-only">180 MB</td>
+            <td class="num"><button class="btn sm">Select</button></td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="card" style="padding:12px 16px">
+        <div style="display:flex;align-items:center;justify-content:space-between">
+          <div>
+            <b>📊 Also pull table sizes, partition volumes &amp; index I/O usage stats (Optional)</b>
+            <div style="font-size:12px;color:var(--muted)">Reads non-blocking counters from <code>information_schema.TABLES</code> &amp; <code>performance_schema</code>. Never scans table rows.</div>
+          </div>
+          <span class="badge ok">Enabled</span>
+        </div>
+      </div>
+      <div style="display:flex;justify-content:space-between">
+        <button class="btn" onclick="go('source')">← Back</button>
+        <button class="btn primary" onclick="go('extract')">Extract billing_prod →</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================================
+     08. EXTRACTING — PHYSICALLY MESHED INVOLUTE GEAR TRAIN (REC #13 & #14)
+     ============================================================================ -->
+<section class="screen" id="s-extract" data-hash="extract" data-num="08" data-title="Extracting">
+  <div class="screen-meta-bar">
+    <div class="screen-meta-left"><span class="num">08 / 23</span><span class="title">Extracting</span><span>Step 3 of 3 — Physically meshed counter-rotating gear train &amp; live SQL harvest ticker</span></div>
+  </div>
+  <div class="v2-note-banner">
+    <div><span class="v2-tag">V2 UPGRADE</span><strong>Rec #13 &amp; #14 — True Meshing Gear Train:</strong> In V1 (`line 676`), gears were `125px` apart with `r=38` (`49px` air gap!). Below, pitch circles physically interlock (`d = R₁ + R₂`), teeth phase-align in counter-rotation (`CW ⇄ CCW`), and you can click <b>▶ Simulate Extraction</b> to watch it run!</div>
+  </div>
+  <div class="frame">
+    <div class="topbar">
+      <a class="brand-lockup" onclick="go('home')"><span class="brand-mark">SF</span>SchemaForge</a>
+      <div class="crumbs"><a onclick="go('home')">Schemas</a><span class="sep">▸</span><a onclick="go('source')">prod-ro</a><span class="sep">▸</span><span class="here">3. Extracting billing_prod</span></div>
+      <div class="spacer"></div>
+      <button class="btn sm primary" onclick="runGearSimulation()">▶ Simulate Live Extraction</button>
+      <button class="btn sm" onclick="go('failed')">Preview Error State</button>
+    </div>
+    <div class="body" style="align-items:center;justify-content:center;text-align:center;max-width:860px;margin:0 auto;width:100%">
+      <!-- True Meshing Gear Train SVG -->
+      <svg id="gears-v2" viewBox="0 0 760 220" style="width:100%;max-width:740px;height:210px"></svg>
+
+      <h2 id="extract-stage-headline">Extracting tables &amp; constraints… (4 / 8)</h2>
+      <div class="mono" id="extract-sql-ticker" style="color:var(--engine);background:var(--raised);padding:6px 14px;border-radius:8px;border:1px solid var(--border)">
+        SHOW CREATE TABLE `billing_prod`.`orders`;
+      </div>
+
+      <div style="width:100%;max-width:520px;height:10px;background:var(--raised);border-radius:999px;overflow:hidden;border:1px solid var(--border)">
+        <div id="extract-progress-bar" style="width:52%;height:100%;background:linear-gradient(90deg,var(--accent),var(--engine));transition:width 0.25s ease"></div>
+      </div>
+
+      <!-- Category harvest breakdown pills -->
+      <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center" id="extract-cat-pills">
+        <span class="chip accent">⚙️ 1. Connect &amp; Settings ✓</span>
+        <span class="chip engine">⚙️ 2. Tables (4/8)</span>
+        <span class="chip">⚙️ 3. Views &amp; Routines (0/5)</span>
+        <span class="chip">⚙️ 4. Triggers &amp; Events (0/3)</span>
+        <span class="chip">⚙️ 5. Cross-Links &amp; Stats</span>
+      </div>
+
+      <div style="display:flex;gap:10px;padding-top:6px">
+        <button class="btn" onclick="go('choose')">Cancel</button>
+        <button class="btn primary" onclick="go('tables')">Skip to Finished Workspace →</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================================
+     09. EXTRACTION FAILED — ACTIONABLE DIAGNOSTICS (REC #15)
+     ============================================================================ -->
+<section class="screen" id="s-failed" data-hash="failed" data-num="09" data-title="Extraction failed">
+  <div class="screen-meta-bar">
+    <div class="screen-meta-left"><span class="num">09 / 23</span><span class="title">Extraction failed</span><span>Permission failure mid-extraction with one-click GRANT remediation SQL</span></div>
+  </div>
+  <div class="v2-note-banner">
+    <div><span class="v2-tag">V2 UPGRADE</span><strong>Rec #15 — Actionable DBA Remediation:</strong> Provides the exact <code>GRANT</code> statement to copy and send to the DBA, plus an option to continue with partial objects (8 tables already read).</div>
+  </div>
+  <div class="frame">
+    <div class="topbar">
+      <a class="brand-lockup" onclick="go('home')"><span class="brand-mark">SF</span>SchemaForge</a>
+      <div class="crumbs"><a onclick="go('home')">Schemas</a><span class="sep">▸</span><a onclick="go('source')">prod-ro</a><span class="sep">▸</span><span class="here">Extraction failed</span></div>
+      <div class="spacer"></div>
+    </div>
+    <div class="body" style="max-width:740px;margin:18px auto;width:100%">
+      <div class="banner crit">
+        <span style="font-size:18px">⛔</span>
+        <div>
+          <b>MySQL Error 1142 (42000): SHOW VIEW command denied to user 'readonly'@'10.0.4.12' for table 'invoice_totals'</b>
+          <div style="margin-top:4px;color:var(--ink-2)">Tables (8/8) succeeded, but account lacks <code>SHOW VIEW</code> privilege on <code>billing_prod</code>.</div>
+        </div>
+      </div>
+      <div class="field">
+        <label>Statement that failed</label>
+        <pre class="code"><span class="sql-kw">SHOW CREATE VIEW</span> `billing_prod`.`invoice_totals`;</pre>
+      </div>
+      <div class="field">
+        <label>Recommended DBA Fix (Copy &amp; run as administrative user)</label>
+        <pre class="code"><span class="sql-kw">GRANT SELECT</span>, <span class="sql-kw">SHOW VIEW</span>, <span class="sql-kw">TRIGGER</span>, <span class="sql-kw">EVENT ON</span> `billing_prod`.* <span class="sql-kw">TO</span> <span class="sql-str">'readonly'</span>@<span class="sql-str">'%'</span>;</pre>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;padding-top:8px">
+        <button class="btn" onclick="showToast('Copied GRANT remediation SQL to clipboard')">📋 Copy GRANT Fix SQL</button>
+        <div style="display:flex;gap:8px">
+          <button class="btn" onclick="go('conn-add')">Edit connection</button>
+          <button class="btn primary" onclick="go('extract')">Retry extraction</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================================
+     10. CONNECTION REFUSED
+     ============================================================================ -->
+<section class="screen" id="s-refused" data-hash="refused" data-num="10" data-title="Connection refused">
+  <div class="screen-meta-bar">
+    <div class="screen-meta-left"><span class="num">10 / 23</span><span class="title">Connection refused</span><span>Network / TCP reachability failure with checklist diagnostics</span></div>
+  </div>
+  <div class="frame">
+    <div class="topbar">
+      <a class="brand-lockup" onclick="go('home')"><span class="brand-mark">SF</span>SchemaForge</a>
+      <div class="crumbs"><a onclick="go('home')">Schemas</a><span class="sep">▸</span><a onclick="go('source')">New schema</a><span class="sep">▸</span><span class="here">Connection refused</span></div>
+      <div class="spacer"></div>
+    </div>
+    <div class="body" style="max-width:680px;margin:20px auto;width:100%">
+      <div class="banner crit">
+        <span style="font-size:18px">🔌</span>
+        <div>
+          <b>Could not reach <code>db.internal:3306</code> — Connection refused (OS error 61)</b>
+          <div style="margin-top:4px;color:var(--ink-2)">TCP SYN packet to <code>10.24.0.8:3306</code> was actively rejected after 12ms.</div>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Quick Diagnostics Checklist</h3>
+        <div style="display:grid;gap:8px;font-size:13px;color:var(--ink-2)">
+          <div>✅ <b>DNS Resolution:</b> <code>db.internal</code> resolved to <code>10.24.0.8</code></div>
+          <div>❌ <b>TCP Port 3306:</b> Refused — verify MySQL is running (`mysqld`) and listening on `0.0.0.0` or VPN interface</div>
+          <div>⏸️ <b>TLS &amp; Authentication:</b> Not reached</div>
+        </div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px">
+        <button class="btn" onclick="go('conn-add')">Edit host / port</button>
+        <button class="btn primary" onclick="go('conn-test')">Retry connection</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================================
+     11. CONNECTIONS LIST
+     ============================================================================ -->
+<section class="screen" id="s-connections" data-hash="connections" data-num="11" data-title="Connections">
+  <div class="screen-meta-bar">
+    <div class="screen-meta-left"><span class="num">11 / 23</span><span class="title">Connections</span><span>Saved database endpoints with TLS trust &amp; server version badges</span></div>
+  </div>
+  <div class="frame">
+    <div class="topbar">
+      <a class="brand-lockup" onclick="go('home')"><span class="brand-mark">SF</span>SchemaForge</a>
+      <div class="crumbs"><a onclick="go('home')">Schemas</a><span class="sep">▸</span><span class="here">Connections</span></div>
+      <div class="spacer"></div>
+      <button class="btn" onclick="go('home')">← Back to Schemas</button>
+      <button class="btn primary" onclick="go('conn-add')">+ Add connection</button>
+    </div>
+    <div class="body">
+      <table class="list">
+        <thead>
+          <tr><th>Name</th><th>Engine &amp; Version</th><th>Host : Port</th><th>User</th><th>Security</th><th>Last Verified</th><th></th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><b>prod-ro</b></td>
+            <td><span class="chip engine"><span class="dot"></span>MySQL 8.0.36</span></td>
+            <td class="mono">db.internal:3306</td>
+            <td class="mono">readonly</td>
+            <td><span class="badge ok">TLS 1.3 · Read-Only</span></td>
+            <td>2m ago (4ms)</td>
+            <td class="num">
+              <button class="btn sm" onclick="go('conn-test')">Test</button>
+              <button class="btn sm" onclick="go('conn-add')">Edit</button>
+            </td>
+          </tr>
+          <tr>
+            <td><b>staging</b></td>
+            <td><span class="chip engine"><span class="dot"></span>MySQL 8.0.36</span></td>
+            <td class="mono">staging.db.internal:3306</td>
+            <td class="mono">dev</td>
+            <td><span class="badge ok">TLS 1.3</span></td>
+            <td>Yesterday</td>
+            <td class="num">
+              <button class="btn sm" onclick="go('conn-test')">Test</button>
+              <button class="btn sm" onclick="go('conn-add')">Edit</button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================================
+     12. ADD / EDIT CONNECTION
+     ============================================================================ -->
+<section class="screen" id="s-conn-add" data-hash="conn-add" data-num="12" data-title="Add connection">
+  <div class="screen-meta-bar">
+    <div class="screen-meta-left"><span class="num">12 / 23</span><span class="title">Add connection</span><span>Connection configuration with TLS mode &amp; read-only credential guidance</span></div>
+  </div>
+  <div class="frame">
+    <div class="topbar">
+      <a class="brand-lockup" onclick="go('home')"><span class="brand-mark">SF</span>SchemaForge</a>
+      <div class="crumbs"><a onclick="go('home')">Schemas</a><span class="sep">▸</span><a onclick="go('connections')">Connections</a><span class="sep">▸</span><span class="here">Edit prod-ro</span></div>
+      <div class="spacer"></div>
+    </div>
+    <div class="body" style="max-width:600px;margin:14px auto;width:100%">
+      <h2>MySQL Connection Details</h2>
+      <div class="grid-2">
+        <div class="field"><label>Connection Name</label><div class="ctl mono">prod-ro</div></div>
+        <div class="field"><label>Driver / Dialect</label><div class="ctl"><span>MySQL / MariaDB</span><span class="badge ok">Native</span></div></div>
+      </div>
+      <div class="grid-3">
+        <div class="field"><label>Host</label><div class="ctl mono">db.internal</div></div>
+        <div class="field"><label>Port</label><div class="ctl mono">3306</div></div>
+        <div class="field"><label>TLS Mode</label><div class="ctl mono">VERIFY_CA</div></div>
+      </div>
+      <div class="grid-2">
+        <div class="field"><label>User</label><div class="ctl mono">readonly</div></div>
+        <div class="field"><label>Password</label><div class="ctl mono">•••••••••••• <span class="badge">OS Keychain</span></div></div>
+      </div>
+      <div class="field">
+        <label>Default database (optional)</label>
+        <div class="ctl mono">billing_prod</div>
+      </div>
+      <div style="display:flex;justify-content:space-between;padding-top:10px">
+        <button class="btn" onclick="go('connections')">Cancel</button>
+        <div style="display:flex;gap:8px">
+          <button class="btn" onclick="go('conn-test')">⚡ Test connection</button>
+          <button class="btn primary" onclick="showToast('Saved connection prod-ro');go('connections')">Save connection</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================================
+     13. CONNECTION TEST SUCCEEDED (REC #22)
+     ============================================================================ -->
+<section class="screen" id="s-conn-test" data-hash="conn-test" data-num="13" data-title="Connection test">
+  <div class="screen-meta-bar">
+    <div class="screen-meta-left"><span class="num">13 / 23</span><span class="title">Connection test</span><span>4-stage handshake verification (TCP, TLS, Server Version, Metadata Grants)</span></div>
+  </div>
+  <div class="frame">
+    <div class="topbar">
+      <a class="brand-lockup" onclick="go('home')"><span class="brand-mark">SF</span>SchemaForge</a>
+      <div class="crumbs"><a onclick="go('home')">Schemas</a><span class="sep">▸</span><a onclick="go('connections')">Connections</a><span class="sep">▸</span><span class="here">Test prod-ro</span></div>
+      <div class="spacer"></div>
+    </div>
+    <div class="body" style="max-width:620px;margin:14px auto;width:100%">
+      <div class="banner ok">
+        <span style="font-size:20px">✅</span>
+        <div>
+          <b>Connected to MySQL 8.0.36-debug in 4ms</b>
+          <div style="margin-top:4px;color:var(--ink-2)">12 schemas visible · <code>information_schema</code> &amp; <code>performance_schema</code> telemetry accessible.</div>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Handshake &amp; Privilege Verification</h3>
+        <div style="display:grid;gap:8px;font-size:13px">
+          <div style="display:flex;justify-content:space-between"><span>1. TCP Socket (`db.internal:3306`)</span><span class="badge ok">1.2 ms</span></div>
+          <div style="display:flex;justify-content:space-between"><span>2. TLS 1.3 Handshake (`TLS_AES_256_GCM_SHA384`)</span><span class="badge ok">Verified</span></div>
+          <div style="display:flex;justify-content:space-between"><span>3. Metadata Grants (`SELECT`, `SHOW VIEW`, `TRIGGER`)</span><span class="badge ok">Granted</span></div>
+          <div style="display:flex;justify-content:space-between"><span>4. Telemetry Counters (`performance_schema`)</span><span class="badge ok">Readable</span></div>
+        </div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px">
+        <button class="btn" onclick="go('connections')">Back to Connections</button>
+        <button class="btn primary" onclick="go('choose')">Extract a schema from prod-ro →</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================================
+     14. WORKSPACE — TABLES LIST WITH RICH TELEMETRY LENS (REC #1, #2, #3, #18)
+     ============================================================================ -->
+<section class="screen" id="s-tables" data-hash="tables" data-num="14" data-title="Workspace: Tables">
+  <div class="screen-meta-bar">
+    <div class="screen-meta-left"><span class="num">14 / 23</span><span class="title">Workspace: Tables</span><span>Interactive search, filter chips, structural pills, and optional Storage/Workload Telemetry bars</span></div>
+  </div>
+  <div class="v2-note-banner">
+    <div><span class="v2-tag">V2 UPGRADE</span><strong>Rec #1, #2, #3 &amp; #18 — Live Filter/Search + Storage &amp; I/O Heat Bars:</strong> Try typing in the filter input, clicking filter chips (`Partitioned`, `Copies`, `High Write Heat`), or toggling <b>📊 + Sizes &amp; Usage Telemetry</b> in the top bar! Click any row to inspect the table.</div>
+  </div>
+  <div class="frame">
+    <div class="topbar">
+      <a class="brand-lockup" onclick="go('home')"><span class="brand-mark">SF</span>SchemaForge</a>
+      <div class="crumbs">
+        <a onclick="go('home')">Schemas</a><span class="sep">▸</span>
+        <span class="here">billing_prod</span>
+      </div>
+      <span class="chip engine"><span class="dot"></span>MySQL 8.0.36</span>
+      <span class="chip live" onclick="go('live')" style="cursor:pointer" title="Click to preview live refresh toast"><span class="dot"></span>prod-ro · synced 10m ago · ↻ Refresh</span>
+      <div class="spacer"></div>
+      <button class="btn" onclick="go('map')">🗺️ Schema Map</button>
+      <button class="btn" onclick="go('schema-sql')">{ } Schema SQL</button>
+      <button class="btn primary" onclick="go('build')">+ New table</button>
+    </div>
+    <div class="subbar">
+      <div class="tabs">
+        <button class="tab on" onclick="go('tables')">Tables <span class="badge">8</span></button>
+        <button class="tab" onclick="openCategory('views')">Views <span class="badge">2</span></button>
+        <button class="tab" onclick="openCategory('routines')">Routines <span class="badge">3</span></button>
+        <button class="tab" onclick="openCategory('triggers')">Triggers <span class="badge">2</span></button>
+        <button class="tab" onclick="openCategory('events')">Events <span class="badge">1</span></button>
+        <button class="tab" onclick="openCategory('accounts')">Accounts <span class="badge">2</span></button>
+      </div>
+      <div class="spacer"></div>
+      <div class="input"><span>🔎</span><input type="text" id="tables-search" placeholder="Filter 8 tables by name or note…" oninput="renderTablesList()"></div>
+      <div class="tabs" id="tables-filter-Group">
+        <button class="tab on" data-f="all" onclick="setTableFilter('all', this)">All (8)</button>
+        <button class="tab" data-f="part" onclick="setTableFilter('part', this)">Partitioned (1)</button>
+        <button class="tab" data-f="copy" onclick="setTableFilter('copy', this)">Copies (2)</button>
+        <button class="tab tele-only" data-f="hot" onclick="setTableFilter('hot', this)">🔥 Hot I/O (3)</button>
+      </div>
+    </div>
+    <div class="body">
+      <!-- Schema-wide telemetry summary strip (visible when Telemetry Lens is active) -->
+      <div class="card tele-only" style="padding:12px 16px;flex-direction:row;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px">
+        <div style="display:flex;align-items:center;gap:12px">
+          <span class="badge uq" style="padding:5px 9px">📊 LIVE TELEMETRY SNAPSHOT</span>
+          <span style="font-size:13px"><b>10.62M</b> est. rows · <b>2.61 GB</b> data · <b>800 MB</b> indexes · Server uptime <b>42d 7h</b></span>
+        </div>
+        <div style="display:flex;gap:10px;align-items:center">
+          <span class="badge crit" onclick="go('table')" style="cursor:pointer">⚠️ 1 unused index detected (64 MB wasted on orders)</span>
+          <span class="badge ok">0 FK orphans</span>
+        </div>
+      </div>
+
+      <table class="list" id="tables-grid">
+        <thead>
+          <tr>
+            <th>Table</th>
+            <th>Engine &amp; Collation</th>
+            <th class="num">Cols</th>
+            <th>Keys &amp; Links</th>
+            <th class="num tele-only">Est. Rows</th>
+            <th class="tele-only">Storage (Data / Index)</th>
+            <th class="tele-only">Workload Heat (R / W)</th>
+            <th>Structural Notes</th>
+          </tr>
+        </thead>
+        <tbody id="tables-tbody">
+          <!-- Populated dynamically by JS for instant search/filter -->
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================================
+     15. WORKSPACE — OBJECT CATEGORIES (VIEWS, ROUTINES, TRIGGERS, EVENTS, ACCOUNTS)
+     ============================================================================ -->
+<section class="screen" id="s-categories" data-hash="categories" data-num="15" data-title="Workspace: Object categories">
+  <div class="screen-meta-bar">
+    <div class="screen-meta-left"><span class="num">15 / 23</span><span class="title">Workspace: Object categories</span><span>Interactive switcher for Views, Routines, Triggers (with execution order), Events, and Accounts</span></div>
+  </div>
+  <div class="v2-note-banner">
+    <div><span class="v2-tag">V2 UPGRADE</span><strong>Rec #7 — Interactive Category Switcher + Trigger Execution Pipeline &amp; Security Badges:</strong> Click any category in the left sidebar (`Views`, `Routines`, `Triggers`, `Events`, `Accounts`) to inspect its specialized metadata columns and SQL preview!</div>
+  </div>
+  <div class="frame">
+    <div class="topbar">
+      <a class="brand-lockup" onclick="go('home')"><span class="brand-mark">SF</span>SchemaForge</a>
+      <div class="crumbs"><a onclick="go('home')">Schemas</a><span class="sep">▸</span><a onclick="go('tables')">billing_prod</a><span class="sep">▸</span><span class="here" id="cat-crumb-here">Routines</span></div>
+      <span class="chip engine"><span class="dot"></span>MySQL 8.0.36</span>
+      <div class="spacer"></div>
+      <button class="btn" onclick="go('map')">🗺️ Map</button>
+      <button class="btn" onclick="go('schema-sql')">{ } Schema SQL</button>
+    </div>
+    <div class="split-sidebar">
+      <div class="side" id="cat-sidebar">
+        <div class="item" onclick="go('tables')"><span>📦 Tables</span><span class="badge">8</span></div>
+        <div class="item" data-cat="views" onclick="renderCategoryView('views')"><span>👁️ Views</span><span class="badge">2</span></div>
+        <div class="item on" data-cat="routines" onclick="renderCategoryView('routines')"><span>⚙️ Routines</span><span class="badge">3</span></div>
+        <div class="item" data-cat="triggers" onclick="renderCategoryView('triggers')"><span>⚡ Triggers</span><span class="badge">2</span></div>
+        <div class="item" data-cat="events" onclick="renderCategoryView('events')"><span>⏱️ Events</span><span class="badge">1</span></div>
+        <div class="item" data-cat="accounts" onclick="renderCategoryView('accounts')"><span>🔐 Accounts &amp; Grants</span><span class="badge">2</span></div>
+      </div>
+      <div class="body" id="cat-content-area">
+        <!-- Populated dynamically by renderCategoryView() -->
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================================
+     16. TABLE DETAIL — LINKS, COLUMNS, INDEX COVERAGE MATRIX & PARTITION STRIP
+     ============================================================================ -->
+<section class="screen" id="s-table" data-hash="table" data-num="16" data-title="Table: links and columns">
+  <div class="screen-meta-bar">
+    <div class="screen-meta-left"><span class="num">16 / 23</span><span class="title">Table: links and columns</span><span>Interactive Neighborhood Stage + Semantic Type Glyphs + Index Coverage Matrix + Partition Strip</span></div>
+  </div>
+  <div class="v2-note-banner">
+    <div><span class="v2-tag">V2 UPGRADE</span><strong>Rec #4, #5, #6, #8, #9, #10 — The Crown Jewel Table Inspector:</strong> Hover any node in the interactive diagram to trace foreign keys &amp; view/trigger lineage; switch tables (`orders` vs `sales` partitioned); inspect semantic data-type badges (`#`, `.00`, `Aa`, `◷`) and the <b>Index Coverage Matrix</b> with unused-index telemetry!</div>
+  </div>
+  <div class="frame">
+    <div class="topbar">
+      <a class="brand-lockup" onclick="go('home')"><span class="brand-mark">SF</span>SchemaForge</a>
+      <div class="crumbs">
+        <a onclick="go('home')">Schemas</a><span class="sep">▸</span>
+        <a onclick="go('tables')">billing_prod</a><span class="sep">▸</span>
+        <a onclick="go('tables')">Tables</a><span class="sep">▸</span>
+        <!-- Rec #19: Breadcrumb Object Switcher -->
+        <span class="here">
+          <select id="table-switcher-select" onchange="switchInspectedTable(this.value)" style="border:0;background:transparent;color:var(--ink);font-weight:700;font-family:inherit;cursor:pointer">
+            <option value="orders">orders (12 cols · PK + 2 FK)</option>
+            <option value="sales">sales (Partitioned RANGE YEAR)</option>
+            <option value="customers">customers (9 cols · PK + 1 UQ)</option>
+          </select>
+        </span>
+      </div>
+      <span class="chip engine">InnoDB · utf8mb4_0900_ai_ci</span>
+      <span class="badge ok tele-only" id="tbl-hero-stats">1.42M rows · 600 MB (412M data / 188M idx) · 91% R / 9% W</span>
+      <div class="spacer"></div>
+      <button class="btn" onclick="go('edit')">✏️ Edit table</button>
+    </div>
+    <div class="subbar">
+      <div class="tabs">
+        <button class="tab on" onclick="go('table')">🕸️ Links &amp; Columns</button>
+        <button class="tab" onclick="go('definition')">{ } SQL Definition</button>
+        <button class="tab" onclick="go('impact')">⚡ Impact &amp; Lineage <span class="badge warn">6</span></button>
+      </div>
+      <div class="spacer"></div>
+      <span style="font-size:12px;color:var(--muted)">Neighborhood Depth:</span>
+      <div class="tabs">
+        <button class="tab on" onclick="setNeighborhoodHops(1, this)">1 Hop (Direct)</button>
+        <button class="tab" onclick="setNeighborhoodHops(2, this)">2 Hops (Extended)</button>
+      </div>
+    </div>
+
+    <div class="body">
+      <!-- Interactive Neighborhood ERD Stage -->
+      <div class="stage-shell" style="height:310px" id="links-stage-shell">
+        <div class="stage-toolbar">
+          <div class="stage-pill-bar">
+            <span style="font-weight:600;color:var(--ink)">Neighborhood Graph</span>
+            <span class="badge fk">── FK Constraint</span>
+            <span class="badge uq">┄┄ View / Routine / Trigger</span>
+            <span class="badge warn">── External Schema</span>
+          </div>
+          <div class="stage-pill-bar">
+            <button class="btn sm" onclick="zoomStage('linksSvg', 0.85)">−</button>
+            <span class="mono" id="linksSvg-zoom-lbl">100%</span>
+            <button class="btn sm" onclick="zoomStage('linksSvg', 1.15)">+</button>
+            <button class="btn sm" onclick="resetStage('linksSvg')">Reset</button>
+          </div>
+        </div>
+        <svg id="linksSvg" class="stage-svg" viewBox="0 0 1120 310"></svg>
+        <div class="stage-hud-card" id="links-hud">
+          <b>💡 Interactive Lineage Trace:</b> Hover any node (`customers`, `order_items`, `invoice_totals`, `reporting.daily`) to highlight its column-to-column join path and inspect the SQL clause.
+        </div>
+      </div>
+
+      <!-- Conditional Partition Timeline Strip (shown when inspecting `sales` or toggled) -->
+      <div class="partition-strip" id="sales-partition-strip">
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
+          <div>
+            <b>🍰 Partition Layout:</b> <span class="mono">PARTITION BY RANGE (YEAR(`sold`))</span> · 5 partitions
+            <span class="badge engine">Pruning Key: sold (date)</span>
+          </div>
+          <span class="mono" style="font-size:12px;color:var(--muted)">Total: 8.90M rows · 2.74 GB</span>
+        </div>
+        <div class="partition-segments">
+          <div class="part-seg" style="width:18%;background:#5B21B6" title="p2022: VALUES LESS THAN (2023) · 1.60M rows · 490 MB">p2022 (18%)</div>
+          <div class="part-seg" style="width:27%;background:#7C3AED" title="p2023: VALUES LESS THAN (2024) · 2.40M rows · 740 MB">p2023 (27%)</div>
+          <div class="part-seg" style="width:38%;background:#9500BF" title="p2024: VALUES LESS THAN (2025) · 3.38M rows · 1.04 GB">p2024 (38%)</div>
+          <div class="part-seg" style="width:15%;background:#0E7C86" title="p2025: VALUES LESS THAN (2026) · 1.52M rows · 470 MB">p2025 (15%)</div>
+          <div class="part-seg" style="width:4%;background:#4A3556" title="pmax: VALUES LESS THAN MAXVALUE · 0 rows">pmax</div>
+        </div>
+      </div>
+
+      <!-- Columns & Index Coverage Matrix in a 2-Column Responsive Split -->
+      <div style="display:grid;grid-template-columns:1.35fr 1fr;gap:18px;align-items:start">
+        <!-- Left: Enriched Columns Table (Rec #6) -->
+        <div class="card" style="padding:0;overflow:hidden">
+          <div style="padding:12px 16px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center">
+            <h3 style="font-size:14px">Columns (6 of 12 shown)</h3>
+            <span class="badge">Ordinal Order</span>
+          </div>
+          <table class="list">
+            <thead>
+              <tr><th>#</th><th>Column</th><th>Data Type</th><th>Null</th><th>Default / Extra</th><th>Keys &amp; Links</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="mono" style="color:var(--muted)">1</td>
+                <td class="mono"><b>id</b></td>
+                <td><span class="dtype dtype-int"><span class="dtype-icon">#</span>bigint unsigned</span></td>
+                <td><span class="badge">NOT NULL</span></td>
+                <td class="mono">AUTO_INCREMENT</td>
+                <td><span class="badge pk">🔑 PK</span></td>
+              </tr>
+              <tr>
+                <td class="mono" style="color:var(--muted)">2</td>
+                <td class="mono"><b>code</b></td>
+                <td><span class="dtype dtype-str"><span class="dtype-icon">Aa</span>varchar(32)</span></td>
+                <td><span class="badge">NOT NULL</span></td>
+                <td class="mono">—</td>
+                <td><span class="badge uq">UQ uk_orders_code</span></td>
+              </tr>
+              <tr>
+                <td class="mono" style="color:var(--muted)">3</td>
+                <td class="mono"><b>customer_id</b></td>
+                <td><span class="dtype dtype-int"><span class="dtype-icon">#</span>bigint unsigned</span></td>
+                <td><span class="badge">NOT NULL</span></td>
+                <td class="mono">—</td>
+                <td><span class="badge fk" onclick="go('table')" style="cursor:pointer">↪ customers.id (RESTRICT)</span></td>
+              </tr>
+              <tr>
+                <td class="mono" style="color:var(--muted)">4</td>
+                <td class="mono"><b>total</b></td>
+                <td><span class="dtype dtype-dec"><span class="dtype-icon">.00</span>decimal(10,2)</span></td>
+                <td><span class="badge">NOT NULL</span></td>
+                <td class="mono">'0.00'</td>
+                <td><span class="badge">CHECK (total &gt;= 0)</span></td>
+              </tr>
+              <tr>
+                <td class="mono" style="color:var(--muted)">5</td>
+                <td class="mono"><b>status</b></td>
+                <td><span class="dtype dtype-str"><span class="dtype-icon">Aa</span>varchar(16)</span></td>
+                <td><span class="badge">NOT NULL</span></td>
+                <td class="mono">'open'</td>
+                <td><span class="badge crit tele-only" title="Indexed by ix_legacy_status which has 0 reads">⚠️ Unused Idx</span></td>
+              </tr>
+              <tr>
+                <td class="mono" style="color:var(--muted)">6</td>
+                <td class="mono"><b>placed_at</b></td>
+                <td><span class="dtype dtype-time"><span class="dtype-icon">◷</span>datetime</span></td>
+                <td><span class="badge">NOT NULL</span></td>
+                <td class="mono">CURRENT_TIMESTAMP</td>
+                <td><span class="badge">② in ix_customer_placed</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Right: Index Coverage Matrix & Trigger Pipeline (Rec #4 & #7) -->
+        <div style="display:flex;flex-direction:column;gap:14px">
+          <div class="card" style="padding:0;overflow:hidden">
+            <div style="padding:12px 16px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center">
+              <h3 style="font-size:14px">Index Coverage Matrix (4)</h3>
+              <span class="badge engine tele-only">performance_schema index usage</span>
+            </div>
+            <table class="list">
+              <thead>
+                <tr><th>Index Name</th><th>Composite Columns</th><th>Type</th><th class="tele-only">Usage Telemetry</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td class="mono"><b>PRIMARY</b></td>
+                  <td><span class="badge pk">① id</span></td>
+                  <td><span class="badge">UNIQUE · BTREE</span></td>
+                  <td class="tele-only"><span class="badge ok">🔥 124k lookups/hr · 412 MB</span></td>
+                </tr>
+                <tr>
+                  <td class="mono"><b>uk_orders_code</b></td>
+                  <td><span class="badge uq">① code</span></td>
+                  <td><span class="badge">UNIQUE · BTREE</span></td>
+                  <td class="tele-only"><span class="badge ok">18.4k lookups/hr · 48 MB</span></td>
+                </tr>
+                <tr>
+                  <td class="mono"><b>ix_customer_placed</b></td>
+                  <td><span class="badge fk">① customer_id</span> <span class="badge">② placed_at DESC</span></td>
+                  <td><span class="badge">BTREE</span></td>
+                  <td class="tele-only"><span class="badge ok">🔥 84.2k lookups/hr · 76 MB</span></td>
+                </tr>
+                <tr>
+                  <td class="mono"><b>ix_legacy_status</b></td>
+                  <td><span class="badge">① status</span></td>
+                  <td><span class="badge">BTREE</span></td>
+                  <td class="tele-only"><span class="badge crit">⚠️ 0 reads in 42d · 64 MB wasted</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Attached Triggers Execution Pipeline -->
+          <div class="card" style="padding:12px 16px">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <h3 style="font-size:14px">Attached Triggers (2) · Execution Pipeline</h3>
+              <span class="badge">BEFORE INSERT</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px">
+              <span class="chip accent"><b class="mono">① orders_before_insert</b> (validates total)</span>
+              <span>➔</span>
+              <span class="chip engine"><b class="mono">② orders_audit_bi</b> (FOLLOWS #1 · writes audit_log)</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================================
+     17. TABLE: DEFINITION (SYNTAX HIGHLIGHTED DDL)
+     ============================================================================ -->
+<section class="screen" id="s-definition" data-hash="definition" data-num="17" data-title="Table: definition">
+  <div class="screen-meta-bar">
+    <div class="screen-meta-left"><span class="num">17 / 23</span><span class="title">Table: definition</span><span>Canonical `CREATE TABLE` DDL + attached Trigger definitions</span></div>
+  </div>
+  <div class="frame">
+    <div class="topbar">
+      <a class="brand-lockup" onclick="go('home')"><span class="brand-mark">SF</span>SchemaForge</a>
+      <div class="crumbs"><a onclick="go('home')">Schemas</a><span class="sep">▸</span><a onclick="go('tables')">billing_prod</a><span class="sep">▸</span><a onclick="go('tables')">Tables</a><span class="sep">▸</span><a onclick="go('table')">orders</a><span class="sep">▸</span><span class="here">Definition</span></div>
+      <div class="spacer"></div>
+      <button class="btn" onclick="showToast('Copied CREATE TABLE orders DDL')">📋 Copy SQL</button>
+      <button class="btn primary" onclick="go('edit')">✏️ Edit table</button>
+    </div>
+    <div class="subbar">
+      <div class="tabs">
+        <button class="tab" onclick="go('table')">🕸️ Links &amp; Columns</button>
+        <button class="tab on" onclick="go('definition')">{ } SQL Definition</button>
+        <button class="tab" onclick="go('impact')">⚡ Impact &amp; Lineage <span class="badge warn">6</span></button>
+      </div>
+    </div>
+    <div class="body">
+      <pre class="code"><span class="sql-ln">01</span><span class="sql-kw">CREATE TABLE</span> `orders` (
+<span class="sql-ln">02</span>  `id`          <span class="sql-type">bigint unsigned</span> <span class="sql-kw">NOT NULL AUTO_INCREMENT</span>,
+<span class="sql-ln">03</span>  `code`        <span class="sql-type">varchar(32)</span>     <span class="sql-kw">NOT NULL</span>,
+<span class="sql-ln">04</span>  `customer_id` <span class="sql-type">bigint unsigned</span> <span class="sql-kw">NOT NULL</span>,
+<span class="sql-ln">05</span>  `total`       <span class="sql-type">decimal(10,2)</span>   <span class="sql-kw">NOT NULL DEFAULT</span> <span class="sql-str">'0.00'</span>,
+<span class="sql-ln">06</span>  `status`      <span class="sql-type">varchar(16)</span>     <span class="sql-kw">NOT NULL DEFAULT</span> <span class="sql-str">'open'</span>,
+<span class="sql-ln">07</span>  `placed_at`   <span class="sql-type">datetime</span>        <span class="sql-kw">NOT NULL DEFAULT CURRENT_TIMESTAMP</span>,
+<span class="sql-ln">08</span>  <span class="sql-kw">PRIMARY KEY</span> (`id`),
+<span class="sql-ln">09</span>  <span class="sql-kw">UNIQUE KEY</span> `uk_orders_code` (`code`),
+<span class="sql-ln">10</span>  <span class="sql-kw">KEY</span> `ix_customer_placed` (`customer_id`, `placed_at` <span class="sql-kw">DESC</span>),
+<span class="sql-ln">11</span>  <span class="sql-kw">KEY</span> `ix_legacy_status` (`status`),
+<span class="sql-ln">12</span>  <span class="sql-kw">CONSTRAINT</span> `chk_orders_total` <span class="sql-kw">CHECK</span> ((`total` &gt;= <span class="sql-num">0</span>)),
+<span class="sql-ln">13</span>  <span class="sql-kw">CONSTRAINT</span> `fk_orders_customer` <span class="sql-kw">FOREIGN KEY</span> (`customer_id`)
+<span class="sql-ln">14</span>    <span class="sql-kw">REFERENCES</span> `customers` (`id`) <span class="sql-kw">ON DELETE RESTRICT ON UPDATE CASCADE</span>
+<span class="sql-ln">15</span>) <span class="sql-kw">ENGINE</span>=<span class="sql-type">InnoDB</span> <span class="sql-kw">DEFAULT CHARSET</span>=<span class="sql-type">utf8mb4</span> <span class="sql-kw">COLLATE</span>=<span class="sql-type">utf8mb4_0900_ai_ci</span>;</pre>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================================
+     18. TABLE: IMPACT — MULTI-HOP BLAST RADIUS & ANIMATED LINEAGE (REC #9)
+     ============================================================================ -->
+<section class="screen" id="s-impact" data-hash="impact" data-num="18" data-title="Table: impact">
+  <div class="screen-meta-bar">
+    <div class="screen-meta-left"><span class="num">18 / 23</span><span class="title">Table: impact</span><span>Upstream &amp; downstream blast-radius tree with animated particle flow &amp; column-level filter</span></div>
+  </div>
+  <div class="v2-note-banner">
+    <div><span class="v2-tag">V2 UPGRADE</span><strong>Rec #9 — Interactive Column-Level Blast Radius:</strong> Click any column pill (`All columns`, `id`, `customer_id`, `total`, `status`) or hover any node in the diagram to watch animated directional particles trace the exact upstream and downstream cascade!</div>
+  </div>
+  <div class="frame">
+    <div class="topbar">
+      <a class="brand-lockup" onclick="go('home')"><span class="brand-mark">SF</span>SchemaForge</a>
+      <div class="crumbs"><a onclick="go('home')">Schemas</a><span class="sep">▸</span><a onclick="go('tables')">billing_prod</a><span class="sep">▸</span><a onclick="go('tables')">Tables</a><span class="sep">▸</span><a onclick="go('table')">orders</a><span class="sep">▸</span><span class="here">Impact</span></div>
+      <div class="spacer"></div>
+      <span class="chip warn">⚡ 6 downstream dependents across 2 hops</span>
+    </div>
+    <div class="subbar">
+      <div class="tabs">
+        <button class="tab" onclick="go('table')">🕸️ Links &amp; Columns</button>
+        <button class="tab" onclick="go('definition')">{ } SQL Definition</button>
+        <button class="tab on" onclick="go('impact')">⚡ Impact &amp; Lineage <span class="badge warn">6</span></button>
+      </div>
+      <div class="spacer"></div>
+      <span style="font-size:12px;color:var(--muted)">Filter blast radius by column:</span>
+      <div class="tabs" id="impact-col-tabs">
+        <button class="tab on" onclick="filterImpactByCol('all', this)">All columns (7)</button>
+        <button class="tab" onclick="filterImpactByCol('id', this)">orders.id (2)</button>
+        <button class="tab" onclick="filterImpactByCol('customer_id', this)">orders.customer_id (3)</button>
+        <button class="tab" onclick="filterImpactByCol('total', this)">orders.total (4)</button>
+      </div>
+    </div>
+    <div class="body">
+      <div class="stage-shell" style="height:330px">
+        <div class="stage-toolbar">
+          <div class="stage-pill-bar">
+            <span><b>Blast Radius Flow:</b></span>
+            <span class="badge fk">Upstream Source (1)</span>
+            <span class="badge uq">Focus: orders</span>
+            <span class="badge warn">Hop 1 Dependents (5)</span>
+            <span class="badge crit">Hop 2 Transitive (1)</span>
+          </div>
+        </div>
+        <svg id="impactSvg" class="stage-svg" viewBox="0 0 1120 330"></svg>
+        <div class="stage-hud-card" id="impact-hud">
+          <b>⚡ Hover or click any node above:</b> Tracing <code>orders.total</code> ➔ read by view <code>invoice_totals</code> ➔ called by stored procedure <code>close_month()</code> (Hop 2).
+        </div>
+      </div>
+
+      <table class="list">
+        <thead>
+          <tr><th>Direction &amp; Hop</th><th>Dependent Object</th><th>Category</th><th>Coupling Mechanism &amp; Columns</th><th class="tele-only">Live Call / Lock Risk</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><span class="badge fk">← Upstream · Hop 1</span></td>
+            <td class="mono"><b>customers</b></td>
+            <td>Table</td>
+            <td class="mono">orders.customer_id → customers.id (ON DELETE RESTRICT)</td>
+            <td class="tele-only"><span class="badge ok">Low lock contention</span></td>
+          </tr>
+          <tr>
+            <td><span class="badge warn">→ Downstream · Hop 1</span></td>
+            <td class="mono"><b>order_items</b></td>
+            <td>Table</td>
+            <td class="mono">order_items.order_id → orders.id (ON DELETE CASCADE)</td>
+            <td class="tele-only"><span class="badge crit">🔥 High: DDL lock cascades to 4.1M child rows</span></td>
+          </tr>
+          <tr>
+            <td><span class="badge warn">→ Downstream · Hop 1</span></td>
+            <td class="mono"><b>invoice_totals</b></td>
+            <td>View</td>
+            <td class="mono">SELECT customer_id, SUM(total) FROM orders WHERE status='paid'</td>
+            <td class="tele-only"><span class="badge warn">Dropping `total` or `status` invalidates view</span></td>
+          </tr>
+          <tr>
+            <td><span class="badge warn">→ Downstream · Hop 1</span></td>
+            <td class="mono"><b>recalc_customer</b></td>
+            <td>Procedure</td>
+            <td class="mono">Reads orders.total, orders.customer_id; updates customers</td>
+            <td class="tele-only"><span class="badge ok">1.2k calls/hr · p95 4.2ms</span></td>
+          </tr>
+          <tr>
+            <td><span class="badge warn">→ Downstream · Hop 1</span></td>
+            <td class="mono"><b>orders_before_insert</b></td>
+            <td>Trigger</td>
+            <td class="mono">BEFORE INSERT ON orders · validates NEW.total &gt;= 0</td>
+            <td class="tele-only"><span class="badge ok">Fires on every INSERT</span></td>
+          </tr>
+          <tr>
+            <td><span class="badge crit">⇒ Downstream · Hop 2</span></td>
+            <td class="mono"><b>close_month</b></td>
+            <td>Procedure</td>
+            <td class="mono">SELECT * FROM invoice_totals (transitive via view)</td>
+            <td class="tele-only"><span class="badge">Nightly batch · 02:00 UTC</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================================
+     19. SCHEMA MAP — SEMANTIC ZOOM (MACRO / MID / DETAIL) & LIVE MINIMAP
+     ============================================================================ -->
+<section class="screen" id="s-map" data-hash="map" data-num="19" data-title="Schema map">
+  <div class="screen-meta-bar">
+    <div class="screen-meta-left"><span class="num">19 / 23</span><span class="title">Schema map</span><span>Full-schema interactive canvas with Semantic Zoom (Macro/Mid/Detail), Stacked Copies &amp; Live Minimap</span></div>
+  </div>
+  <div class="v2-note-banner">
+    <div><span class="v2-tag">V2 UPGRADE</span><strong>Rec #8, #11 &amp; #12 — Semantic Zoom Tiers + Working Minimap + Stacked Copies:</strong> Switch between <b>Macro (Clusters)</b>, <b>Mid (Keys Only)</b>, and <b>Detail (Columns + Telemetry)</b> zoom modes! Drag the canvas to pan, hover nodes to trace routes, or click `"Expand 2 copies"` on `archive_2019`.</div>
+  </div>
+  <div class="frame">
+    <div class="topbar">
+      <a class="brand-lockup" onclick="go('home')"><span class="brand-mark">SF</span>SchemaForge</a>
+      <div class="crumbs"><a onclick="go('home')">Schemas</a><span class="sep">▸</span><a onclick="go('tables')">billing_prod</a><span class="sep">▸</span><span class="here">Schema Map</span></div>
+      <div class="spacer"></div>
+      <!-- Semantic Zoom Selector (Rec #8) -->
+      <div class="tabs" id="map-lod-tabs">
+        <button class="tab" onclick="setMapLOD('macro', this)">Macro (0.4x)</button>
+        <button class="tab" onclick="setMapLOD('mid', this)">Mid · Keys (0.75x)</button>
+        <button class="tab on" onclick="setMapLOD('detail', this)">Detail · Full (1.0x)</button>
+      </div>
+      <div class="input" style="min-width:190px"><span>🔎</span><input type="text" placeholder="Highlight node on map…" oninput="highlightMapSearch(this.value)"></div>
+      <button class="btn" onclick="go('tables')">← Back to Tables</button>
+    </div>
+    <div class="body tight" style="flex:1;display:flex">
+      <div class="stage-shell" style="flex:1;border:0;border-radius:0;min-height:540px">
+        <div class="stage-toolbar">
+          <div class="stage-pill-bar">
+            <span class="badge fk">━━ Foreign Key</span>
+            <span class="badge uq">┄┄ View / Routine / Trigger</span>
+            <span class="badge warn">▢ External Schema (`reporting.daily`)</span>
+            <span class="badge">❐ Stacked Copies (`archive_2019 +1`)</span>
+          </div>
+          <div class="stage-pill-bar">
+            <button class="btn sm" onclick="zoomStage('mapSvg', 0.85)">−</button>
+            <span class="mono" id="mapSvg-zoom-lbl">100%</span>
+            <button class="btn sm" onclick="zoomStage('mapSvg', 1.15)">+</button>
+            <button class="btn sm" onclick="resetStage('mapSvg')">Fit all (12)</button>
+          </div>
+        </div>
+
+        <svg id="mapSvg" class="stage-svg" viewBox="0 0 1200 540"></svg>
+
+        <div class="stage-hud-card" id="map-hud">
+          <b>🗺️ Interactive Map Canvas:</b> Drag background to pan · Wheel or buttons to zoom · Click any table (`orders`, `customers`, `sales`) to jump to its detail view.
+        </div>
+
+        <!-- Synchronized Interactive Minimap (Rec #11) -->
+        <div class="stage-minimap" title="Click to center viewport">
+          <svg id="mapMinimapSvg" viewBox="0 0 1200 540" style="width:100%;height:100%">
+            <rect width="1200" height="540" fill="var(--raised)"/>
+            <g id="minimap-nodes"></g>
+            <rect id="minimap-viewport" x="20" y="20" width="1160" height="500" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="18" rx="24"/>
+          </svg>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================================
+     20. REFRESH FROM LIVE — DRIFT SUMMARY TOAST (REC #16 ORDER FIXED!)
+     ============================================================================ -->
+<section class="screen" id="s-live" data-hash="live" data-num="20" data-title="Refresh from live">
+  <div class="screen-meta-bar">
+    <div class="screen-meta-left"><span class="num">20 / 23</span><span class="title">Refresh from live</span><span>Non-disruptive live schema re-sync with concrete object delta summary</span></div>
+  </div>
+  <div class="v2-note-banner">
+    <div><span class="v2-tag">V2 UPGRADE</span><strong>Rec #16 — Restored Canonical Screen Order + Expandable Drift Diff:</strong> Placed at Screen 20 matching <code>ui_screens.xml</code>, and upgraded the toast with an expandable "Inspect 3 changes" pill showing exactly which tables/routines changed.</div>
+  </div>
+  <div class="frame">
+    <div class="topbar">
+      <a class="brand-lockup" onclick="go('home')"><span class="brand-mark">SF</span>SchemaForge</a>
+      <div class="crumbs"><a onclick="go('home')">Schemas</a><span class="sep">▸</span><span class="here">billing_prod</span></div>
+      <span class="chip engine"><span class="dot"></span>MySQL 8.0.36</span>
+      <span class="chip live"><span class="dot"></span>prod-ro · updated just now · ↻ Refresh</span>
+      <div class="spacer"></div>
+      <button class="btn" onclick="go('map')">🗺️ Map</button>
+      <button class="btn" onclick="go('schema-sql')">{ } Schema SQL</button>
+    </div>
+    <div class="body">
+      <div class="banner ok" style="justify-content:space-between;align-items:center">
+        <div style="display:flex;align-items:center;gap:12px">
+          <span style="font-size:18px">🔄</span>
+          <div>
+            <b>Refreshed from <code>prod-ro</code> in 340ms:</b>
+            <span class="badge ok">+1 new table (`refunds`)</span>
+            <span class="badge warn">~1 changed table (`orders` +1 col `currency`)</span>
+            <span class="badge uq">+1 new routine (`issue_refund`)</span>
+          </div>
+        </div>
+        <button class="btn sm" onclick="go('table')">Inspect changes →</button>
+      </div>
+
+      <table class="list">
+        <thead><tr><th>Object</th><th>Category</th><th>Change Detected</th><th>Details</th></tr></thead>
+        <tbody>
+          <tr style="background:var(--ok-soft)">
+            <td class="mono"><b>refunds</b> <span class="badge ok">NEW</span></td>
+            <td>Table</td>
+            <td>Added on server</td>
+            <td class="mono">5 columns · FK refunds.order_id → orders.id</td>
+          </tr>
+          <tr style="background:var(--log-soft)">
+            <td class="mono"><b>orders</b> <span class="badge warn">MODIFIED</span></td>
+            <td>Table</td>
+            <td>+1 column added</td>
+            <td class="mono">Added column `currency` char(3) NOT NULL DEFAULT 'USD'</td>
+          </tr>
+          <tr style="background:var(--accent-soft)">
+            <td class="mono"><b>issue_refund</b> <span class="badge uq">NEW</span></td>
+            <td>Procedure</td>
+            <td>Added on server</td>
+            <td class="mono">MODIFIES SQL DATA · writes `refunds` and `orders`</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================================
+     21. EMPTY SCHEMA WORKSPACE
+     ============================================================================ -->
+<section class="screen" id="s-empty" data-hash="empty" data-num="21" data-title="Empty schema">
+  <div class="screen-meta-bar">
+    <div class="screen-meta-left"><span class="num">21 / 23</span><span class="title">Empty schema</span><span>Zero-state workspace for newly created scratch schemas</span></div>
+  </div>
+  <div class="frame">
+    <div class="topbar">
+      <a class="brand-lockup" onclick="go('home')"><span class="brand-mark">SF</span>SchemaForge</a>
+      <div class="crumbs"><a onclick="go('home')">Schemas</a><span class="sep">▸</span><span class="here">checkout_v2</span></div>
+      <span class="chip"><span class="dot" style="background:var(--accent)"></span>MySQL 8.0 · utf8mb4_0900_ai_ci</span>
+      <span class="chip">Built here (Draft)</span>
+      <div class="spacer"></div>
+      <button class="btn primary" onclick="go('build')">+ New table</button>
+    </div>
+    <div class="body" style="align-items:center;justify-content:center;text-align:center;min-height:440px">
+      <div style="width:64px;height:64px;border-radius:16px;background:var(--accent-soft);color:var(--accent);display:flex;align-items:center;justify-content:center;font-size:28px">✨</div>
+      <h2><code>checkout_v2</code> has no tables yet</h2>
+      <p style="max-width:460px;color:var(--muted);margin:0">
+        Create your first table using the visual column &amp; constraint grid, with live <code>CREATE TABLE</code> SQL preview as you type.
+      </p>
+      <div style="display:flex;gap:10px;margin-top:8px">
+        <button class="btn primary" onclick="go('build')">+ Create first table</button>
+        <button class="btn" onclick="go('schema-sql')">Preview empty DDL</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================================
+     22. BUILD TABLE — INTERACTIVE GRID + LIVE SQL PREVIEW (REC #20)
+     ============================================================================ -->
+<section class="screen" id="s-build" data-hash="build" data-num="22" data-title="Build table">
+  <div class="screen-meta-bar">
+    <div class="screen-meta-left"><span class="num">22 / 23</span><span class="title">Build table</span><span>Interactive table builder with live `CREATE TABLE` SQL preview pane</span></div>
+  </div>
+  <div class="v2-note-banner">
+    <div><span class="v2-tag">V2 UPGRADE</span><strong>Rec #20 — Live Split-Pane DDL Generator:</strong> Click <b>+ Add column</b> below to add a new column row and watch the right-hand <code>CREATE TABLE</code> SQL preview update live!</div>
+  </div>
+  <div class="frame">
+    <div class="topbar">
+      <a class="brand-lockup" onclick="go('home')"><span class="brand-mark">SF</span>SchemaForge</a>
+      <div class="crumbs"><a onclick="go('home')">Schemas</a><span class="sep">▸</span><a onclick="go('empty')">checkout_v2</a><span class="sep">▸</span><span class="here">New table</span></div>
+      <div class="spacer"></div>
+      <button class="btn" onclick="go('empty')">Cancel</button>
+      <button class="btn primary" onclick="showToast('Created table carts in checkout_v2');go('table')">Create table</button>
+    </div>
+    <div class="body">
+      <div style="display:grid;grid-template-columns:1.35fr 1fr;gap:18px;align-items:start">
+        <div style="display:flex;flex-direction:column;gap:14px">
+          <div class="grid-3">
+            <div class="field"><label>Table Name</label><div class="ctl mono">carts</div></div>
+            <div class="field"><label>Engine</label><div class="ctl mono">InnoDB</div></div>
+            <div class="field"><label>Charset / Collation</label><div class="ctl mono">utf8mb4_0900_ai_ci</div></div>
+          </div>
+
+          <div class="card" style="padding:0;overflow:hidden">
+            <div style="padding:10px 14px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center">
+              <h3 style="font-size:14px">Columns</h3>
+              <button class="btn sm primary" onclick="addBuildColumn()">+ Add column</button>
+            </div>
+            <table class="list" id="build-cols-table">
+              <thead><tr><th>Name</th><th>Type</th><th>Null</th><th>Default / Extra</th><th>Key</th></tr></thead>
+              <tbody id="build-cols-tbody">
+                <tr>
+                  <td class="mono"><b>id</b></td>
+                  <td><span class="dtype dtype-int"><span class="dtype-icon">#</span>bigint unsigned</span></td>
+                  <td><span class="badge">NOT NULL</span></td>
+                  <td class="mono">AUTO_INCREMENT</td>
+                  <td><span class="badge pk">🔑 PK</span></td>
+                </tr>
+                <tr>
+                  <td class="mono"><b>customer_id</b></td>
+                  <td><span class="dtype dtype-int"><span class="dtype-icon">#</span>bigint unsigned</span></td>
+                  <td><span class="badge">NOT NULL</span></td>
+                  <td class="mono">—</td>
+                  <td><span class="badge fk">FK → customers.id</span></td>
+                </tr>
+                <tr>
+                  <td class="mono"><b>created_at</b></td>
+                  <td><span class="dtype dtype-time"><span class="dtype-icon">◷</span>datetime</span></td>
+                  <td><span class="badge">NOT NULL</span></td>
+                  <td class="mono">CURRENT_TIMESTAMP</td>
+                  <td>—</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Right: Live Generated SQL Preview -->
+        <div class="card" style="padding:14px">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <h3 style="font-size:14px">Live Generated DDL Preview</h3>
+            <span class="badge ok">Valid MySQL 8.0 Syntax</span>
+          </div>
+          <pre class="code" id="build-live-sql"><span class="sql-kw">CREATE TABLE</span> `carts` (
+  `id`          <span class="sql-type">bigint unsigned</span> <span class="sql-kw">NOT NULL AUTO_INCREMENT</span>,
+  `customer_id` <span class="sql-type">bigint unsigned</span> <span class="sql-kw">NOT NULL</span>,
+  `created_at`  <span class="sql-type">datetime</span>        <span class="sql-kw">NOT NULL DEFAULT CURRENT_TIMESTAMP</span>,
+  <span class="sql-kw">PRIMARY KEY</span> (`id`),
+  <span class="sql-kw">KEY</span> `ix_carts_customer` (`customer_id`),
+  <span class="sql-kw">CONSTRAINT</span> `fk_carts_customer`
+    <span class="sql-kw">FOREIGN KEY</span> (`customer_id`) <span class="sql-kw">REFERENCES</span> `customers` (`id`)
+) <span class="sql-kw">ENGINE</span>=<span class="sql-type">InnoDB</span> <span class="sql-kw">DEFAULT CHARSET</span>=<span class="sql-type">utf8mb4</span>;</pre>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================================
+     23. EDIT TABLE — ONLINE DDL SAFETY ADVISOR & ALTER PREVIEW (REC #20)
+     ============================================================================ -->
+<section class="screen" id="s-edit" data-hash="edit" data-num="23" data-title="Edit table">
+  <div class="screen-meta-bar">
+    <div class="screen-meta-left"><span class="num">23 / 23</span><span class="title">Edit table</span><span>Schema modification with InnoDB Online DDL (`ALGORITHM=INSTANT`) safety advisor &amp; `ALTER TABLE` diff</span></div>
+  </div>
+  <div class="v2-note-banner">
+    <div><span class="v2-tag">V2 UPGRADE</span><strong>Rec #20 — InnoDB Online DDL Safety Check + Live `ALTER TABLE` Diff:</strong> Editing a 1.42M-row production table is dangerous if an operation triggers a table rebuild (`ALGORITHM=COPY`). V2 evaluates every edit against MySQL 8.0 Online DDL rules and previews the exact `ALTER TABLE` migration!</div>
+  </div>
+  <div class="frame">
+    <div class="topbar">
+      <a class="brand-lockup" onclick="go('home')"><span class="brand-mark">SF</span>SchemaForge</a>
+      <div class="crumbs"><a onclick="go('home')">Schemas</a><span class="sep">▸</span><a onclick="go('tables')">billing_prod</a><span class="sep">▸</span><a onclick="go('table')">orders</a><span class="sep">▸</span><span class="here">Edit table</span></div>
+      <div class="spacer"></div>
+      <button class="btn" onclick="go('table')">Cancel</button>
+      <button class="btn primary" onclick="showToast('Saved changes to orders (2 migration statements ready)');go('table')">Save changes</button>
+    </div>
+    <div class="body">
+      <div style="display:grid;grid-template-columns:1.35fr 1fr;gap:18px;align-items:start">
+        <div class="card" style="padding:0;overflow:hidden">
+          <div style="padding:12px 16px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center">
+            <h3 style="font-size:14px">Editing <code>orders</code> Columns &amp; Indexes</h3>
+            <span class="badge warn">2 Pending Changes</span>
+          </div>
+          <table class="list">
+            <thead><tr><th>Status</th><th>Column / Index</th><th>Type / Definition</th><th>Online DDL Impact</th></tr></thead>
+            <tbody>
+              <tr>
+                <td><span class="badge">Unchanged</span></td>
+                <td class="mono"><b>id</b></td>
+                <td class="mono">bigint unsigned NOT NULL AUTO_INCREMENT</td>
+                <td>—</td>
+              </tr>
+              <tr>
+                <td><span class="badge">Unchanged</span></td>
+                <td class="mono"><b>customer_id</b></td>
+                <td class="mono">bigint unsigned NOT NULL</td>
+                <td>—</td>
+              </tr>
+              <tr style="background:var(--ok-soft)">
+                <td><span class="badge ok">+ ADDED</span></td>
+                <td class="mono"><b>currency</b></td>
+                <td class="mono">char(3) NOT NULL DEFAULT 'USD'</td>
+                <td><span class="badge ok">⚡ ALGORITHM=INSTANT (0ms lock)</span></td>
+              </tr>
+              <tr style="background:var(--crit-soft)">
+                <td><span class="badge crit">− DROPPED</span></td>
+                <td class="mono"><b>KEY ix_legacy_status</b></td>
+                <td class="mono">BTREE (`status`) · 0 reads in 42d</td>
+                <td><span class="badge ok">⚡ ALGORITHM=INPLACE · Frees 64 MB</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:14px">
+          <div class="banner ok">
+            <span>⚡</span>
+            <div>
+              <b>InnoDB Online DDL Advisor: SAFE FOR PRODUCTION</b>
+              <div style="margin-top:4px;color:var(--ink-2)">Adding <code>currency</code> uses metadata-only <code>ALGORITHM=INSTANT</code> and dropping unused index <code>ix_legacy_status</code> uses non-blocking <code>LOCK=NONE</code>.</div>
+            </div>
+          </div>
+          <div class="card" style="padding:14px">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <h3 style="font-size:14px">Generated Migration SQL</h3>
+              <button class="btn sm" onclick="showToast('Copied ALTER TABLE migration SQL')">📋 Copy</button>
+            </div>
+            <pre class="code"><span class="sql-kw">ALTER TABLE</span> `billing_prod`.`orders`
+  <span class="sql-kw">ADD COLUMN</span> `currency` <span class="sql-type">char(3)</span> <span class="sql-kw">NOT NULL DEFAULT</span> <span class="sql-str">'USD'</span>,
+  <span class="sql-kw">DROP INDEX</span> `ix_legacy_status`,
+  <span class="sql-kw">ALGORITHM</span>=<span class="sql-type">INPLACE</span>, <span class="sql-kw">LOCK</span>=<span class="sql-type">NONE</span>;</pre>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<!-- ============================================================================
+     GLOBAL COMMAND PALETTE (⌘K) — RECOMMENDATION #17
+     ============================================================================ -->
+<div class="cmd-backdrop" id="cmd-backdrop" onclick="if(event.target===this)closeCmdPalette()">
+  <div class="cmd-box">
+    <div class="cmd-input-wrap">
+      <span>🔎</span>
+      <input type="text" id="cmd-input" placeholder="Jump to any screen (01–23), table (orders, sales), or action…" oninput="renderCmdList(this.value)">
+      <kbd>ESC</kbd>
+    </div>
+    <div class="cmd-list" id="cmd-list"></div>
+  </div>
+</div>
+
+<!-- GLOBAL FEEDBACK TOAST -->
+<div class="global-toast" id="global-toast">
+  <span>✅</span>
+  <span id="global-toast-msg">Action completed</span>
+</div>
+
+<script>
+/* ============================================================================
+   1. NAVIGATION, THEME, TELEMETRY LENS & COMMAND PALETTE CONTROLLER
+   ============================================================================ */
+const SCREENS = Array.from(document.querySelectorAll('section.screen'));
+const NAV_LINKS = Array.from(document.querySelectorAll('#nav a'));
+
+function go(hash) {
+  const clean = hash.replace(/^#/, '') || 'home';
+  if (location.hash !== '#' + clean) {
+    history.replaceState(null, '', '#' + clean);
+  }
+  SCREENS.forEach(s => s.classList.toggle('active', s.dataset.hash === clean));
+  NAV_LINKS.forEach(a => a.classList.toggle('current', a.getAttribute('href') === '#' + clean));
+  const activeSec = SCREENS.find(s => s.dataset.hash === clean) || SCREENS[0];
+  if (activeSec) {
+    activeSec.classList.add('active');
+    const ind = document.getElementById('active-screen-indicator');
+    if (ind) ind.textContent = `${activeSec.dataset.num} / 23 · ${activeSec.dataset.title}`;
+  }
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+window.addEventListener('hashchange', () => go(location.hash));
+
+function setLens(mode) {
+  document.documentElement.setAttribute('data-lens', mode);
+  document.getElementById('lens-def-btn').classList.toggle('active', mode === 'definitions');
+  document.getElementById('lens-tele-btn').classList.toggle('active', mode === 'telemetry');
+  drawAllStages();
+  showToast(mode === 'telemetry'
+    ? '📊 Telemetry Lens ON: Showing row estimates, data/index split bars & I/O heat'
+    : '📐 Definitions Only Lens: Pure Cut 1 structural DDL view');
+}
+
+function toggleNotes() {
+  const cur = document.documentElement.getAttribute('data-notes');
+  const next = cur === 'hide' ? 'show' : 'hide';
+  document.documentElement.setAttribute('data-notes', next);
+  document.getElementById('notes-toggle-btn').textContent = `💡 V2 Design Notes: ${next === 'show' ? 'ON' : 'OFF'}`;
+}
+
+function toggleTheme() {
+  const cur = document.documentElement.getAttribute('data-theme');
+  const next = cur === 'dark' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', next);
+}
+
+function toggleShowAll() {
+  const all = document.body.classList.toggle('show-all');
+  document.getElementById('mode-btn').textContent = all ? 'Single screen' : 'Show all 23';
+}
+
+function showToast(msg) {
+  const t = document.getElementById('global-toast');
+  document.getElementById('global-toast-msg').textContent = msg;
+  t.classList.add('show');
+  clearTimeout(window._toastTimer);
+  window._toastTimer = setTimeout(() => t.classList.remove('show'), 2800);
+}
+
+/* Keyboard Shortcuts: [ / ] or Left / Right to step screens, Cmd+K for palette */
+window.addEventListener('keydown', e => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    openCmdPalette();
+    return;
+  }
+  if (e.key === 'Escape') {
+    closeCmdPalette();
+    return;
+  }
+  if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
+  const idx = SCREENS.findIndex(s => s.classList.contains('active'));
+  if (e.key === 'ArrowRight' || e.key === ']') {
+    const next = SCREENS[(idx + 1) % SCREENS.length];
+    go(next.dataset.hash);
+  } else if (e.key === 'ArrowLeft' || e.key === '[') {
+    const prev = SCREENS[(idx - 1 + SCREENS.length) % SCREENS.length];
+    go(prev.dataset.hash);
+  }
+});
+
+/* ============================================================================
+   2. SCREEN 14 (TABLES) — INTERACTIVE SEARCH, FILTER & RICH METADATA ROWS
+   ============================================================================ */
+const TABLES_DATA = [
+  { name: 'orders', engine: 'InnoDB · utf8mb4', cols: 12, keys: 'PK · 2 FK · 1 UQ', rows: '1.42M', dataMb: 412, idxMb: 188, readPct: 91, writePct: 9, note: 'Core transactional table · 2 BEFORE INSERT triggers', tag: 'hot' },
+  { name: 'order_items', engine: 'InnoDB · utf8mb4', cols: 7, keys: 'PK · 2 FK', rows: '4.18M', dataMb: 680, idxMb: 210, readPct: 88, writePct: 12, note: 'Cascades from orders.id (ON DELETE CASCADE)', tag: 'hot' },
+  { name: 'customers', engine: 'InnoDB · utf8mb4', cols: 9, keys: 'PK · 1 UQ', rows: '284.0k', dataMb: 96, idxMb: 28, readPct: 98, writePct: 2, note: 'Referenced by orders, invoices, payments', tag: 'all' },
+  { name: 'products', engine: 'InnoDB · utf8mb4', cols: 11, keys: 'PK · 1 UQ', rows: '18.4k', dataMb: 14, idxMb: 6, readPct: 99, writePct: 1, note: 'Catalog lookup dimension', tag: 'all' },
+  { name: 'payments', engine: 'InnoDB · utf8mb4', cols: 8, keys: 'PK · 1 FK', rows: '1.51M', dataMb: 310, idxMb: 94, readPct: 76, writePct: 24, note: 'Links to reporting.daily (external schema)', tag: 'hot' },
+  { name: 'sales', engine: 'InnoDB · utf8mb4', cols: 8, keys: 'PK · 1 FK', rows: '8.90M', dataMb: 2100, idxMb: 640, readPct: 74, writePct: 26, note: '🍰 Partitioned · RANGE YEAR(sold) · 5 partitions', tag: 'part' },
+  { name: 'archive_2019', engine: 'InnoDB · utf8mb4', cols: 12, keys: 'PK', rows: '610.0k', dataMb: 190, idxMb: 32, readPct: 100, writePct: 0, note: '❐ Identical structure copy of archive_2020', tag: 'copy' },
+  { name: 'archive_2020', engine: 'InnoDB · utf8mb4', cols: 12, keys: 'PK', rows: '740.0k', dataMb: 228, idxMb: 38, readPct: 100, writePct: 0, note: '❐ Identical structure copy of archive_2019', tag: 'copy' }
+];
+let currentTableFilter = 'all';
+
+function setTableFilter(f, btn) {
+  currentTableFilter = f;
+  document.querySelectorAll('#tables-filter-Group .tab').forEach(b => b.classList.remove('on'));
+  if (btn) btn.classList.add('on');
+  renderTablesList();
+}
+
+function renderTablesList() {
+  const q = (document.getElementById('tables-search')?.value || '').toLowerCase();
+  const tbody = document.getElementById('tables-tbody');
+  if (!tbody) return;
+  const rows = TABLES_DATA.filter(t => {
+    if (currentTableFilter !== 'all' && t.tag !== currentTableFilter) return false;
+    if (q && !t.name.toLowerCase().includes(q) && !t.note.toLowerCase().includes(q)) return false;
+    return true;
+  });
+  tbody.innerHTML = rows.map(t => {
+    const totMb = t.dataMb + t.idxMb;
+    const dataPct = Math.round((t.dataMb / totMb) * 100);
+    const idxPct = 100 - dataPct;
+    return `<tr style="cursor:pointer" onclick="inspectTableFromList('${t.name}')">
+      <td class="mono"><b>${t.name}</b></td>
+      <td class="mono" style="font-size:12px;color:var(--ink-2)">${t.engine}</td>
+      <td class="num">${t.cols}</td>
+      <td><span class="badge fk">${t.keys}</span></td>
+      <td class="num tele-only"><b>${t.rows}</b></td>
+      <td class="tele-only">
+        <div class="storage-bar-wrap">
+          <div class="storage-bar-labels"><span>${t.dataMb}M data</span><span style="color:var(--engine)">${t.idxMb}M idx</span></div>
+          <div class="storage-bar-track">
+            <div class="storage-bar-data" style="width:${dataPct}%"></div>
+            <div class="storage-bar-idx" style="width:${idxPct}%"></div>
+          </div>
+        </div>
+      </td>
+      <td class="tele-only">
+        <div class="heat-bar-wrap">
+          <div class="storage-bar-labels"><span>${t.readPct}% R</span><span style="color:var(--log)">${t.writePct}% W</span></div>
+          <div class="heat-track">
+            <div class="heat-read" style="width:${t.readPct}%"></div>
+            <div class="heat-write" style="width:${t.writePct}%"></div>
+          </div>
+        </div>
+      </td>
+      <td><span class="badge ${t.tag === 'part' ? 'uq' : t.tag === 'copy' ? 'warn' : ''}">${t.note}</span></td>
+    </tr>`;
+  }).join('');
+}
+
+function inspectTableFromList(name) {
+  const sel = document.getElementById('table-switcher-select');
+  if (sel && ['orders', 'sales', 'customers'].includes(name)) {
+    sel.value = name;
+    switchInspectedTable(name);
+  }
+  go('table');
+}
+
+function switchInspectedTable(name) {
+  const strip = document.getElementById('sales-partition-strip');
+  const hero = document.getElementById('tbl-hero-stats');
+  if (name === 'sales') {
+    if (strip) strip.style.display = 'flex';
+    if (hero) hero.textContent = '8.90M rows · 2.74 GB (2.1G data / 640M idx) · Partitioned RANGE YEAR(sold)';
+  } else if (name === 'customers') {
+    if (strip) strip.style.display = 'none';
+    if (hero) hero.textContent = '284.0k rows · 124 MB (96M data / 28M idx) · 98% R / 2% W';
+  } else {
+    if (strip) strip.style.display = 'flex'; // Keep visible in showcase so user sees Partition Strip aid!
+    if (hero) hero.textContent = '1.42M rows · 600 MB (412M data / 188M idx) · 91% R / 9% W';
+  }
+}
+
+function filterHomeCards(q) {
+  const query = q.toLowerCase();
+  document.querySelectorAll('#home-cards-grid .card').forEach(c => {
+    c.style.display = c.dataset.name.toLowerCase().includes(query) ? 'flex' : 'none';
+  });
+}
+
+/* ============================================================================
+   3. SCREEN 15 (CATEGORIES) — INTERACTIVE VIEWS, ROUTINES, TRIGGERS, EVENTS, ACCOUNTS
+   ============================================================================ */
+const CATEGORY_VIEWS = {
+  views: {
+    title: 'Views (2)',
+    desc: 'Virtual tables with resolved column lineage, SQL security context (INVOKER vs DEFINER), and updatability flags.',
+    headers: ['View Name', 'Security Context', 'Updatable', 'Reads From (Lineage)', 'Selected SQL Clause'],
+    rows: [
+      ['<b>invoice_totals</b>', '<span class="badge ok">SQL SECURITY INVOKER</span>', '<span class="badge">No (GROUP BY)</span>', '<span class="badge fk">orders (customer_id, total, status)</span>', '<code>SELECT customer_id, SUM(total) FROM orders…</code>'],
+      ['<b>active_customers_v</b>', '<span class="badge warn">DEFINER=app_admin@%</span>', '<span class="badge ok">Yes (WITH CHECK OPTION)</span>', '<span class="badge fk">customers</span>', '<code>SELECT id, email, tier FROM customers WHERE…</code>']
+    ]
+  },
+  routines: {
+    title: 'Routines — Procedures & Functions (3)',
+    desc: 'Stored procedures and functions with parameter signatures, determinism, SQL data access, and body table lineage.',
+    headers: ['Routine', 'Kind', 'Parameters / Returns', 'Security & Determinism', 'Body Lineage (Reads / Writes)'],
+    rows: [
+      ['<b>recalc_customer</b>', '<span class="badge uq">PROCEDURE</span>', '<code>IN cid BIGINT UNSIGNED</code>', '<span class="badge ok">INVOKER · MODIFIES SQL DATA</span>', 'Reads <code>orders</code> · Writes <code>customers</code>'],
+      ['<b>close_month</b>', '<span class="badge uq">PROCEDURE</span>', '<code>IN y INT, IN m INT</code>', '<span class="badge warn">DEFINER=admin@% · MODIFIES SQL DATA</span>', 'Reads <code>invoice_totals</code> · Writes <code>sales</code>'],
+      ['<b>tax_rate</b>', '<span class="badge fk">FUNCTION</span>', '<code>(region VARCHAR(8)) → DECIMAL(5,4)</code>', '<span class="badge ok">DETERMINISTIC · CONTAINS SQL</span>', 'Pure computation (no table I/O)']
+    ]
+  },
+  triggers: {
+    title: 'Triggers (2) · Execution Order Pipeline',
+    desc: 'Table triggers showing timing, event, MySQL 8.0 FOLLOWS/PRECEDES execution order, and target mutations.',
+    headers: ['Execution Order', 'Trigger Name', 'Timing & Event', 'Attached Table', 'Action & Lineage'],
+    rows: [
+      ['<span class="badge pk">① First</span>', '<b>orders_before_insert</b>', '<code>BEFORE INSERT</code>', '<span class="badge fk">orders</span>', 'Validates <code>NEW.total &gt;= 0</code> and normalizes <code>NEW.code</code>'],
+      ['<span class="badge engine">② FOLLOWS #1</span>', '<b>orders_audit_bi</b>', '<code>BEFORE INSERT</code>', '<span class="badge fk">orders</span>', 'Inserts audit trail row into <code>payments</code> log']
+    ]
+  },
+  events: {
+    title: 'Scheduled Events (1)',
+    desc: 'MySQL Event Scheduler jobs with recurrence interval, status, and referenced tables/procedures.',
+    headers: ['Event Name', 'Schedule', 'Status', 'Completion', 'Body Action'],
+    rows: [
+      ['<b>purge_old_carts_ev</b>', '<code>EVERY 1 DAY STARTS 02:00:00</code>', '<span class="badge ok">ENABLED</span>', '<code>ON COMPLETION PRESERVE</code>', 'Calls <code> close_month()</code> and purges expired rows']
+    ]
+  },
+  accounts: {
+    title: 'Accounts & Role Grants (2)',
+    desc: 'Database users, authentication plugins, TLS requirements, and schema-scoped privileges.',
+    headers: ['Account (`user`@`host`)', 'Auth Plugin', 'TLS Requirement', 'Password / Lock State', 'Effective Grants on `billing_prod`'],
+    rows: [
+      ['<b>readonly</b>@<b>%</b>', '<code>caching_sha2_password</code>', '<span class="badge ok">REQUIRE X509 / TLS</span>', '<span class="badge ok">Unlocked</span>', '<code>SELECT, SHOW VIEW, TRIGGER, EVENT</code>'],
+      ['<b>app_writer</b>@<b>10.24.%</b>', '<code>caching_sha2_password</code>', '<span class="badge ok">REQUIRE SSL</span>', '<span class="badge ok">Unlocked</span>', '<code>SELECT, INSERT, UPDATE, EXECUTE</code>']
+    ]
+  }
+};
+
+function openCategory(cat) {
+  go('categories');
+  renderCategoryView(cat);
+}
+
+function renderCategoryView(cat) {
+  const cfg = CATEGORY_VIEWS[cat] || CATEGORY_VIEWS.routines;
+  document.getElementById('cat-crumb-here').textContent = cfg.title.split(' ')[0];
+  document.querySelectorAll('#cat-sidebar .item').forEach(el => {
+    el.classList.toggle('on', el.dataset.cat === cat);
+  });
+  const area = document.getElementById('cat-content-area');
+  area.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <div>
+        <h2 style="font-size:18px">${cfg.title}</h2>
+        <p style="margin:4px 0 0;color:var(--muted);font-size:13px">${cfg.desc}</p>
+      </div>
+      <span class="chip engine">Extracted from MySQL catalog</span>
+    </div>
+    <table class="list">
+      <thead><tr>${cfg.headers.map(h => `<th>${h}</th>`).join('')}</tr></thead>
+      <tbody>
+        ${cfg.rows.map(r => `<tr style="cursor:pointer" onclick="go('impact')">${r.map(c => `<td class="mono">${c}</td>`).join('')}</tr>`).join('')}
+      </tbody>
+    </table>
+  `;
+}
+
+/* ============================================================================
+   4. SCREEN 08 (#extract) — PHYSICALLY MESHED INVOLUTE GEAR TRAIN (REC #13)
+   ============================================================================ */
+let gearAnimAngle = 0;
+let gearSimInterval = null;
+
+function buildInvoluteGearPath(teeth, rPitch, toothDepth) {
+  const rOuter = rPitch + toothDepth * 0.55;
+  const rRoot  = rPitch - toothDepth * 0.55;
+  const step   = (Math.PI * 2) / teeth;
+  let d = '';
+  for (let i = 0; i < teeth; i++) {
+    const a0 = i * step;
+    const a1 = a0 + step * 0.18;
+    const a2 = a0 + step * 0.32;
+    const a3 = a0 + step * 0.68;
+    const a4 = a0 + step * 0.82;
+    const pts = [
+      [Math.cos(a0) * rRoot,  Math.sin(a0) * rRoot],
+      [Math.cos(a1) * rRoot,  Math.sin(a1) * rRoot],
+      [Math.cos(a2) * rOuter, Math.sin(a2) * rOuter],
+      [Math.cos(a3) * rOuter, Math.sin(a3) * rOuter],
+      [Math.cos(a4) * rRoot,  Math.sin(a4) * rRoot]
+    ];
+    pts.forEach((p, idx) => {
+      d += (i === 0 && idx === 0 ? 'M' : 'L') + p[0].toFixed(2) + ',' + p[1].toFixed(2) + ' ';
+    });
+  }
+  return d + 'Z';
+}
+
+function renderMeshedGears(activeIdx = 1, angleDeg = 0) {
+  const svg = document.getElementById('gears-v2');
+  if (!svg) return;
+  // Pitch radius = 44px; toothDepth = 10px.
+  // For two gears to physically mesh, center-to-center distance MUST equal R1 + R2 = 88px!
+  // We stagger y slightly so the 5 gears form a compact, wide mechanical train where
+  // every adjacent pair has exact Euclidean distance = 88px!
+  const R = 44;
+  const dx = 78;
+  const dy = Math.sqrt((2 * R) ** 2 - dx ** 2); // ~40.8px vertical stagger -> exact 88px pitch touch!
+  const startX = 220;
+  const labels = ['1. Connect', '2. Tables', '3. Views/Proc', '4. Triggers', '5. Lineage'];
+  const subs   = ['4ms · TLS ✓', '4 / 8 read', 'pending', 'pending', 'pending'];
+
+  let html = `
+    <defs>
+      <filter id="gearGlow" x="-20%" y="-20%" width="140%" height="140%">
+        <feDropShadow dx="0" dy="0" stdDeviation="5" flood-color="var(--accent)" flood-opacity="0.55"/>
+      </filter>
+    </defs>
+  `;
+
+  // Connecting chassis rail
+  const coords = labels.map((_, k) => [startX + k * dx, k % 2 === 0 ? 82 : 82 + dy]);
+  html += `<polyline points="${coords.map(c => c.join(',')).join(' ')}" fill="none" stroke="var(--border-strong)" stroke-width="6" stroke-linecap="round"/>`;
+
+  const teeth = 14;
+  const gearPath = buildInvoluteGearPath(teeth, R, 10);
+
+  coords.forEach(([cx, cy], k) => {
+    const dir = k % 2 === 0 ? 1 : -1;
+    // Phase-offset odd gears by half a tooth pitch (360 / 28 deg) so teeth interlock cleanly
+    const phase = k % 2 === 1 ? (180 / teeth) : 0;
+    const rot = dir * angleDeg + phase;
+    const isDone = k < activeIdx;
+    const isActive = k === activeIdx;
+    const stroke = isActive ? 'var(--accent)' : isDone ? 'var(--engine)' : 'var(--border-strong)';
+    const fill   = isActive ? 'var(--accent-soft)' : isDone ? 'var(--engine-soft)' : 'var(--raised)';
+    const filter = isActive ? 'filter="url(#gearGlow)"' : '';
+
+    html += `
+      <g transform="translate(${cx},${cy})" ${filter}>
+        <g transform="rotate(${rot.toFixed(1)})">
+          <path d="${gearPath}" fill="${fill}" stroke="${stroke}" stroke-width="${isActive ? 2.4 : 1.5}"/>
+          <circle r="16" fill="var(--surface)" stroke="${stroke}" stroke-width="2"/>
+          <circle r="5" fill="${stroke}"/>
+        </g>
+        <text y="${k % 2 === 0 ? -56 : 70}" text-anchor="middle" fill="var(--ink)" font-size="12" font-weight="700">${labels[k]}</text>
+        <text y="${k % 2 === 0 ? -41 : 85}" text-anchor="middle" fill="var(--muted)" font-size="11" font-family="JetBrains Mono, monospace">${subs[k]}</text>
+      </g>
+    `;
+  });
+
+  svg.innerHTML = html;
+}
+
+function runGearSimulation() {
+  clearInterval(gearSimInterval);
+  let step = 0;
+  const statements = [
+    { idx: 0, pct: 15, head: '1/5 Verifying server variables & collations…', sql: 'SELECT @@version, @@character_set_server, @@collation_server;' },
+    { idx: 1, pct: 45, head: '2/5 Extracting tables & foreign keys (4 / 8)…', sql: 'SHOW CREATE TABLE `billing_prod`.`orders`;' },
+    { idx: 1, pct: 62, head: '2/5 Extracting tables & partitions (8 / 8)…', sql: 'SELECT PARTITION_NAME, TABLE_ROWS FROM information_schema.PARTITIONS;' },
+    { idx: 2, pct: 78, head: '3/5 Extracting views & stored routines (5 / 5)…', sql: 'SHOW CREATE PROCEDURE `billing_prod`.`recalc_customer`;' },
+    { idx: 3, pct: 90, head: '4/5 Extracting triggers & scheduled events…', sql: 'SHOW CREATE TRIGGER `billing_prod`.`orders_before_insert`;' },
+    { idx: 4, pct: 100, head: '5/5 Resolving cross-object lineage & I/O telemetry… Done!', sql: 'SELECT OBJECT_NAME, COUNT_READ, COUNT_WRITE FROM performance_schema.table_io_waits_summary_by_table;' }
+  ];
+  gearSimInterval = setInterval(() => {
+    gearAnimAngle += 6;
+    const s = statements[Math.min(Math.floor(step / 8), statements.length - 1)];
+    renderMeshedGears(s.idx, gearAnimAngle);
+    document.getElementById('extract-stage-headline').textContent = s.head;
+    document.getElementById('extract-sql-ticker').textContent = s.sql;
+    document.getElementById('extract-progress-bar').style.width = s.pct + '%';
+    step++;
+    if (step > statements.length * 8) {
+      clearInterval(gearSimInterval);
+      showToast('Extraction complete! Loaded 8 tables, 2 views, 3 routines, 2 triggers.');
+    }
+  }, 55);
+}
+
+/* ============================================================================
+   5. INTERACTIVE STAGE ENGINE FOR SCREENS 16 (#table), 18 (#impact), 19 (#map)
+   ============================================================================ */
+const STAGE_STATE = {
+  linksSvg:  { scale: 1, tx: 0, ty: 0 },
+  impactSvg: { scale: 1, tx: 0, ty: 0 },
+  mapSvg:    { scale: 1, tx: 0, ty: 0, lod: 'detail', search: '', expandCopies: false }
+};
+
+function applyStageTransform(svgId) {
+  const st = STAGE_STATE[svgId];
+  const g = document.getElementById(svgId + '-viewport');
+  if (g && st) {
+    g.setAttribute('transform', `translate(${st.tx},${st.ty}) scale(${st.scale})`);
+  }
+  const lbl = document.getElementById(svgId + '-zoom-lbl');
+  if (lbl && st) lbl.textContent = Math.round(st.scale * 100) + '%';
+  if (svgId === 'mapSvg') updateMinimapViewport();
+}
+
+function zoomStage(svgId, factor) {
+  const st = STAGE_STATE[svgId];
+  if (!st) return;
+  st.scale = Math.max(0.35, Math.min(2.2, st.scale * factor));
+  applyStageTransform(svgId);
+}
+
+function resetStage(svgId) {
+  const st = STAGE_STATE[svgId];
+  if (!st) return;
+  st.scale = 1; st.tx = 0; st.ty = 0;
+  applyStageTransform(svgId);
+}
+
+function wirePanZoom(svgId) {
+  const svg = document.getElementById(svgId);
+  if (!svg) return;
+  let dragging = false, sx = 0, sy = 0;
+  svg.addEventListener('mousedown', e => {
+    if (e.target.closest('.node-interactive')) return;
+    dragging = true; sx = e.clientX; sy = e.clientY;
+  });
+  window.addEventListener('mousemove', e => {
+    if (!dragging) return;
+    const st = STAGE_STATE[svgId];
+    st.tx += (e.clientX - sx);
+    st.ty += (e.clientY - sy);
+    sx = e.clientX; sy = e.clientY;
+    applyStageTransform(svgId);
+  });
+  window.addEventListener('mouseup', () => { dragging = false; });
+}
+
+/* Draw Screen 16 Neighborhood ERD Stage */
+function drawLinksStage() {
+  const svg = document.getElementById('linksSvg');
+  if (!svg) return;
+  const nodes = [
+    { id: 'customers', x: 40,  y: 35,  w: 215, h: 108, kind: 'table', title: 'customers', sub: '284k rows · PK id', cols: ['🔑 id (bigint)', 'email (varchar)', 'tier (varchar)'], sql: 'CONSTRAINT fk_orders_customer FOREIGN KEY (customer_id) REFERENCES customers (id) ON DELETE RESTRICT' },
+    { id: 'reporting.daily', x: 40, y: 175, w: 215, h: 92, kind: 'ext', title: 'reporting.daily', sub: 'External schema · Ghost target', cols: ['🔑 day_id', 'gross_total'], sql: 'Cross-schema reference: orders.report_day_id -> reporting.daily.day_id (Target outside billing_prod)' },
+    { id: 'orders', x: 415, y: 55, w: 270, h: 195, kind: 'focus', title: 'orders (Focus)', sub: '1.42M rows · 412M data / 188M idx', cols: ['🔑 id (PK · AUTO_INCREMENT)', '🔒 code (UQ uk_orders_code)', '↪ customer_id (FK → customers.id)', '.00 total (decimal 10,2)', 'Aa status (varchar 16)', '◷ placed_at (datetime)'], sql: 'Focus table: 12 columns, 4 indexes, 2 BEFORE INSERT triggers, 1 upstream FK, 5 downstream dependents' },
+    { id: 'order_items', x: 830, y: 20, w: 245, h: 92, kind: 'table', title: 'order_items', sub: '4.18M rows · ON DELETE CASCADE', cols: ['🔑 id (PK)', '↪ order_id (FK → orders.id)'], sql: 'CONSTRAINT fk_items_order FOREIGN KEY (order_id) REFERENCES orders (id) ON DELETE CASCADE' },
+    { id: 'invoice_totals', x: 830, y: 125, w: 245, h: 78, kind: 'view', title: '👁️ invoice_totals', sub: 'View · SQL SECURITY INVOKER', cols: ['Reads: customer_id, SUM(total)'], sql: 'CREATE VIEW invoice_totals AS SELECT customer_id, SUM(total) FROM orders WHERE status = "paid" GROUP BY customer_id' },
+    { id: 'recalc_customer', x: 830, y: 215, w: 245, h: 76, kind: 'routine', title: '⚙️ recalc_customer()', sub: 'Procedure · 1.2k calls/hr', cols: ['Reads orders · Writes customers'], sql: 'CREATE PROCEDURE recalc_customer(IN cid BIGINT) — aggregates orders.total and updates customers.tier' }
+  ];
+
+  const edges = [
+    { from: 'orders', to: 'customers', x1: 415, y1: 125, x2: 255, y2: 85, style: 'fk', label: 'customer_id → id' },
+    { from: 'orders', to: 'reporting.daily', x1: 415, y1: 195, x2: 255, y2: 220, style: 'ext', label: 'cross-schema' },
+    { from: 'order_items', to: 'orders', x1: 830, y1: 66, x2: 685, y2: 105, style: 'fk', label: 'order_id → id (CASCADE)' },
+    { from: 'invoice_totals', to: 'orders', x1: 830, y1: 164, x2: 685, y2: 155, style: 'dep', label: 'reads total, status' },
+    { from: 'recalc_customer', to: 'orders', x1: 830, y1: 253, x2: 685, y2: 205, style: 'dep', label: 'reads total' }
+  ];
+
+  let html = `<g id="linksSvg-viewport">`;
+  edges.forEach((e, idx) => {
+    const mx = (e.x1 + e.x2) / 2;
+    const d = `M${e.x1},${e.y1} C${mx},${e.y1} ${mx},${e.y2} ${e.x2},${e.y2}`;
+    const col = e.style === 'fk' ? 'var(--engine)' : e.style === 'ext' ? 'var(--log)' : 'var(--accent)';
+    const dash = e.style === 'fk' ? '' : 'stroke-dasharray="6 4"';
+    html += `
+      <g class="stage-edge" data-from="${e.from}" data-to="${e.to}">
+        <path d="${d}" fill="none" stroke="${col}" stroke-width="2.2" ${dash}/>
+        <circle cx="${e.x1}" cy="${e.y1}" r="4" fill="${col}"/>
+        <circle cx="${e.x2}" cy="${e.y2}" r="4.5" fill="var(--surface)" stroke="${col}" stroke-width="2"/>
+        <text x="${mx}" y="${(e.y1 + e.y2)/2 - 6}" text-anchor="middle" fill="var(--muted)" font-size="10.5" font-family="JetBrains Mono, monospace">${e.label}</text>
+      </g>
+    `;
+  });
+
+  nodes.forEach(n => {
+    const isFocus = n.kind === 'focus';
+    const isExt   = n.kind === 'ext';
+    const stroke  = isFocus ? 'var(--accent)' : isExt ? 'var(--log)' : n.kind === 'table' ? 'var(--engine)' : 'var(--accent)';
+    const dash    = isExt ? 'stroke-dasharray="6 4"' : '';
+    html += `
+      <g class="node-interactive" data-id="${n.id}" transform="translate(${n.x},${n.y})"
+         onmouseenter="highlightLinksNode('${n.id}', '${n.sql.replace(/'/g, "\\'")}')"
+         onmouseleave="resetLinksHighlight()"
+         style="cursor:pointer">
+        <rect width="${n.w}" height="${n.h}" rx="10" fill="var(--surface)" stroke="${stroke}" stroke-width="${isFocus ? 2.6 : 1.6}" ${dash}/>
+        <rect width="${n.w}" height="28" rx="10" fill="${isFocus ? 'var(--accent-soft)' : 'var(--raised)'}"/>
+        <text x="12" y="19" fill="var(--ink)" font-weight="700" font-size="13" font-family="Space Grotesk, sans-serif">${n.title}</text>
+        <text x="12" y="44" fill="var(--muted)" font-size="11" font-family="JetBrains Mono, monospace">${n.sub}</text>
+        ${n.cols.map((c, i) => `<text x="12" y="${64 + i * 20}" fill="var(--ink-2)" font-size="11.5" font-family="JetBrains Mono, monospace">${c}</text>`).join('')}
+      </g>
+    `;
+  });
+  html += `</g>`;
+  svg.innerHTML = html;
+}
+
+function highlightLinksNode(id, sql) {
+  const hud = document.getElementById('links-hud');
+  if (hud) hud.innerHTML = `<b>🔍 SQL Evidence (${id}):</b> <code style="color:var(--engine)">${sql}</code>`;
+  document.querySelectorAll('#linksSvg .node-interactive').forEach(el => {
+    const nid = el.dataset.id;
+    el.style.opacity = (nid === id || nid === 'orders') ? '1' : '0.28';
+  });
+  document.querySelectorAll('#linksSvg .stage-edge').forEach(el => {
+    const match = el.dataset.from === id || el.dataset.to === id;
+    el.style.opacity = match ? '1' : '0.18';
+    const p = el.querySelector('path');
+    if (p) p.classList.toggle('edge-flow-anim', match);
+  });
+}
+
+function resetLinksHighlight() {
+  document.querySelectorAll('#linksSvg .node-interactive, #linksSvg .stage-edge').forEach(el => {
+    el.style.opacity = '1';
+    const p = el.querySelector('path');
+    if (p) p.classList.remove('edge-flow-anim');
+  });
+}
+
+function setNeighborhoodHops(hops, btn) {
+  btn.parentElement.querySelectorAll('.tab').forEach(t => t.classList.remove('on'));
+  btn.classList.add('on');
+  showToast(hops === 2 ? 'Showing 2-hop neighborhood (+ close_month & payments)' : 'Showing direct 1-hop neighborhood');
+}
+
+/* Draw Screen 18 (#impact) Blast Radius Stage */
+let currentImpactCol = 'all';
+function filterImpactByCol(col, btn) {
+  currentImpactCol = col;
+  document.querySelectorAll('#impact-col-tabs .tab').forEach(t => t.classList.remove('on'));
+  if (btn) btn.classList.add('on');
+  drawImpactStage();
+}
+
+function drawImpactStage() {
+  const svg = document.getElementById('impactSvg');
+  if (!svg) return;
+  const items = [
+    { id: 'customers', x: 45, y: 120, w: 195, h: 76, title: 'customers', kind: 'Upstream PK', cols: ['id', 'customer_id'], color: 'var(--engine)' },
+    { id: 'orders', x: 330, y: 95, w: 220, h: 125, title: 'orders (Focus)', kind: 'Target of change', cols: ['id', 'customer_id', 'total'], color: 'var(--accent)' },
+    { id: 'order_items', x: 650, y: 20, w: 215, h: 58, title: 'order_items', kind: 'Table · Hop 1 (FK id)', cols: ['id'], color: 'var(--crit)' },
+    { id: 'invoice_totals', x: 650, y: 90, w: 215, h: 58, title: '👁️ invoice_totals', kind: 'View · Hop 1 (total)', cols: ['customer_id', 'total'], color: 'var(--log)' },
+    { id: 'recalc_customer', x: 650, y: 160, w: 215, h: 58, title: '⚙️ recalc_customer', kind: 'Proc · Hop 1 (total)', cols: ['customer_id', 'total'], color: 'var(--log)' },
+    { id: 'orders_before_insert', x: 650, y: 230, w: 215, h: 58, title: '⚡ orders_before_insert', kind: 'Trigger · Hop 1 (total)', cols: ['total'], color: 'var(--log)' },
+    { id: 'close_month', x: 925, y: 90, w: 170, h: 58, title: '⚙️ close_month', kind: 'Proc · Hop 2 Transitive', cols: ['customer_id', 'total'], color: 'var(--crit)' }
+  ];
+  const links = [
+    ['customers', 'orders', 240, 158, 330, 158, ['customer_id']],
+    ['orders', 'order_items', 550, 130, 650, 49, ['id']],
+    ['orders', 'invoice_totals', 550, 150, 650, 119, ['customer_id', 'total']],
+    ['orders', 'recalc_customer', 550, 170, 650, 189, ['customer_id', 'total']],
+    ['orders', 'orders_before_insert', 550, 190, 650, 259, ['total']],
+    ['invoice_totals', 'close_month', 865, 119, 925, 119, ['customer_id', 'total']]
+  ];
+
+  let html = `<g id="impactSvg-viewport">`;
+  links.forEach(([a, b, x1, y1, x2, y2, cols]) => {
+    const active = currentImpactCol === 'all' || cols.includes(currentImpactCol);
+    const mx = (x1 + x2) / 2;
+    html += `
+      <path d="M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}"
+            fill="none" stroke="${active ? 'var(--accent)' : 'var(--border)'}"
+            stroke-width="${active ? 2.5 : 1.2}"
+            class="${active ? 'edge-flow-anim' : ''}"
+            style="opacity:${active ? 1 : 0.25}"/>
+    `;
+  });
+
+  items.forEach(n => {
+    const active = currentImpactCol === 'all' || n.cols.includes(currentImpactCol);
+    html += `
+      <g class="node-interactive" transform="translate(${n.x},${n.y})" style="opacity:${active ? 1 : 0.25};cursor:pointer"
+         onclick="showToast('Inspecting impact node: ${n.title}')">
+        <rect width="${n.w}" height="${n.h}" rx="9" fill="var(--surface)" stroke="${n.color}" stroke-width="2"/>
+        <text x="12" y="23" fill="var(--ink)" font-weight="700" font-size="13">${n.title}</text>
+        <text x="12" y="43" fill="var(--muted)" font-size="11" font-family="JetBrains Mono, monospace">${n.kind}</text>
+      </g>
+    `;
+  });
+  html += `</g>`;
+  svg.innerHTML = html;
+}
+
+/* Draw Screen 19 (#map) Full Schema Map with Macro/Mid/Detail LOD + Minimap */
+const MAP_NODES = [
+  { id: 'customers', x: 60,  y: 50,  w: 210, h: 110, kind: 'table', sub: '284k rows · 124 MB', cols: ['🔑 id', '🔒 email', 'Aa tier'] },
+  { id: 'orders',    x: 370, y: 45,  w: 230, h: 130, kind: 'focus', sub: '1.42M rows · 600 MB', cols: ['🔑 id', '↪ customer_id', '.00 total', '◷ placed_at'] },
+  { id: 'order_items', x: 700, y: 45, w: 215, h: 110, kind: 'table', sub: '4.18M rows · 890 MB', cols: ['🔑 id', '↪ order_id', '↪ product_id'] },
+  { id: 'products',  x: 965, y: 45,  w: 190, h: 110, kind: 'table', sub: '18.4k rows · 20 MB', cols: ['🔑 id', '🔒 sku', '.00 price'] },
+  { id: 'payments',  x: 370, y: 225, w: 230, h: 105, kind: 'table', sub: '1.51M rows · 404 MB', cols: ['🔑 id', '↪ order_id', '.00 amount'] },
+  { id: 'sales',     x: 700, y: 215, w: 225, h: 115, kind: 'part',  sub: '🍰 Partitioned · 8.9M rows', cols: ['🔑 id', '◷ sold (RANGE YEAR)', '.00 amount'] },
+  { id: 'reporting.daily', x: 60, y: 225, w: 210, h: 95, kind: 'ext', sub: 'External schema target', cols: ['🔑 day_id · outside schema'] },
+  { id: 'invoice_totals', x: 60, y: 380, w: 210, h: 90, kind: 'view', sub: '👁️ View · INVOKER', cols: ['aggregates orders.total'] },
+  { id: 'recalc_customer', x: 370, y: 380, w: 230, h: 90, kind: 'routine', sub: '⚙️ Procedure · 1.2k/hr', cols: ['reads orders → customers'] },
+  { id: 'close_month', x: 700, y: 380, w: 215, h: 90, kind: 'routine', sub: '⚙️ Procedure · Nightly', cols: ['reads invoice_totals → sales'] },
+  { id: 'archive_2019', x: 965, y: 370, w: 195, h: 100, kind: 'copy', sub: '❐ Stacked Copy (+1)', cols: ['archive_2019 & archive_2020'] }
+];
+
+const MAP_EDGES = [
+  ['orders', 'customers', 'fk'],
+  ['order_items', 'orders', 'fk'],
+  ['order_items', 'products', 'fk'],
+  ['payments', 'orders', 'fk'],
+  ['payments', 'reporting.daily', 'ext'],
+  ['invoice_totals', 'orders', 'dep'],
+  ['recalc_customer', 'orders', 'dep'],
+  ['recalc_customer', 'customers', 'dep'],
+  ['close_month', 'invoice_totals', 'dep'],
+  ['close_month', 'sales', 'dep']
+];
+
+function setMapLOD(lod, btn) {
+  STAGE_STATE.mapSvg.lod = lod;
+  document.querySelectorAll('#map-lod-tabs .tab').forEach(t => t.classList.remove('on'));
+  if (btn) btn.classList.add('on');
+  drawMapStage();
+}
+
+function highlightMapSearch(q) {
+  STAGE_STATE.mapSvg.search = q.toLowerCase();
+  drawMapStage();
+}
+
+function drawMapStage() {
+  const svg = document.getElementById('mapSvg');
+  if (!svg) return;
+  const { lod, search } = STAGE_STATE.mapSvg;
+  const byId = Object.fromEntries(MAP_NODES.map(n => [n.id, n]));
+
+  let html = `<g id="mapSvg-viewport">`;
+  MAP_EDGES.forEach(([a, b, style]) => {
+    const na = byId[a], nb = byId[b];
+    if (!na || !nb) return;
+    const x1 = na.x + na.w / 2, y1 = na.y + na.h / 2;
+    const x2 = nb.x + nb.w / 2, y2 = nb.y + nb.h / 2;
+    const mx = (x1 + x2) / 2;
+    const col = style === 'fk' ? 'var(--engine)' : style === 'ext' ? 'var(--log)' : 'var(--accent)';
+    const dash = style === 'fk' ? '' : 'stroke-dasharray="6 4"';
+    html += `<path d="M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}" fill="none" stroke="${col}" stroke-width="2" ${dash}/>`;
+  });
+
+  MAP_NODES.forEach(n => {
+    const match = !search || n.id.toLowerCase().includes(search) || n.sub.toLowerCase().includes(search);
+    const stroke = n.kind === 'focus' ? 'var(--accent)' : n.kind === 'ext' ? 'var(--log)' : n.kind === 'view' || n.kind === 'routine' ? 'var(--accent)' : 'var(--engine)';
+    const dash = n.kind === 'ext' ? 'stroke-dasharray="6 4"' : '';
+    const h = lod === 'macro' ? 44 : lod === 'mid' ? 68 : n.h;
+
+    html += `<g class="node-interactive" transform="translate(${n.x},${n.y})" style="opacity:${match ? 1 : 0.2};cursor:pointer" onclick="go('table')">`;
+    if (n.kind === 'copy') {
+      html += `<rect x="8" y="8" width="${n.w}" height="${h}" rx="10" fill="var(--raised)" stroke="var(--border-strong)"/>`;
+      html += `<rect x="4" y="4" width="${n.w}" height="${h}" rx="10" fill="var(--raised)" stroke="var(--border-strong)"/>`;
+    }
+    html += `
+      <rect width="${n.w}" height="${h}" rx="10" fill="var(--surface)" stroke="${stroke}" stroke-width="${n.kind === 'focus' ? 2.6 : 1.6}" ${dash}/>
+      <text x="12" y="24" fill="var(--ink)" font-weight="700" font-size="13">${n.id}</text>
+      ${lod !== 'macro' ? `<text x="12" y="44" fill="var(--muted)" font-size="11" font-family="JetBrains Mono, monospace">${n.sub}</text>` : ''}
+      ${lod === 'detail' ? n.cols.map((c, i) => `<text x="12" y="${66 + i * 18}" fill="var(--ink-2)" font-size="11" font-family="JetBrains Mono, monospace">${c}</text>`).join('') : ''}
+    </g>`;
+  });
+  html += `</g>`;
+  svg.innerHTML = html;
+  applyStageTransform('mapSvg');
+  renderMinimapNodes();
+}
+
+function renderMinimapNodes() {
+  const g = document.getElementById('minimap-nodes');
+  if (!g) return;
+  g.innerHTML = MAP_NODES.map(n =>
+    `<rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="18" fill="${n.kind === 'focus' ? 'var(--accent)' : 'var(--engine)'}" opacity="0.65"/>`
+  ).join('');
+}
+
+function updateMinimapViewport() {
+  const vp = document.getElementById('minimap-viewport');
+  const st = STAGE_STATE.mapSvg;
+  if (!vp || !st) return;
+  const w = 1160 / st.scale;
+  const h = 500 / st.scale;
+  const x = Math.max(0, Math.min(1150, 20 - st.tx / st.scale));
+  const y = Math.max(0, Math.min(490, 20 - st.ty / st.scale));
+  vp.setAttribute('x', x);
+  vp.setAttribute('y', y);
+  vp.setAttribute('width', w);
+  vp.setAttribute('height', h);
+}
+
+/* ============================================================================
+   6. SCREEN 22 (#build) — LIVE INTERACTIVE COLUMN & DDL BUILDER
+   ============================================================================ */
+let extraColCounter = 1;
+function addBuildColumn() {
+  const names = ['status', 'total_cents', 'currency_code', 'updated_at', 'metadata_json'];
+  const colName = names[(extraColCounter - 1) % names.length] + (extraColCounter > 5 ? '_' + extraColCounter : '');
+  extraColCounter++;
+  const tbody = document.getElementById('build-cols-tbody');
+  const tr = document.createElement('tr');
+  tr.innerHTML = `
+    <td class="mono"><b>${colName}</b></td>
+    <td><span class="dtype dtype-str"><span class="dtype-icon">Aa</span>varchar(32)</span></td>
+    <td><span class="badge">NOT NULL</span></td>
+    <td class="mono">'active'</td>
+    <td><span class="badge">KEY</span></td>
+  `;
+  tbody.appendChild(tr);
+
+  const pre = document.getElementById('build-live-sql');
+  pre.innerHTML = `<span class="sql-kw">CREATE TABLE</span> \`carts\` (
+  \`id\`          <span class="sql-type">bigint unsigned</span> <span class="sql-kw">NOT NULL AUTO_INCREMENT</span>,
+  \`customer_id\` <span class="sql-type">bigint unsigned</span> <span class="sql-kw">NOT NULL</span>,
+  \`created_at\`  <span class="sql-type">datetime</span>        <span class="sql-kw">NOT NULL DEFAULT CURRENT_TIMESTAMP</span>,
+  \`${colName}\`   <span class="sql-type">varchar(32)</span>     <span class="sql-kw">NOT NULL DEFAULT</span> <span class="sql-str">'active'</span>,
+  <span class="sql-kw">PRIMARY KEY</span> (\`id\`),
+  <span class="sql-kw">KEY</span> \`ix_carts_${colName}\` (\`${colName}\`),
+  <span class="sql-kw">CONSTRAINT</span> \`fk_carts_customer\`
+    <span class="sql-kw">FOREIGN KEY</span> (\`customer_id\`) <span class="sql-kw">REFERENCES</span> \`customers\` (\`id\`)
+) <span class="sql-kw">ENGINE</span>=<span class="sql-type">InnoDB</span> <span class="sql-kw">DEFAULT CHARSET</span>=<span class="sql-type">utf8mb4</span>;`;
+  showToast(`Added column ${colName} and updated live CREATE TABLE DDL`);
+}
+
+/* ============================================================================
+   7. COMMAND PALETTE (⌘K)
+   ============================================================================ */
+const CMD_ITEMS = [
+  ...SCREENS.map(s => ({ label: `Screen ${s.dataset.num}: ${s.dataset.title}`, cat: 'Screen', action: () => go(s.dataset.hash) })),
+  ...TABLES_DATA.map(t => ({ label: `Table: ${t.name} (${t.rows} rows · ${t.keys})`, cat: 'Table', action: () => inspectTableFromList(t.name) })),
+  { label: 'Toggle Telemetry & Deep Metadata Lens', cat: 'Lens', action: () => setLens(document.documentElement.getAttribute('data-lens') === 'telemetry' ? 'definitions' : 'telemetry') },
+  { label: 'Simulate Live Gear Extraction Animation', cat: 'Demo', action: () => { go('extract'); runGearSimulation(); } }
+];
+
+function openCmdPalette() {
+  document.getElementById('cmd-backdrop').classList.add('open');
+  const inp = document.getElementById('cmd-input');
+  inp.value = '';
+  renderCmdList('');
+  setTimeout(() => inp.focus(), 20);
+}
+
+function closeCmdPalette() {
+  document.getElementById('cmd-backdrop').classList.remove('open');
+}
+
+function renderCmdList(q) {
+  const query = q.toLowerCase();
+  const list = document.getElementById('cmd-list');
+  const matches = CMD_ITEMS.filter(i => i.label.toLowerCase().includes(query)).slice(0, 14);
+  list.innerHTML = matches.map((m, idx) => `
+    <div class="cmd-item" onclick="runCmdItem(${CMD_ITEMS.indexOf(m)})">
+      <span>${m.label}</span>
+      <span class="badge">${m.cat}</span>
+    </div>
+  `).join('');
+}
+
+function runCmdItem(idx) {
+  closeCmdPalette();
+  if (CMD_ITEMS[idx]) CMD_ITEMS[idx].action();
+}
+
+function drawAllStages() {
+  renderMeshedGears(1, gearAnimAngle);
+  drawLinksStage();
+  drawImpactStage();
+  drawMapStage();
+}
+
+/* Initialize everything on load */
+renderTablesList();
+renderCategoryView('routines');
+drawAllStages();
+wirePanZoom('linksSvg');
+wirePanZoom('impactSvg');
+wirePanZoom('mapSvg');
+go(location.hash || '#home');
+</script>
+</body>
+</html>

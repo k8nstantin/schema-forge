@@ -129,6 +129,7 @@
       <file path="docs/market_scan.xml" href="https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/market_scan.xml"/>
       <file path="docs/mysql_engine.xml" href="https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/mysql_engine.xml"/>
       <file path="docs/postgres_store.xml" href="https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/postgres_store.xml"/>
+      <file path="docs/ui_screens.xml" href="https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/ui_screens.xml"/>
       <file path="docs/writing-an-engine.xml" href="https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/writing-an-engine.xml"/>
     </group>
     <group n="8" name="the code as merged, when you need it">

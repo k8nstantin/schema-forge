@@ -46,9 +46,13 @@ def link(href, here):
 
 
 def inline(el, here):
-    """An element's text and inline children (c, a, b, i) as HTML."""
+    """An element's text and inline children (c, a, b, i) as HTML; a list's item or a table's cell may also hold a list."""
     out = [e(el.text or "")]
     for ch in el:
+        if ch.tag in ("list", "steps") and el.tag in ("item", "cell"):
+            out.append(block(ch, here))
+            out.append(e(ch.tail or ""))
+            continue
         inner = inline(ch, here)
         if ch.tag == "c":
             out.append(f"<code>{inner}</code>")
