@@ -6,8 +6,8 @@ id = "mysql"
 kind = "engine"
 namespace = "engine_mysql"
 name = "MySQL"
-version = 1
-requires_cortex = 1
+version = 2 # 1 is these table and function files; each later version is migrations/<version>_<what>.sql, applied in order
+requires_cortex = 6
 
 tables = [
   # the server and its databases (namespaces)

@@ -513,16 +513,29 @@ impl<'a> Writer<'a> {
             .collect();
         if !union.is_empty() {
             let mut names = Vec::new();
+            let own = self.database_of(o)?;
             for d in union {
-                let target = self
-                    .object(d.uses)
-                    .ok_or_else(|| fail(format!("{what}: a UNION names a table the design lacks")))?;
                 // a table of the MERGE table's own database is named bare: the table is made after USE of its database
-                names.push(if target.namespace == o.namespace {
-                    sql_quoting::ident(&target.name)
-                } else {
-                    self.qualified(target)?
-                });
+                match (d.uses, &d.uses_name) {
+                    (Some(uses), _) => {
+                        let target = self
+                            .object(uses)
+                            .ok_or_else(|| fail(format!("{what}: a UNION names a table the design lacks")))?;
+                        names.push(if target.namespace == o.namespace {
+                            sql_quoting::ident(&target.name)
+                        } else {
+                            self.qualified(target)?
+                        });
+                    }
+                    // a table the read left out, by its name, as the server holds it
+                    (None, Some(name)) => names.push(match d.uses_namespace.as_deref() {
+                        Some(namespace) if namespace != own => {
+                            format!("{}.{}", sql_quoting::ident(namespace), sql_quoting::ident(name))
+                        }
+                        _ => sql_quoting::ident(name),
+                    }),
+                    (None, None) => return Err(fail(format!("{what}: a UNION names no table"))),
+                }
             }
             options.push(format!("UNION=({})", names.join(",")));
         }
@@ -593,13 +606,18 @@ impl<'a> Writer<'a> {
         }
         if let Some(format) = &m.column_format {
             let _ = write!(sql, " COLUMN_FORMAT {format}");
-            if let Some(dictionary) = m.compression_dictionary {
-                let name = self.object(dictionary).map(|o| o.name.as_str()).ok_or_else(|| {
+            // the dictionary by id, or, one the read left out, by its name
+            let dictionary = match (m.compression_dictionary, &m.compression_dictionary_name) {
+                (Some(dictionary), _) => Some(self.object(dictionary).map(|o| o.name.as_str()).ok_or_else(|| {
                     fail(format!(
                         "{what}: the column {} names a compression dictionary the design lacks",
                         c.name
                     ))
-                })?;
+                })?),
+                (None, Some(name)) => Some(name.as_str()),
+                (None, None) => None,
+            };
+            if let Some(name) = dictionary {
                 let _ = write!(sql, " WITH COMPRESSION_DICTIONARY {}", sql_quoting::ident(name));
             }
         }
@@ -708,11 +726,19 @@ impl<'a> Writer<'a> {
             .name
             .as_deref()
             .ok_or_else(|| fail(format!("{what}: a foreign key without its name")))?;
-        let target = c.to_object.and_then(|t| self.object(t)).ok_or_else(|| {
-            fail(format!(
-                "{what}: the foreign key {name} refers to a table the design lacks"
-            ))
-        })?;
+        // the table it refers to: one of the design, or one the read left out, by its name, written alike
+        let target = match (c.to_object, &c.to_name) {
+            (Some(t), _) => self.qualified(self.object(t).ok_or_else(|| {
+                fail(format!(
+                    "{what}: the foreign key {name} refers to a table the design lacks"
+                ))
+            })?)?,
+            (None, Some(table)) => match &c.to_namespace {
+                Some(namespace) => format!("{}.{}", sql_quoting::ident(namespace), sql_quoting::ident(table)),
+                None => sql_quoting::ident(table),
+            },
+            (None, None) => return Err(fail(format!("{what}: the foreign key {name} refers to no table"))),
+        };
         let (mut columns, mut referenced) = (Vec::new(), Vec::new());
         for &i in self
             .d
@@ -735,17 +761,21 @@ impl<'a> Writer<'a> {
                     })
             };
             columns.push(column(cc.column)?);
-            referenced.push(column(cc.to_column.ok_or_else(|| {
-                fail(format!(
-                    "{what}: the foreign key {name} has a column that refers to no column"
-                ))
-            })?)?);
+            referenced.push(match (cc.to_column, &cc.to_column_name) {
+                (Some(to), _) => column(to)?,
+                (None, Some(to)) => sql_quoting::ident(to),
+                (None, None) => {
+                    return Err(fail(format!(
+                        "{what}: the foreign key {name} has a column that refers to no column"
+                    )));
+                }
+            });
         }
         let mut sql = format!(
             "  CONSTRAINT {} FOREIGN KEY ({}) REFERENCES {} ({})",
             sql_quoting::ident(name),
             columns.join(","),
-            self.qualified(target)?,
+            target,
             referenced.join(",")
         );
         // a rule not written reads back as RESTRICT on 5.7 and NO ACTION on 8.0 and later: NO ACTION is never written
@@ -943,8 +973,9 @@ impl<'a> Writer<'a> {
                 o.id,
                 deps.iter()
                     .map(|&i| &r.dependencies[i])
-                    .filter(|d| d.r#as == "reads" && ids.contains(&d.uses))
-                    .map(|d| d.uses)
+                    // only the views of the design it reads: one the read left out, by its name, is none of them
+                    .filter(|d| d.r#as == "reads")
+                    .filter_map(|d| d.uses.filter(|u| ids.contains(u)))
                     .collect(),
             );
         }
@@ -1187,13 +1218,21 @@ impl<'a> Writer<'a> {
             self.tag(o.id, start, out);
         }
         // role grants, and the default roles; each is its grantee's (write_object)
+        // an account or role by id, or, one the read left out, by its user and host
+        let named = |id: Option<Uuid>, user: &Option<String>, host: &Option<String>, what: &str| match (id, user, host)
+        {
+            (Some(id), _, _) => who(id),
+            (None, Some(user), Some(host)) => Ok(sql_quoting::account(user, host)),
+            _ => Err(fail(format!("{what} names no account"))),
+        };
         let mut defaults: BTreeMap<String, (Uuid, Vec<String>)> = BTreeMap::new();
         for g in &r.mysql_role_grants {
             let start = out.len();
+            let role = named(g.role, &g.role_user, &g.role_host, "a role grant")?;
             let _ = writeln!(
                 out,
                 "GRANT {} TO {}{};",
-                who(g.role)?,
+                role,
                 who(g.grantee)?,
                 if g.admin_option { " WITH ADMIN OPTION" } else { "" }
             );
@@ -1203,7 +1242,7 @@ impl<'a> Writer<'a> {
                     .entry(who(g.grantee)?)
                     .or_insert_with(|| (g.grantee, Vec::new()))
                     .1
-                    .push(who(g.role)?);
+                    .push(role);
             }
         }
         // privileges, grouped by grantee, target and grant option, each group with its grantee's id
@@ -1268,7 +1307,12 @@ impl<'a> Writer<'a> {
                     p.privilege.clone(),
                 ),
                 "proxy" => (
-                    who(p.proxied.ok_or_else(|| fail(format!("{what}: no proxied account")))?)?,
+                    named(
+                        p.proxied,
+                        &p.proxied_user,
+                        &p.proxied_host,
+                        &format!("{what}: its proxied account"),
+                    )?,
                     p.privilege.clone(),
                 ),
                 other => return Err(fail(format!("{what}: a level not known: {other}"))),
@@ -1562,9 +1606,12 @@ mod tests {
                 id: Uuid::now_v7(),
                 design: self.design,
                 object,
-                uses,
+                uses: Some(uses),
                 r#as: "reads".into(),
                 position: 1,
+                uses_namespace: None,
+                uses_name: None,
+                uses_kind: None,
             });
         }
 
@@ -1662,6 +1709,7 @@ mod tests {
                 compression_dictionary: None,
                 engine_attribute: None,
                 secondary_engine_attribute: None,
+                compression_dictionary_name: None,
             });
         }
 
@@ -1718,6 +1766,102 @@ mod tests {
 
     fn at(sql: &str, text: &str) -> usize {
         sql.find(text).unwrap_or_else(|| panic!("{text:?} is not in\n{sql}"))
+    }
+
+    #[test]
+    fn a_foreign_key_a_merge_table_a_role_grant_and_a_compression_dictionary_by_name_are_written_as_the_server_writes_them()
+     {
+        // a read that left out what each of these names: archive.customers, the MERGE table's tables, the dictionary
+        // words, the role reporting@% and the account admin@localhost are held by the server and not by the design
+        let mut f = Fixture::new();
+        let db = f.database("shop", false);
+        let orders = f.table(db, "orders");
+        f.column(orders, 1, "customer_id", "int", None);
+        let customer_id = f.l.columns[f.l.columns.len() - 1].id;
+        let key = Uuid::now_v7();
+        f.l.constraints.push(crate::store_rows::ConstraintRow {
+            id: key,
+            design: f.design,
+            object: orders,
+            position: 1,
+            name: Some("fk_orders_customers".into()),
+            kind: "foreign".into(),
+            expression: None,
+            to_object: None,
+            on_delete: Some("restrict".into()),
+            on_update: Some("cascade".into()),
+            enforced: true,
+            to_namespace: Some("archive".into()),
+            to_name: Some("customers".into()),
+        });
+        f.l.constraint_columns.push(crate::store_rows::ConstraintColumnRow {
+            id: Uuid::now_v7(),
+            design: f.design,
+            constraint: key,
+            position: 1,
+            column: customer_id,
+            to_column: None,
+            to_column_name: Some("id".into()),
+        });
+        f.column(orders, 2, "notes", "blob", None);
+        let notes = f.l.mysql_columns.len() - 1;
+        f.l.mysql_columns[notes].column_format = Some("COMPRESSED".into());
+        f.l.mysql_columns[notes].compression_dictionary_name = Some("words".into());
+        let logs = f.table(db, "logs");
+        let merge = f.l.mysql_tables.len() - 1;
+        f.l.mysql_tables[merge].engine = "MRG_MYISAM".into();
+        f.column(logs, 1, "line", "text", None);
+        for (position, namespace, name) in [(1, "shop", "log_2025"), (2, "old", "log_2024")] {
+            f.l.dependencies.push(DependencyRow {
+                id: Uuid::now_v7(),
+                design: f.design,
+                object: logs,
+                uses: None,
+                r#as: "union".into(),
+                position,
+                uses_namespace: Some(namespace.into()),
+                uses_name: Some(name.into()),
+                uses_kind: Some("mysql/table".into()),
+            });
+        }
+        f.account("app", None);
+        let app = f.l.objects[f.l.objects.len() - 1].id;
+        f.l.mysql_role_grants.push(crate::store_rows::MysqlRoleGrantRow {
+            id: Uuid::now_v7(),
+            design: f.design,
+            grantee: app,
+            role: None,
+            admin_option: false,
+            is_default: true,
+            role_user: Some("reporting".into()),
+            role_host: Some("%".into()),
+        });
+        f.l.mysql_privileges.push(crate::store_rows::MysqlPrivilegeRow {
+            id: Uuid::now_v7(),
+            design: f.design,
+            grantee: app,
+            privilege: "PROXY".into(),
+            level: "proxy".into(),
+            database_name: None,
+            object: None,
+            object_name: None,
+            routine_kind: None,
+            column_name: None,
+            proxied: None,
+            grant_option: false,
+            proxied_user: Some("admin".into()),
+            proxied_host: Some("localhost".into()),
+        });
+        let sql = f.write().expect("references by name are written");
+        at(
+            &sql,
+            "CONSTRAINT `fk_orders_customers` FOREIGN KEY (`customer_id`) REFERENCES `archive`.`customers` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE",
+        );
+        at(&sql, "COLUMN_FORMAT COMPRESSED WITH COMPRESSION_DICTIONARY `words`");
+        at(&sql, "UNION=(`log_2025`,`old`.`log_2024`)");
+        at(&sql, "GRANT 'reporting'@'%' TO 'app'@'%';");
+        at(&sql, "SET DEFAULT ROLE 'reporting'@'%' TO 'app'@'%';");
+        at(&sql, "GRANT PROXY ON 'admin'@'localhost' TO 'app'@'%';");
     }
 
     #[test]

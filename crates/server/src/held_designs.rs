@@ -340,9 +340,28 @@ impl HeldDesigns {
         self.held.read().await.contains_key(&design)
     }
 
-    /// The bell came back after a break: every held design is read again, and one no longer in the store is let go.
-    /// No ring tells of a deletion (cortex.notify_turn fires on a commit), so a design deleted by another process is
-    /// served from memory until this, or a ring that skips a number, reads it again.
+    /// A design was deleted (the bell rang `schema_forge_designs`, or this server deleted it): it is let go at once. It
+    /// waits at the design's gate first, as a first read does, so a read of it already under way puts it in the map
+    /// before it is taken out, never after.
+    pub(crate) async fn let_go(&self, design: Uuid) {
+        let gate = self
+            .loading
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(design)
+            .or_default()
+            .clone();
+        let _release = Release {
+            loading: &self.loading,
+            design,
+            gate: &gate,
+        };
+        let _reading = gate.lock().await;
+        self.held.write().await.remove(&design);
+    }
+
+    /// The bell came back after a break: every held design is read again, and one no longer in the store is let go,
+    /// since a deletion rung while the bell was away was never heard.
     pub(crate) async fn reload_all(&self, store: &Store) -> Result<(), StoreError> {
         let designs: Vec<(Uuid, Arc<RwLock<Held>>)> =
             self.held.read().await.iter().map(|(k, v)| (*k, v.clone())).collect();

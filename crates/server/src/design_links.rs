@@ -67,16 +67,32 @@ fn dependency_verb(r#as: &str) -> LinkVerb {
     }
 }
 
+/// What a model's fact names: an object of the design, or one the design does not hold, by its name as the server
+/// holds it (decision exact-migration: a read that left it out keeps the reference).
+enum ModelTarget {
+    Id(Uuid),
+    Named(Option<String>, String),
+}
+
 /// The links of a design: the engine's body facts, then the model's facts no body fact already states, each numbered
-/// in its object's order.
+/// in its object's order. A fact is already stated when one names the same object, verb and target: by id where the
+/// target resolved, by namespace and name where the design does not hold it, so a view's body that reads a table left
+/// out of the read and the model's dependency on that table by its name are one link.
 pub(crate) fn merged(view: &DesignView, body: Vec<BodyLink>) -> Vec<LinkRow> {
     let name_of = |id: Uuid| view.objects.iter().find(|o| o.id == id);
     let namespace_of = |ns: Uuid| view.namespaces.iter().find(|n| n.id == ns).map(|n| n.name.clone());
     let mut stated: HashSet<(Uuid, &'static str, Uuid)> = HashSet::new();
+    let mut stated_by_name: HashSet<(Uuid, &'static str, Option<String>, String)> = HashSet::new();
     let mut rows: Vec<LinkRow> = Vec::new();
     for b in body {
-        if let Some(t) = b.target {
-            stated.insert((b.object, b.verb.as_str(), t));
+        match (b.target, &b.target_name) {
+            (Some(t), _) => {
+                stated.insert((b.object, b.verb.as_str(), t));
+            }
+            (None, Some(name)) => {
+                stated_by_name.insert((b.object, b.verb.as_str(), b.target_namespace.clone(), name.clone()));
+            }
+            (None, None) => {}
         }
         let (source, line, statement) = match b.evidence {
             Some(e) => ("body", Some(e.line), Some(e.statement)),
@@ -96,29 +112,48 @@ pub(crate) fn merged(view: &DesignView, body: Vec<BodyLink>) -> Vec<LinkRow> {
             position: 0,
         });
     }
-    let mut model: Vec<(Uuid, LinkVerb, Uuid)> = view
+    let target_of = |id: Option<Uuid>, namespace: &Option<String>, name: &Option<String>| match (id, name) {
+        (Some(t), _) => Some(ModelTarget::Id(t)),
+        (None, Some(n)) => Some(ModelTarget::Named(namespace.clone(), n.clone())),
+        (None, None) => None,
+    };
+    let mut model: Vec<(Uuid, LinkVerb, ModelTarget)> = view
         .dependencies
         .iter()
-        .map(|d| (d.object, dependency_verb(&d.r#as), d.uses))
+        .filter_map(|d| {
+            target_of(d.uses, &d.uses_namespace, &d.uses_name).map(|t| (d.object, dependency_verb(&d.r#as), t))
+        })
         .collect();
-    model.extend(
-        view.constraints
-            .iter()
-            .filter(|c| c.kind == "foreign")
-            .filter_map(|c| c.to_object.map(|t| (c.object, LinkVerb::References, t))),
-    );
+    model.extend(view.constraints.iter().filter(|c| c.kind == "foreign").filter_map(|c| {
+        target_of(c.to_object, &c.to_namespace, &c.to_name).map(|t| (c.object, LinkVerb::References, t))
+    }));
     for (object, verb, target) in model {
-        if object == target || !stated.insert((object, verb.as_str(), target)) {
-            continue;
-        }
-        let t = name_of(target);
+        let (target, target_namespace, target_name) = match target {
+            ModelTarget::Id(target) => {
+                if object == target || !stated.insert((object, verb.as_str(), target)) {
+                    continue;
+                }
+                let t = name_of(target);
+                (
+                    Some(target),
+                    t.and_then(|t| namespace_of(t.namespace)),
+                    t.map(|t| t.name.clone()),
+                )
+            }
+            ModelTarget::Named(namespace, name) => {
+                if !stated_by_name.insert((object, verb.as_str(), namespace.clone(), name.clone())) {
+                    continue;
+                }
+                (None, namespace, Some(name))
+            }
+        };
         rows.push(LinkRow {
             id: Uuid::now_v7(),
             object,
             verb: verb.as_str().into(),
-            target: Some(target),
-            target_namespace: t.and_then(|t| namespace_of(t.namespace)),
-            target_name: t.map(|t| t.name.clone()),
+            target,
+            target_namespace,
+            target_name,
             pattern: None,
             source: "model".into(),
             line: None,
@@ -318,4 +353,141 @@ async fn read(store: &Store, design: Uuid) -> Result<Option<Links>, StoreError> 
             }))
         })
         .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::design_rows::{ConstraintRow, DependencyRow, DesignSummary, NamespaceRow, ObjectRow};
+    use schema_forge_engine::Evidence;
+
+    fn view() -> (DesignView, Uuid, Uuid) {
+        let design = Uuid::now_v7();
+        let (shop, recent, orders) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let object = |id: Uuid, kind: &str, name: &str| ObjectRow {
+            id,
+            design,
+            engine: "test".into(),
+            namespace: shop,
+            kind: kind.into(),
+            name: name.into(),
+            signature: String::new(),
+            parent: None,
+            position: 1.0,
+            comment: None,
+            notes: None,
+        };
+        let view = DesignView {
+            summary: DesignSummary {
+                id: design,
+                name: "partial".into(),
+                engine: "test".into(),
+                version: "1".into(),
+                flavor: "test".into(),
+                seq: 1,
+            },
+            namespaces: vec![NamespaceRow {
+                id: shop,
+                design,
+                parent: None,
+                name: "shop".into(),
+                position: 1.0,
+                comment: None,
+            }],
+            objects: vec![object(recent, "view", "recent"), object(orders, "table", "orders")],
+            columns: vec![],
+            indexes: vec![],
+            index_parts: vec![],
+            // the read left customers out: the view's dependency and the foreign key keep it by its name
+            constraints: vec![ConstraintRow {
+                id: Uuid::now_v7(),
+                design,
+                object: orders,
+                position: 1,
+                name: Some("fk_orders_customers".into()),
+                kind: "foreign".into(),
+                expression: None,
+                to_object: None,
+                on_delete: Some("restrict".into()),
+                on_update: Some("restrict".into()),
+                enforced: true,
+                deferrable: false,
+                initially_deferred: false,
+                to_namespace: Some("shop".into()),
+                to_name: Some("customers".into()),
+            }],
+            constraint_columns: vec![],
+            dependencies: vec![DependencyRow {
+                id: Uuid::now_v7(),
+                design,
+                object: recent,
+                uses: None,
+                r#as: "reads".into(),
+                position: 1,
+                uses_namespace: Some("shop".into()),
+                uses_name: Some("customers".into()),
+                uses_kind: Some("test/table".into()),
+            }],
+            subject_areas: vec![],
+            object_places: vec![],
+            layout_pins: vec![],
+            pinned_notes: vec![],
+            custom_perspectives: vec![],
+            perspective_members: vec![],
+        };
+        (view, recent, orders)
+    }
+
+    #[test]
+    fn a_views_dependency_on_a_table_not_in_the_design_is_one_link() {
+        let (view, recent, orders) = view();
+        // the view's body reads customers, which the design does not hold
+        let body = vec![BodyLink {
+            object: recent,
+            verb: LinkVerb::Reads,
+            target: None,
+            target_namespace: Some("shop".into()),
+            target_name: Some("customers".into()),
+            pattern: None,
+            evidence: Some(Evidence {
+                line: 1,
+                statement: "select * from customers".into(),
+            }),
+        }];
+        let links = merged(&view, body);
+        let reads: Vec<&LinkRow> = links.iter().filter(|l| l.object == recent).collect();
+        assert_eq!(reads.len(), 1, "{reads:?}");
+        assert_eq!(
+            (
+                reads[0].source.as_str(),
+                reads[0].target,
+                reads[0].target_name.as_deref()
+            ),
+            ("body", None, Some("customers"))
+        );
+        // with no body fact, the model's dependency by name is the link
+        let links = merged(&view, vec![]);
+        let reads: Vec<&LinkRow> = links.iter().filter(|l| l.object == recent).collect();
+        assert_eq!(reads.len(), 1);
+        assert_eq!(
+            (
+                reads[0].verb.as_str(),
+                reads[0].target,
+                reads[0].target_namespace.as_deref(),
+                reads[0].target_name.as_deref()
+            ),
+            ("reads", None, Some("shop"), Some("customers"))
+        );
+        // and a foreign key to a table not in the design references it by its name
+        let references: Vec<&LinkRow> = links.iter().filter(|l| l.object == orders).collect();
+        assert_eq!(references.len(), 1);
+        assert_eq!(
+            (
+                references[0].verb.as_str(),
+                references[0].target,
+                references[0].target_name.as_deref()
+            ),
+            ("references", None, Some("customers"))
+        );
+    }
 }
