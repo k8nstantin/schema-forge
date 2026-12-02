@@ -420,8 +420,9 @@ statement, into `insight`, an owner whose rows are worked out from the design an
 a table shows the procedure, function, triggers and view that reach it.
 
 To try the canvas on main, with a store installed by `tools/local/schema_forge_install.py` and a design imported by
-the proofs' harness `schema-forge import` (until [#88](https://github.com/k8nstantin/schema-forge/issues/88) lands, after
-which a design is read in from the browser and `serve` needs no token):
+the proofs' harness `schema-forge import` (until [#88](https://github.com/k8nstantin/schema-forge/issues/88)'s pages
+land, after which a design is read in from the browser). `serve` needs no token: it prints its address and opens it in
+the browser (`--no-open` only prints it):
 
 ```
 python3 tools/ui/canvas_build.py && cargo build --release

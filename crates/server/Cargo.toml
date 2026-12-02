@@ -12,9 +12,13 @@ publish.workspace = true
 schema-forge-core = { workspace = true, features = ["openapi"] }
 schema-forge-engine.workspace = true
 schema-forge-store.workspace = true
+async-trait.workspace = true
 axum.workspace = true
 futures-util.workspace = true
+keyring.workspace = true
+keyring-core.workspace = true
 rust-embed.workspace = true
+secrecy = { workspace = true, features = ["serde"] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
@@ -25,7 +29,6 @@ uuid.workspace = true
 
 [dev-dependencies]
 arrow-schema.workspace = true
-async-trait.workspace = true
 http-body-util.workspace = true
 tokio-tungstenite.workspace = true
 tower.workspace = true

@@ -1,76 +1,98 @@
-//! Who may ask the server anything (decision local-origin). It listens on 127.0.0.1 unless told otherwise and makes a
-//! token at each launch, given to the canvas in the address's fragment, which a browser never sends to a server. Every
-//! API request carries it in the header `X-Schema-Forge-Token`; the websocket, which a browser cannot give a header,
-//! in its subprotocol `schema-forge.<token>`. A request from another origin is refused before anything is read:
-//! an `Origin` that is not the server's own, or, when a browser sends none, a `Sec-Fetch-Site` that is not
-//! `same-origin`. The canvas's own files carry no secret and are served to anyone who can reach the address.
+//! Who may ask the server anything (decision local-origin, as revised on 2026-11-30: no token). Listening on 127.0.0.1
+//! is no boundary on its own: a web page can reach a local port through the browser, and a page reached through a
+//! rebound name (DNS rebinding) has its requests sent as same-origin. So, first and on every request, the canvas's files
+//! among them, the Host must be one of the server's own authorities (the address it listens on with its port, and
+//! 127.0.0.1:<port> and localhost:<port> when that is a loopback address), which a rebound name cannot send. Then, on
+//! the API: the websocket and every request that changes anything carry an Origin, the server's own, a missing one
+//! refused (a browser always sends one there; a client outside a browser sends the server's own); a GET with no Origin
+//! passes only as a same-origin or non-browser request (Sec-Fetch-Site same-origin, none, or absent), and no CORS header
+//! is ever sent, so another origin cannot read an answer; a request that carries a body carries Content-Type
+//! application/json, so another site's form cannot send one without a preflight the server never answers. A request
+//! without a body (a DELETE, a test's POST) is not asked for one.
+//!
+//! The risk kept: any process of the machine's user may drive the API, a read with the keychain's secret among it, as
+//! it may already read that user's files.
 
 use std::sync::Arc;
 
 use axum::extract::{Request, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 
 use crate::Server;
 
-/// The header that carries the token.
-pub const TOKEN_HEADER: &str = "x-schema-forge-token";
-/// The websocket's subprotocol, before the token.
-pub const PROTOCOL_PREFIX: &str = "schema-forge.";
-
-/// Equal, in a time that does not tell how much of the token was right.
-pub(crate) fn same(a: &str, b: &str) -> bool {
-    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+/// A header's value, as text.
+fn value(headers: &HeaderMap, name: header::HeaderName) -> Option<&str> {
+    headers.get(name).and_then(|v| v.to_str().ok())
 }
 
-/// Whether the request comes from the server's own pages, or from no browser at all.
-fn own_origin(server: &Server, headers: &HeaderMap, websocket: bool) -> bool {
-    match headers.get("origin").and_then(|v| v.to_str().ok()) {
-        Some(origin) => server.origins.iter().any(|o| o == origin),
-        // a browser always sends an Origin on a websocket, and Sec-Fetch-Site on every request it makes
-        None => {
-            !websocket
-                && headers
-                    .get("sec-fetch-site")
-                    .and_then(|v| v.to_str().ok())
-                    .is_none_or(|site| site == "same-origin" || site == "none")
-        }
-    }
+/// Whether the request names one of the server's own authorities as its Host.
+fn own_host(server: &Server, headers: &HeaderMap) -> bool {
+    value(headers, header::HOST).is_some_and(|host| server.authorities.iter().any(|a| a == host))
 }
 
-/// The token offered in a websocket's subprotocols, when it is the server's.
-pub(crate) fn offered_token(server: &Server, headers: &HeaderMap) -> bool {
-    headers
-        .get_all("sec-websocket-protocol")
-        .iter()
-        .filter_map(|v| v.to_str().ok())
-        .flat_map(|v| v.split(','))
-        .filter_map(|p| p.trim().strip_prefix(PROTOCOL_PREFIX))
-        .any(|token| same(token, &server.token))
+/// Whether the request carries a body.
+fn has_body(request: &Request) -> bool {
+    let headers = request.headers();
+    headers.contains_key(header::TRANSFER_ENCODING)
+        || value(headers, header::CONTENT_LENGTH).is_some_and(|n| n.trim() != "0")
+        // a body known without its headers (one made in memory, or sent before its length was told)
+        || !axum::body::HttpBody::is_end_stream(request.body())
 }
 
-/// Refuses an API request from another origin or without the token, before any handler reads anything.
+/// Whether the body is JSON, its parameters allowed (`application/json; charset=utf-8`).
+fn json(headers: &HeaderMap) -> bool {
+    value(headers, header::CONTENT_TYPE).is_some_and(|t| {
+        t.split(';')
+            .next()
+            .is_some_and(|media| media.trim().eq_ignore_ascii_case("application/json"))
+    })
+}
+
+fn refused(status: StatusCode, why: &'static str) -> Response {
+    (status, why).into_response()
+}
+
+/// Refuses, before any handler reads anything: a foreign Host, anywhere; then, on the API, a foreign or missing Origin
+/// where one is required, a cross-site GET, and a body that is not JSON.
 pub(crate) async fn guard(State(server): State<Arc<Server>>, request: Request, next: Next) -> Response {
+    let headers = request.headers();
+    if !own_host(&server, headers) {
+        return refused(StatusCode::FORBIDDEN, "refused: not this server's own address");
+    }
     let path = request.uri().path();
     if !path.starts_with("/api/") {
         return next.run(request).await;
     }
+    let changes = matches!(
+        *request.method(),
+        Method::POST | Method::PUT | Method::DELETE | Method::PATCH
+    );
     let websocket = path == "/api/bell";
-    let headers = request.headers();
-    if !own_origin(&server, headers, websocket) {
-        return (StatusCode::FORBIDDEN, "refused: not this server's own origin").into_response();
+    match value(headers, header::ORIGIN) {
+        Some(origin) if !server.origins.iter().any(|o| o == origin) => {
+            return refused(StatusCode::FORBIDDEN, "refused: not this server's own origin");
+        }
+        Some(_) => {}
+        None if changes || websocket => {
+            return refused(
+                StatusCode::FORBIDDEN,
+                "refused: no Origin, which this request must carry",
+            );
+        }
+        None => {
+            let site = headers.get("sec-fetch-site").and_then(|v| v.to_str().ok());
+            if !site.is_none_or(|site| site == "same-origin" || site == "none") {
+                return refused(StatusCode::FORBIDDEN, "refused: not this server's own origin");
+            }
+        }
     }
-    let token_ok = if websocket {
-        offered_token(&server, headers)
-    } else {
-        headers
-            .get(TOKEN_HEADER)
-            .and_then(|v| v.to_str().ok())
-            .is_some_and(|t| same(t, &server.token))
-    };
-    if !token_ok {
-        return (StatusCode::UNAUTHORIZED, "refused: no token, or not this launch's").into_response();
+    if has_body(&request) && !json(request.headers()) {
+        return refused(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "refused: a body must be application/json",
+        );
     }
     next.run(request).await
 }

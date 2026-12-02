@@ -20,15 +20,34 @@ use crate::canvas_changes::CanvasChange;
 use crate::design_links::Links;
 use crate::design_rows::{Change, DesignSummary, DesignView};
 use crate::held_designs::Since;
-use crate::request_guard::PROTOCOL_PREFIX;
+use crate::read_routes::ReadStepView;
 
-/// A committed turn, as the bell rings it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-pub struct Ring {
-    /// The design.
-    pub design: Uuid,
-    /// The turn's number in the design's commit order.
-    pub seq: i32,
+/// What the bell's websocket tells every open page.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(tag = "ring", rename_all = "snake_case")]
+pub enum Ring {
+    /// A turn committed: the design and the turn's number in its commit order.
+    Committed {
+        /// The design.
+        design: Uuid,
+        /// The turn's number.
+        seq: i32,
+    },
+    /// A design deleted, by this server or another session: whatever shows it shows it no more.
+    Deleted {
+        /// The design.
+        design: Uuid,
+    },
+    /// A step of a read, as it is now: rung when it starts, ends or fails, and as its statements are sent, at most ten
+    /// times a second per read.
+    Read {
+        /// The read.
+        read: Uuid,
+        /// The engine's id for the step.
+        step: String,
+        /// The step now.
+        state: Box<ReadStepView>,
+    },
 }
 
 /// The changes after a number, or a gap.
@@ -66,8 +85,10 @@ pub struct Committed {
 /// Why a request was refused.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, ToSchema)]
 pub struct Refusal {
-    /// What went wrong, as the store or the cortex said it.
+    /// What went wrong, as the store, the cortex or the engine said it; never a secret.
     pub error: String,
+    /// The field of a connection's form it is about, when it is about one.
+    pub field: Option<String>,
 }
 
 /// The number the canvas holds.
@@ -78,22 +99,53 @@ pub struct After {
 }
 
 /// A refusal with its status.
-pub(crate) struct ApiError(StatusCode, String);
+pub(crate) struct ApiError {
+    status: StatusCode,
+    error: String,
+    field: Option<String>,
+}
+
+impl ApiError {
+    /// A refusal in words.
+    pub(crate) fn new(status: StatusCode, error: String) -> ApiError {
+        ApiError {
+            status,
+            error,
+            field: None,
+        }
+    }
+
+    /// A refusal of one field of a connection's form.
+    pub(crate) fn field(status: StatusCode, field: String, why: String) -> ApiError {
+        ApiError {
+            status,
+            error: format!("{field}: {why}"),
+            field: Some(field),
+        }
+    }
+}
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        (self.0, Json(Refusal { error: self.1 })).into_response()
+        (
+            self.status,
+            Json(Refusal {
+                error: self.error,
+                field: self.field,
+            }),
+        )
+            .into_response()
     }
 }
 
 impl<E: std::fmt::Display> From<E> for ApiError {
     fn from(e: E) -> ApiError {
-        ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
+        ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
     }
 }
 
 fn no_design(design: Uuid) -> ApiError {
-    ApiError(StatusCode::NOT_FOUND, format!("no design {design}"))
+    ApiError::new(StatusCode::NOT_FOUND, format!("no design {design}"))
 }
 
 /// The OpenAPI description of every route.
@@ -101,10 +153,31 @@ fn no_design(design: Uuid) -> ApiError {
 #[openapi(
     info(
         title = "SchemaForge",
-        description = "schema-forge serve: the canvas's server (task SF-158, step 5)"
+        description = "schema-forge serve: the app's server (tasks SF-158, step 5, and SF-88, step 5)"
     ),
-    paths(designs, design, changes, shape, object_sql, links, impact, canvas_change, bell),
-    // what only a query names, the walk's direction, is described here: a route's own types are found from it
+    paths(
+        designs,
+        design,
+        changes,
+        shape,
+        object_sql,
+        links,
+        impact,
+        canvas_change,
+        bell,
+        crate::connection_routes::engines,
+        crate::connection_routes::connections,
+        crate::connection_routes::add_connection,
+        crate::connection_routes::change_connection,
+        crate::connection_routes::remove_connection,
+        crate::connection_routes::keep_secret,
+        crate::connection_routes::test_connection,
+        crate::connection_routes::inventory,
+        crate::read_routes::start_read,
+        crate::read_routes::read_view
+    ),
+    // what only a query or the websocket names (the walk's direction, the bell's rings) is described here: a route's
+    // own types are found from it
     components(schemas(Ring, Direction))
 )]
 pub struct ApiDoc;
@@ -187,7 +260,7 @@ pub(crate) async fn object_sql(
         Some(all) => all,
         None => {
             let writer = s.registry.get(&engine).ok_or_else(|| {
-                ApiError(
+                ApiError::new(
                     StatusCode::NOT_IMPLEMENTED,
                     format!("this binary holds no engine {engine}"),
                 )
@@ -201,7 +274,7 @@ pub(crate) async fn object_sql(
         }
     };
     let sql = all.get(&object).cloned().ok_or_else(|| {
-        ApiError(
+        ApiError::new(
             StatusCode::NOT_FOUND,
             format!("no SQL for object {object} of design {design}"),
         )
@@ -231,7 +304,7 @@ async fn current_links(
         Some(stored) if stored.seq >= model_at => Arc::new(stored),
         _ => {
             let reader = s.registry.get(&engine).ok_or_else(|| {
-                ApiError(
+                ApiError::new(
                     StatusCode::NOT_IMPLEMENTED,
                     format!("this binary holds no engine {engine}"),
                 )
@@ -287,7 +360,7 @@ pub(crate) async fn impact(
     let links = current_links(&s, &held, design).await?;
     let h = held.read().await;
     if !h.view.objects.iter().any(|o| o.id == object) {
-        return Err(ApiError(
+        return Err(ApiError::new(
             StatusCode::NOT_FOUND,
             format!("no object {object} in design {design}"),
         ));
@@ -336,7 +409,7 @@ pub(crate) async fn impact(
 pub(crate) async fn canvas_change(
     State(s): State<Arc<Server>>,
     Path(design): Path<Uuid>,
-    Json(change): Json<CanvasChange>,
+    crate::json_body::JsonBody(change): crate::json_body::JsonBody<CanvasChange>,
 ) -> Result<Json<Committed>, ApiError> {
     let held = s
         .designs
@@ -348,17 +421,15 @@ pub(crate) async fn canvas_change(
         .writer
         .make(design, main, change)
         .await
-        .map_err(|e| ApiError(StatusCode::CONFLICT, e))?;
+        .map_err(|e| ApiError::new(StatusCode::CONFLICT, e))?;
     Ok(Json(Committed { seq }))
 }
 
-/// Every committed turn as the bell rings it, as Ring messages; the token goes in the subprotocol
-/// `schema-forge.<token>`.
+/// Every ring of the bell as Ring messages: each committed turn, each design deleted, each step of a read.
 #[utoipa::path(get, path = "/api/bell", responses((status = 101, description = "a websocket of Ring messages")))]
 pub(crate) async fn bell(State(s): State<Arc<Server>>, ws: WebSocketUpgrade) -> Response {
-    let protocol = format!("{PROTOCOL_PREFIX}{}", s.token);
     let rings = s.rings.subscribe();
-    ws.protocols([protocol]).on_upgrade(move |socket| relay(socket, rings))
+    ws.on_upgrade(move |socket| relay(socket, rings))
 }
 
 async fn relay(mut socket: WebSocket, mut rings: broadcast::Receiver<Ring>) {

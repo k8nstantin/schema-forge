@@ -11,13 +11,109 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * Every committed turn as the bell rings it, as Ring messages; the token goes in the subprotocol
-         *     `schema-forge.<token>`.
-         */
+        /** Every ring of the bell as Ring messages: each committed turn, each design deleted, each step of a read. */
         get: operations["bell"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every connection, its engine's line for where it points and its fields as saved, where each secret is kept, and its
+         *     newest test; never a secret. One read of the cortex, and one call of each engine for all its connections.
+         */
+        get: operations["connections"];
+        put?: never;
+        /**
+         * Adds a connection: its engine checks the values against its form and writes it; a value refused is named by its
+         *     field.
+         */
+        post: operations["add_connection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/connections/{connection}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Changes a connection, as adding one does. */
+        put: operations["change_connection"];
+        post?: never;
+        /**
+         * Removes a connection through its engine, and then the keychain's entries of every secret its form names. While a
+         *     read of it runs, the database refuses, naming the read.
+         */
+        delete: operations["remove_connection"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/connections/{connection}/inventory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What a connection's source holds, read from its catalog, with what each object needs. */
+        get: operations["inventory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/connections/{connection}/secrets/{secret}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Keeps a connection's secret in the keychain: the only route that takes a secret, for a secret its engine's form has
+         *     and its connection keeps in the keychain; nothing returns one.
+         */
+        put: operations["keep_secret"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/connections/{connection}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Tests a connection: its engine's five steps, each after a failed one skipped, kept whole as the app writes it. */
+        post: operations["test_connection"];
         delete?: never;
         options?: never;
         head?: never;
@@ -155,6 +251,61 @@ export interface paths {
         };
         /** What the perspectives group and draw (task SF-158, step 3). */
         get: operations["shape"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/engines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every engine a person can connect to: those this app holds with a live part, as the cortex declares them. */
+        get: operations["engines"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Starts a read: answered once the probe has passed and the design is made or taken, the read then running on the
+         *     reads' thread. Refused, naming why, for a probe the cortex refuses, a design name taken, a design that holds
+         *     something or is of another version, or a connection already being read.
+         */
+        post: operations["start_read"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reads/{read}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A read: its steps with every count, the statements it sent, the time taken, the engine's limits, how it ended. */
+        get: operations["read_view"];
         put?: never;
         post?: never;
         delete?: never;
@@ -323,6 +474,70 @@ export interface components {
              */
             seq: number;
         };
+        /** @description One field of an engine's connection form, in its order. */
+        ConnectionFieldView: {
+            default?: components["schemas"]["FieldValueView"] | null;
+            /** @description A line of help. */
+            help: string;
+            /** @description Its key, the engine's own. */
+            key: string;
+            /** @description What it holds. */
+            kind: components["schemas"]["FieldKindView"];
+            /** @description What a person reads. */
+            label: string;
+            /** @description Whether it must be given. */
+            required: boolean;
+            shown_when?: components["schemas"]["ShownWhen"] | null;
+        };
+        /** @description A connection's newest test. */
+        ConnectionLastTest: {
+            /** @description Whether every step passed or warned. */
+            passed: boolean;
+            /** @description The version the source gave; none when it was not reached. */
+            source_version?: string | null;
+            /** @description When it ran (ISO 8601). */
+            tested_at: string;
+        };
+        /** @description A connection saved. */
+        ConnectionSaved: {
+            /**
+             * Format: uuid
+             * @description Its id.
+             */
+            id: string;
+        };
+        /** @description A connection, as the Connections page lists it; never a secret. */
+        ConnectionSummary: {
+            /** @description What it is for. */
+            comment?: string | null;
+            /** @description Its engine. */
+            engine: string;
+            /**
+             * Format: uuid
+             * @description Its id.
+             */
+            id: string;
+            last_test?: components["schemas"]["ConnectionLastTest"] | null;
+            /** @description As people call it. */
+            name: string;
+            /** @description The engine's one line for where it points; none when this app holds no live part of its engine. */
+            points_to?: string | null;
+            /** @description Where each secret its form names is kept. */
+            secrets: components["schemas"]["SecretKept"][];
+            /** @description The engine's fields as saved, to edit; none of kind secret. */
+            values: components["schemas"]["KeyedValue"][];
+        };
+        /** @description A connection's test, as it ran and as it is kept. */
+        ConnectionTest: {
+            /** @description Whether every step passed or warned. */
+            passed: boolean;
+            /** @description The version the source gave; none when it was not reached. */
+            source_version?: string | null;
+            /** @description The five steps, in order. */
+            steps: components["schemas"]["TestStepView"][];
+            /** @description When it ran (ISO 8601). */
+            tested_at: string;
+        };
         ConstraintColumnRow: {
             /** Format: uuid */
             column: string;
@@ -403,6 +618,30 @@ export interface components {
             uses_name?: string | null;
             uses_namespace?: string | null;
         };
+        /** @description The connection a design is read from. */
+        DesignConnection: {
+            /**
+             * Format: uuid
+             * @description The connection.
+             */
+            id: string;
+            /** @description As people call it. */
+            name: string;
+        };
+        /** @description A design's newest read. */
+        DesignLastRead: {
+            /** @description When it ended (ISO 8601); none while it runs. */
+            ended_at?: string | null;
+            /** @description Where and why it failed, in words; none unless it failed. */
+            error?: string | null;
+            /** @description running, stored or failed. */
+            outcome: string;
+            /**
+             * Format: uuid
+             * @description The read.
+             */
+            read: string;
+        };
         /** @description A row of any table of [`DesignView`], named by its table. */
         DesignRow: {
             row: components["schemas"]["NamespaceRow"];
@@ -463,6 +702,7 @@ export interface components {
         };
         /** @description A design as the canvas lists it. */
         DesignSummary: {
+            connection?: components["schemas"]["DesignConnection"] | null;
             /** @description Its engine (as the cortex names it; the canvas shows it, never branches on it). */
             engine: string;
             /** @description Its engine's flavor. */
@@ -472,6 +712,7 @@ export interface components {
              * @description Its id.
              */
             id: string;
+            last_read?: components["schemas"]["DesignLastRead"] | null;
             /** @description As people call it. */
             name: string;
             /**
@@ -479,6 +720,11 @@ export interface components {
              * @description Its newest committed turn's number; 0 before the first.
              */
             seq: number;
+            /**
+             * @description When it was last touched: its newest turn's end, or its start while it is open (ISO 8601); none before its first
+             *     turn.
+             */
+            touched_at?: string | null;
             /** @description Its engine's version. */
             version: string;
         };
@@ -509,6 +755,19 @@ export interface components {
          * @enum {string}
          */
         Direction: "in" | "out" | "both";
+        /** @description An engine a person can connect to: one with a live part. */
+        EngineSummary: {
+            /** @description Its connection form, in its order. */
+            fields: components["schemas"]["ConnectionFieldView"][];
+            /** @description Its id (`cortex.engines.id`). */
+            id: string;
+            /** @description The kinds of object it reads, in its order. */
+            kinds: components["schemas"]["KindView"][];
+            /** @description As people say it. */
+            name: string;
+            /** @description The versions the cortex declares for it, oldest first. */
+            versions: string[];
+        };
         /** @description A family of objects, drawn together. */
         Family: {
             /**
@@ -533,6 +792,52 @@ export interface components {
          * @enum {string}
          */
         FamilySource: "area" | "namespace" | "prefix" | "word" | "ungrouped";
+        /** @description A choice of a field that takes one of several. */
+        FieldChoice: {
+            /** @description What a person reads. */
+            label: string;
+            /** @description Its value, the engine's own word. */
+            value: string;
+        };
+        /** @description What a field holds. */
+        FieldKindView: {
+            /** @enum {string} */
+            kind: "text";
+        } | {
+            /** @enum {string} */
+            kind: "number";
+        } | {
+            /** @description The choices, in their order. */
+            choices: components["schemas"]["FieldChoice"][];
+            /** @enum {string} */
+            kind: "one_of";
+        } | {
+            /** @enum {string} */
+            kind: "file";
+        } | {
+            /** @enum {string} */
+            kind: "secret";
+        };
+        /** @description A value of a field, as saved or as sent. */
+        FieldValueView: {
+            /** @enum {string} */
+            type: "text";
+            /** @description Text, or a path. */
+            value: string;
+        } | {
+            /** @enum {string} */
+            type: "number";
+            /**
+             * Format: int64
+             * @description A whole number.
+             */
+            value: number;
+        } | {
+            /** @enum {string} */
+            type: "choice";
+            /** @description A choice's value. */
+            value: string;
+        };
         /** @description The walk's answer. */
         Impact: {
             /** @description Every link the walk followed. */
@@ -639,6 +944,44 @@ export interface components {
             position: number;
             unique: boolean;
         };
+        /** @description An object the source holds. */
+        InventoryObjectView: {
+            /** @description Its kind (`cortex.object_kinds.id`). */
+            kind: string;
+            /** @description Its name. */
+            name: string;
+            /** @description The namespace that holds it; none for an object of the source itself. */
+            namespace?: string | null;
+            /** @description What it needs. */
+            needs: components["schemas"]["NeedView"][];
+        };
+        /** @description What a source holds, read from its catalog. */
+        InventoryView: {
+            /** @description Its flavor. */
+            flavor: string;
+            /** @description The kinds the source's version has, with their names. */
+            kinds: components["schemas"]["KindView"][];
+            /** @description Its namespaces. */
+            namespaces: string[];
+            /** @description Every object it holds. */
+            objects: components["schemas"]["InventoryObjectView"][];
+            /** @description The version a design read from it is made for. */
+            version: string;
+        };
+        /** @description A field's value, by its key. */
+        KeyedValue: {
+            /** @description The field's key. */
+            key: string;
+            /** @description Its value. */
+            value: components["schemas"]["FieldValueView"];
+        };
+        /** @description A kind of object an engine reads, as the cortex names it. */
+        KindView: {
+            /** @description `cortex.object_kinds.id` (`<engine>/<kind>`). */
+            id: string;
+            /** @description As people say it. */
+            name: string;
+        };
         LayoutPinRow: {
             /** Format: uuid */
             centre?: string | null;
@@ -742,6 +1085,59 @@ export interface components {
             /** Format: double */
             position: number;
         };
+        /** @description What an object needs, offered with it when it is chosen. */
+        NeedView: {
+            /** @description Whether the design keeps a reference to it by its name when it is left out (else only a body names it). */
+            keeps_by_name: boolean;
+            /** @description Its kind (`cortex.object_kinds.id`). */
+            kind: string;
+            /** @description Its name. */
+            name: string;
+            /** @description The namespace that holds it; none for an object of the source itself. */
+            namespace?: string | null;
+            /** @description Why, in words. */
+            why: string;
+        };
+        /** @description A connection to save: its engine's form filled in, never a secret. */
+        NewConnection: {
+            /** @description What it is for. */
+            comment?: string | null;
+            /** @description Its engine. */
+            engine: string;
+            /** @description As people call it, unique in the workspace. */
+            name: string;
+            /** @description The form's values. */
+            values: components["schemas"]["KeyedValue"][];
+        };
+        /**
+         * @description A read to start: into a new design by its name, or into a design that holds nothing; from a connection; everything,
+         *     or the kinds and objects chosen (each all when none), the needs ticked among the objects.
+         */
+        NewRead: {
+            /**
+             * Format: uuid
+             * @description The connection read.
+             */
+            connection: string;
+            /**
+             * Format: int32
+             * @description How many connections to the source at once (the gentle read: four by default, one the gentlest).
+             */
+            connections: number;
+            /**
+             * Format: uuid
+             * @description A design that holds nothing (a failed read's), read again; exactly one of this and `design_name`.
+             */
+            design?: string | null;
+            /** @description A new design's name; exactly one of this and `design`. */
+            design_name?: string | null;
+            /** @description Every object the engine reads at the source's version. */
+            everything: boolean;
+            /** @description The kinds chosen; none: every kind. */
+            kinds: string[];
+            /** @description The objects chosen; none: every object of the kinds chosen. */
+            objects: components["schemas"]["ReadObject"][];
+        };
         ObjectPlaceRow: {
             /** Format: uuid */
             design: string;
@@ -802,23 +1198,160 @@ export interface components {
             /** Format: double */
             position: number;
         };
+        /** @description What a step counted. */
+        ReadCount: {
+            /** @description What is counted, in words (tables). */
+            label: string;
+            /**
+             * Format: int32
+             * @description How many.
+             */
+            value: number;
+        };
+        /** @description One object of a choice: by its name (with its kind) or by a LIKE pattern; a whole namespace is the pattern `%`. */
+        ReadObject: {
+            /** @description Its kind (`cortex.object_kinds.id`), with a name; none with a pattern. */
+            kind?: string | null;
+            /** @description Its name; exactly one of name and pattern. */
+            name?: string | null;
+            /** @description The namespace that holds it; none for an object of the source itself. */
+            namespace?: string | null;
+            /** @description A LIKE pattern of names; exactly one of name and pattern. */
+            pattern?: string | null;
+        };
+        /** @description A read started: claimed, its design made or taken, running on. */
+        ReadStarted: {
+            /**
+             * Format: uuid
+             * @description The design it reads into.
+             */
+            design: string;
+            /**
+             * Format: uuid
+             * @description The read.
+             */
+            read: string;
+        };
+        /** @description A step of a read, as the engine declares it and as it went. */
+        ReadStepView: {
+            /** @description What came back, counted. */
+            counts: components["schemas"]["ReadCount"][];
+            /**
+             * Format: int64
+             * @description How long it has run, or ran.
+             */
+            elapsed_ms: number;
+            /** @description What it gathers, in words. */
+            gathers: string;
+            /** @description The engine's id for it. */
+            id: string;
+            /** @description The newest statement it sent, as sent. */
+            last_statement?: string | null;
+            /** @description The step, in words. */
+            name: string;
+            /** @description waiting, running, done, skipped or failed. */
+            state: string;
+            /**
+             * Format: int32
+             * @description How many statements it sent the source.
+             */
+            statements: number;
+            /** @description Why it was skipped or failed, once it was; else why it is gathered, as the engine declares it. */
+            why: string;
+        };
+        /** @description A read, as it runs and once it ended. */
+        ReadView: {
+            /**
+             * Format: uuid
+             * @description The connection it reads; none once the connection is removed.
+             */
+            connection?: string | null;
+            /**
+             * Format: uuid
+             * @description The design it reads into.
+             */
+            design: string;
+            /** @description The design's name. */
+            design_name: string;
+            /**
+             * Format: int64
+             * @description How long it has run, or ran.
+             */
+            elapsed_ms: number;
+            /** @description Where and why it failed; none unless it failed. */
+            error?: string | null;
+            /** @description The gentle read's limits in force, in the engine's words. */
+            limits: string[];
+            /** @description running, stored or failed. */
+            outcome: string;
+            /**
+             * Format: uuid
+             * @description The read.
+             */
+            read: string;
+            /**
+             * Format: int32
+             * @description How many statements it sent the source.
+             */
+            sent: number;
+            /** @description Every step the engine declares, in order. */
+            steps: components["schemas"]["ReadStepView"][];
+        };
         /** @description Why a request was refused. */
         Refusal: {
-            /** @description What went wrong, as the store or the cortex said it. */
+            /** @description What went wrong, as the store, the cortex or the engine said it; never a secret. */
             error: string;
+            /** @description The field of a connection's form it is about, when it is about one. */
+            field?: string | null;
         };
-        /** @description A committed turn, as the bell rings it. */
+        /** @description What the bell's websocket tells every open page. */
         Ring: {
             /**
              * Format: uuid
              * @description The design.
              */
             design: string;
+            /** @enum {string} */
+            ring: "committed";
             /**
              * Format: int32
-             * @description The turn's number in the design's commit order.
+             * @description The turn's number.
              */
             seq: number;
+        } | {
+            /**
+             * Format: uuid
+             * @description The design.
+             */
+            design: string;
+            /** @enum {string} */
+            ring: "deleted";
+        } | {
+            /**
+             * Format: uuid
+             * @description The read.
+             */
+            read: string;
+            /** @enum {string} */
+            ring: "read";
+            /** @description The step now. */
+            state: components["schemas"]["ReadStepView"];
+            /** @description The engine's id for the step. */
+            step: string;
+        };
+        /** @description A secret, given once on its own route; nothing returns it. */
+        Secret: {
+            /** @description The secret, taken straight into memory that is wiped when dropped. */
+            value: string;
+        };
+        /** @description Where one of a connection's secrets is kept, and whether a value is there; never the value. */
+        SecretKept: {
+            /** @description Whether a value is there: the keychain holds one, or the variable is set in the environment serve started with. */
+            has_value: boolean;
+            /** @description keychain, or env (an environment variable, named among the connection's values). */
+            kept: string;
+            /** @description The secret's key in the engine's form. */
+            secret: string;
         };
         /** @description What the perspectives group and draw. */
         Shape: {
@@ -841,6 +1374,13 @@ export interface components {
             /** @description How many objects refer to it. */
             referred_by: number;
         };
+        /** @description A field shown only when another field holds a value. */
+        ShownWhen: {
+            /** @description The other field's key. */
+            key: string;
+            /** @description The value it holds. */
+            value: string;
+        };
         SubjectAreaRow: {
             colour?: string | null;
             /** Format: uuid */
@@ -852,6 +1392,17 @@ export interface components {
             namespace: string;
             /** Format: double */
             position: number;
+        };
+        /** @description One step of a connection's test, as it went. */
+        TestStepView: {
+            /** @description The step, in words. */
+            name: string;
+            /** @description passed, warned, failed or skipped. */
+            outcome: string;
+            /** @description What it found, in words, never a secret. */
+            said: string;
+            /** @description Which of the five: reach, secure, sign_in, version, rights. */
+            step: string;
         };
     };
     responses: never;
@@ -877,6 +1428,268 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    connections: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionSummary"][];
+                };
+            };
+        };
+    };
+    add_connection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewConnection"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionSaved"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    change_connection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the connection */
+                connection: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewConnection"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionSaved"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    remove_connection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the connection */
+                connection: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    inventory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the connection */
+                connection: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryView"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    keep_secret: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the connection */
+                connection: string;
+                /** @description the secret's key in the engine's form */
+                secret: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Secret"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    test_connection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the connection */
+                connection: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionTest"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
             };
         };
     };
@@ -1119,6 +1932,102 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Shape"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    engines: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EngineSummary"][];
+                };
+            };
+        };
+    };
+    start_read: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewRead"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadStarted"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    read_view: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the read */
+                read: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadView"];
                 };
             };
             404: {

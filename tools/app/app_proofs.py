@@ -16,9 +16,10 @@
      schema it was built from
   9. the store dropped, its volume with it (--keep leaves it running and prints how to reach it)
 
-  python3 tools/app/app_proofs.py [--update-lock | --update-crate NAME[@VERSION]] [--lint] [--test NAME] [--keep]
+  python3 tools/app/app_proofs.py [--update-lock | --update-crate NAME[@VERSION] | --add-dependency] [--lint] [--test NAME] [--keep]
 
---update-lock writes Cargo.lock afresh first (after a dependency changed; commit it); --format formats the code
+--update-lock writes Cargo.lock afresh first (after a dependency changed; commit it); --add-dependency puts a
+dependency new to a Cargo.toml in Cargo.lock and moves no other crate (cargo update --workspace); --format formats the code
 first (cargo fmt), so the format check then passes; --lint stops after step 5;
 --test NAME runs only the tests whose name holds NAME.
 """
@@ -60,6 +61,9 @@ def main():
     if "--update-crate" in ARGS:
         # one crate moved to its newest compatible version in Cargo.lock, nothing else (a yanked version replaced)
         steps.append(("Cargo.lock", ["cargo", "update", "-p", ARGS[ARGS.index("--update-crate") + 1]]))
+    if "--add-dependency" in ARGS:
+        # the workspace's own packages resolved again: a new dependency and its own taken in, every other crate kept
+        steps.append(("Cargo.lock", ["cargo", "update", "--workspace"]))
     if "--format" in ARGS:
         steps.append(("formatting", ["cargo", "fmt", "--all"]))
     steps += [("format", ["cargo", "fmt", "--all", "--check"]),

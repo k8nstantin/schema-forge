@@ -108,7 +108,8 @@ def main():
         objects = store.value(f"SELECT count(*) FROM cortex.objects WHERE design = '{ids['generated']}'")
         print(f"  the second design holds {objects} objects", flush=True)
 
-        serve = subprocess.Popen([BINARY, "serve", "--port", "0", "--store-port", store.port, "--accounts-file", accounts_file],
+        serve = subprocess.Popen([BINARY, "serve", "--port", "0", "--no-open", "--store-port", store.port,
+                                  "--accounts-file", accounts_file],
                                  cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         address = None
         deadline = time.monotonic() + 60
@@ -122,10 +123,13 @@ def main():
         if not address:
             print("FAIL  schema-forge serve printed no address")
             return 1
-        base, token = address.split("/#token=")
+        # the address as printed, with no token in it (decision local-origin, as revised)
+        if "#" in address:
+            print(f"FAIL  schema-forge serve printed an address with a fragment: {address}")
+            return 1
+        base = address.rstrip("/")
         print(f"  pass  schema-forge serve at {base}", flush=True)
-        env = {"SF_CANVAS_BASE": base, "SF_CANVAS_TOKEN": token, "SF_CANVAS_SAMPLES": ids["samples"],
-               "SF_CANVAS_GENERATED": ids["generated"]}
+        env = {"SF_CANVAS_BASE": base, "SF_CANVAS_SAMPLES": ids["samples"], "SF_CANVAS_GENERATED": ids["generated"]}
         passed = step("the canvas in a browser", ["npx", "--no-install", "playwright", "test"], cwd=CANVAS, env=env)
         if KEEP:
             # kept until the tool is stopped (Ctrl-C, or the process ended), so the canvas can be used by hand

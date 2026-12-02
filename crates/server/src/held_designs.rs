@@ -15,7 +15,7 @@ use tokio::sync::{Mutex, RwLock};
 use uuid::Uuid;
 
 use crate::design_links::Links;
-use crate::design_rows::{Change, ChangeAction, DesignRow, DesignSummary, DesignView};
+use crate::design_rows::{Change, ChangeAction, DesignRow, DesignSummary, DesignView, SUMMARY_SELECT};
 
 /// How many turns' changes a held design keeps; asked from before them, the canvas reads the design again.
 const KEPT_TURNS: usize = 1000;
@@ -100,25 +100,19 @@ async fn read(store: &Store, design: Uuid) -> Result<Option<Held>, StoreError> {
     store
         .read(&Account::Service, async |tx| {
             let Some(row) = tx
-                .query_opt(
-                    "SELECT d.id, d.name, d.engine, d.engine_version, d.flavor, \
-                     coalesce((SELECT max(seq) FROM cortex.turns t WHERE t.design = d.id), 0), \
-                     (SELECT id FROM cortex.branches b WHERE b.design = d.id AND b.name = 'main') \
-                     FROM cortex.designs d WHERE d.id = $1",
-                    &[&design],
-                )
+                .query_opt(&format!("{SUMMARY_SELECT} WHERE d.id = $1"), &[&design])
                 .await?
             else {
                 return Ok(None);
             };
-            let summary = DesignSummary {
-                id: row.get(0),
-                name: row.get(1),
-                engine: row.get(2),
-                version: row.get(3),
-                flavor: row.get(4),
-                seq: row.get(5),
-            };
+            let summary = DesignSummary::from_row(&row);
+            let main: Uuid = tx
+                .query_one(
+                    "SELECT id FROM cortex.branches WHERE design = $1 AND name = 'main'",
+                    &[&design],
+                )
+                .await?
+                .get(0);
             let drawn = tx
                 .query(
                     "SELECT kind FROM cortex.object_kinds WHERE engine = $1 AND has_columns",
@@ -128,7 +122,6 @@ async fn read(store: &Store, design: Uuid) -> Result<Option<Held>, StoreError> {
                 .iter()
                 .map(|r| r.get::<_, String>(0))
                 .collect();
-            let main: Uuid = row.get(6);
             let read_at = summary.seq;
             let view = DesignView::read(tx, summary).await?;
             Ok(Some(Held {
@@ -151,22 +144,10 @@ pub(crate) async fn list(store: &Store) -> Result<Vec<DesignSummary>, StoreError
     store
         .read(&Account::Service, async |tx| {
             Ok(tx
-                .query(
-                    "SELECT d.id, d.name, d.engine, d.engine_version, d.flavor, \
-                     coalesce((SELECT max(seq) FROM cortex.turns t WHERE t.design = d.id), 0) \
-                     FROM cortex.designs d ORDER BY d.name, d.id",
-                    &[],
-                )
+                .query(&format!("{SUMMARY_SELECT} ORDER BY d.name, d.id"), &[])
                 .await?
                 .iter()
-                .map(|row| DesignSummary {
-                    id: row.get(0),
-                    name: row.get(1),
-                    engine: row.get(2),
-                    version: row.get(3),
-                    flavor: row.get(4),
-                    seq: row.get(5),
-                })
+                .map(DesignSummary::from_row)
                 .collect())
         })
         .await
@@ -335,7 +316,6 @@ impl HeldDesigns {
     }
 
     /// Whether a design is held in memory.
-    #[cfg(test)]
     pub(crate) async fn holds(&self, design: Uuid) -> bool {
         self.held.read().await.contains_key(&design)
     }
