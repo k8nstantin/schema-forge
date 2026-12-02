@@ -1,16 +1,22 @@
-// The canvas (task SF-158, steps 7 and 10; docs/canvas_perspectives.xml): the designs, then one design in its
-// perspectives. The address #/<design>/<perspective>/<object or family> survives a reload. The top bar holds the
-// design's name and engine, the perspectives on keys 1 to 5, and what is pointed at as its reference, which C copies.
-// The Activity bar lists every turn as it lands: on each ring the canvas asks for the changes after the number it holds
-// and applies them, and a gap reads the design again; the design's links are asked for again after each turn.
+// The app (tasks SF-158, steps 7 and 10, and SF-88, steps 6 and 7; docs/canvas_perspectives.xml): Home, Connections,
+// New schema and the read screen, then one design in its perspectives. The address #/<design>/<perspective>/<object or
+// family> survives a reload. The top bar holds the design's name and engine, the perspectives on keys 1 to 5, and what
+// is pointed at as its reference, which C copies. The Activity bar lists every turn as it lands: on each ring the canvas
+// asks for the changes after the number it holds and applies them, and a gap reads the design again; the design's
+// links are asked for again after each turn. A design deleted while it is open says so and offers Home.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { pageOf } from "./app_pages.ts";
 import { CategoriesView } from "./categories_view.tsx";
+import { ConnectionsView } from "./connections_view.tsx";
 import { context } from "./canvas_context.ts";
 import { applyChanges, index } from "./design_state.ts";
+import { HomeView } from "./home_view.tsx";
 import { ImpactView } from "./impact_view.tsx";
 import { MapView } from "./map_view.tsx";
-import { type Client, type DesignSummary, type DesignView, type Links, type Shape } from "./server_client.ts";
+import { NewSchemaFlow } from "./new_schema_flow.tsx";
+import { ReadScreen } from "./read_screen.tsx";
+import { type Client, type DesignView, type Links, type Shape } from "./server_client.ts";
 import { Client as ServerClient } from "./server_client.ts";
 import { TableView } from "./table_view.tsx";
 import { TablesView } from "./tables_view.tsx";
@@ -45,43 +51,25 @@ function go(r: Route) {
 
 export function CanvasApp() {
   const client = useMemo(() => new ServerClient(), []);
-  const [where, setWhere] = useState(route);
+  const [hash, setHash] = useState(() => window.location.hash);
   useEffect(() => {
-    const changed = () => setWhere(route());
+    const changed = () => setHash(window.location.hash);
     window.addEventListener("hashchange", changed);
     return () => window.removeEventListener("hashchange", changed);
   }, []);
-  return where.design ? <Workspace client={client} where={where as Route & { design: string }} /> : <Designs client={client} />;
-}
-
-function Designs({ client }: { client: Client }) {
-  const [designs, setDesigns] = useState<DesignSummary[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    client.designs().then(setDesigns).catch((e: unknown) => setError(String(e)));
-  }, [client]);
-  return (
-    <main className="designs">
-      <header className="topbar">
-        <strong>SchemaForge</strong>
-      </header>
-      <h1>Designs</h1>
-      {error ? <p className="error">{error}</p> : null}
-      {designs === null ? <p className="muted">…</p> : null}
-      <ul>
-        {(designs ?? []).map((d) => (
-          <li key={d.id}>
-            <button type="button" className="link-button" data-design={d.name} onClick={() => go({ design: d.id, perspective: "tables" })}>
-              {d.name}
-            </button>{" "}
-            <span className="muted">
-              {d.engine} {d.version} · {d.flavor} · turn {d.seq}
-            </span>
-          </li>
-        ))}
-      </ul>
-    </main>
-  );
+  const page = pageOf(hash);
+  switch (page.page) {
+    case "connections":
+      return <ConnectionsView client={client} />;
+    case "new":
+      return <NewSchemaFlow key={hash} client={client} {...(page.design ? { design: page.design } : {})} {...(page.connection ? { connection: page.connection } : {})} />;
+    case "read":
+      return <ReadScreen key={page.read} client={client} read={page.read} />;
+    case "design":
+      return <Workspace client={client} where={route() as Route & { design: string }} />;
+    default:
+      return <HomeView client={client} />;
+  }
 }
 
 interface Landed {
@@ -100,6 +88,7 @@ function Workspace({ client, where }: { client: Client; where: Route & { design:
   const [pointed, setPointed] = useState("");
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [deleted, setDeleted] = useState(false);
   const held = useRef<DesignView | null>(null);
   const queue = useRef<Promise<void>>(Promise.resolve());
   const design = where.design;
@@ -152,11 +141,16 @@ function Workspace({ client, where }: { client: Client; where: Route & { design:
     setShape(null);
     setLinks(null);
     setActivity([]);
+    setDeleted(false);
     load().catch((e: unknown) => setError(String(e)));
     return client.bell(
       (ring) => {
-        // a committed turn of this design; a deletion and a read's steps are for the pages that show them (task SF-88,
-        // step 7)
+        if (ring.ring === "deleted" && ring.design === design) {
+          // gone from the store: nothing of it is drawn again
+          held.current = null;
+          setDeleted(true);
+          return;
+        }
         if (ring.ring !== "committed" || ring.design !== design) return;
         queue.current = queue.current.then(follow).catch((e: unknown) => setError(String(e)));
       },
@@ -192,6 +186,17 @@ function Workspace({ client, where }: { client: Client; where: Route & { design:
     [view, shape, links, design, client, navigate],
   );
 
+  if (deleted) {
+    return (
+      <main className="empty" data-testid="design-deleted">
+        <h1>This design was deleted</h1>
+        <p className="muted">It is no longer in the store, so there is nothing of it to show.</p>
+        <button type="button" className="primary" onClick={() => go({ perspective: "tables" })}>
+          Home
+        </button>
+      </main>
+    );
+  }
   if (error && !ctx) return <main className="empty"><p className="error">{error}</p></main>;
   if (!view || !ctx) return <main className="empty"><p className="muted">Opening the design…</p></main>;
 

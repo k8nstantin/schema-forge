@@ -954,6 +954,11 @@ export interface components {
             namespace?: string | null;
             /** @description What it needs. */
             needs: components["schemas"]["NeedView"][];
+            /**
+             * @description The object of the same namespace that owns it, by its name (a trigger's table), chosen with it; none for an
+             *     object no other owns.
+             */
+            parent?: string | null;
         };
         /** @description What a source holds, read from its catalog. */
         InventoryView: {
