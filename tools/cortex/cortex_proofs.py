@@ -14,6 +14,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # each proof, in order, and its file under tools/
 TOOLS = {"load": "cortex/cortex_load_proof.py", "ids": "cortex/uuid_v7_ids_proof.py", "dump": "cortex/cortex_schema_dump.py",
          "history": "cortex/turn_history_proof.py", "refusals": "cortex/object_refusals_proof.py",
+         "connections": "cortex/connections_reads_refusals_proof.py",
          "privileges": "cortex/least_privilege_proof.py", "samples": "cortex/shared_model_samples_proof.py",
          "lock": "local/installed_schema_lock.py", "install": "local/test_install.py", "ui": "ui/ui_plugin_load.py",
          "insight": "insight/insight_plugin_load.py"}

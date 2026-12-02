@@ -69,14 +69,22 @@ def migrations(folder):
 
 
 def migration_parts(folder, plugin, after):
-    """(label, SQL) parts applying every migration of an owner newer than after, each recorded with its checksum and
-    its version made the plugin's own."""
+    """(label, SQL) parts applying every migration of an owner newer than after, two parts each: its file, run as the
+    owner of the namespace it changes (cortex_owner for the cortex, <namespace>_owner for a plugin); then its record,
+    run as cortex_owner, which owns cortex.schema_migrations and cortex.plugins: the migration with its checksum, its
+    version made the plugin's, and the cortex version its card says it requires, so an upgraded store's row is a fresh
+    one's, which plug writes from the card. Both parts set their role themselves, so the cortex's install, a fresh
+    plug and an upgrade run them alike, as the superuser or as cortex_owner, in one transaction a migration."""
+    card = owner(folder)
+    role = f"{card['namespace']}_owner"
+    requires = f", requires_cortex = {card['requires_cortex']}" if "requires_cortex" in card else ""
     parts = []
     for version, path, sql, checksum in migrations(folder):
         if version > after:
-            parts.append((path, sql))
-            parts.append((f"{path} recorded", f"INSERT INTO cortex.schema_migrations (plugin, version, checksum) VALUES ('{plugin}', {version}, '{checksum}');\n"
-                                              f"UPDATE cortex.plugins SET version = {version} WHERE id = '{plugin}';"))
+            parts.append((path, f"SET ROLE {role};\n{sql}"))
+            parts.append((f"{path} recorded", "SET ROLE cortex_owner;\n"
+                                              f"INSERT INTO cortex.schema_migrations (plugin, version, checksum) VALUES ('{plugin}', {version}, '{checksum}');\n"
+                                              f"UPDATE cortex.plugins SET version = {version}{requires} WHERE id = '{plugin}';"))
     return parts
 
 

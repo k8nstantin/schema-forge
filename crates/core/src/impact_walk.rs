@@ -35,6 +35,9 @@ pub struct WalkLink {
     pub target: Option<Uuid>,
     /// The namespace of the name, as written or implied.
     pub target_namespace: Option<String>,
+    /// The name as written, when it did not resolve: an object the design does not hold (a read left it out); none
+    /// for a name built while it runs.
+    pub target_name: Option<String>,
     /// For a name built while it runs, the LIKE pattern of its fixed parts.
     pub pattern: Option<String>,
 }
@@ -64,6 +67,26 @@ pub struct Impact {
     pub edges: Vec<ImpactEdge>,
     /// True when the walk stopped at [`MAX_NODES`] objects before the depth asked.
     pub truncated: bool,
+    /// Every link from an object the walk reached to a name the design does not hold, where the walk ends: filled only
+    /// on a walk out (out or both), from the objects it reached short of the depth asked.
+    pub outside: Vec<ImpactOutside>,
+}
+
+/// A link from an object the walk reached to an object the design does not hold, named as the server holds it (a read
+/// left it out, decision exact-migration).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ImpactOutside {
+    /// The link (`insight.links.id`).
+    pub link: Uuid,
+    /// The object that states it.
+    pub from: Uuid,
+    /// What it does to the name.
+    pub verb: String,
+    /// The namespace of the name, as written or implied; none for an object of the server itself.
+    pub namespace: Option<String>,
+    /// The name, as the server holds it.
+    pub name: String,
 }
 
 /// An object the walk reached.
@@ -175,7 +198,12 @@ pub fn walk(objects: &[WalkObject], links: &[WalkLink], root: Uuid, direction: D
     // the links out of each object, and into each object, each with what it reaches and how
     let mut out_of: HashMap<Uuid, Vec<(&WalkLink, Uuid, bool)>> = HashMap::new();
     let mut into: HashMap<Uuid, Vec<(&WalkLink, Uuid, bool)>> = HashMap::new();
+    // the links out of each object to a name the design does not hold: the walk ends there
+    let mut out_of_design: HashMap<Uuid, Vec<&WalkLink>> = HashMap::new();
     for l in links {
+        if l.target.is_none() && l.pattern.is_none() && l.target_name.is_some() {
+            out_of_design.entry(l.object).or_default().push(l);
+        }
         for (to, by_pattern) in reached_by(l) {
             if to == l.object {
                 continue;
@@ -187,6 +215,7 @@ pub fn walk(objects: &[WalkObject], links: &[WalkLink], root: Uuid, direction: D
     let mut steps: BTreeMap<Uuid, i32> = BTreeMap::new();
     steps.insert(root, 0);
     let mut edges: BTreeSet<(Uuid, Uuid, Uuid, String, bool)> = BTreeSet::new();
+    let mut outside: BTreeSet<(Uuid, Uuid, String, Option<String>, String)> = BTreeSet::new();
     let mut truncated = false;
     for sign in [1i32, -1] {
         if (sign == 1 && direction == Direction::In) || (sign == -1 && direction == Direction::Out) {
@@ -197,6 +226,13 @@ pub fn walk(objects: &[WalkObject], links: &[WalkLink], root: Uuid, direction: D
         while let Some((at, step)) = queue.pop_front() {
             if step.abs() >= depth {
                 continue;
+            }
+            if sign == 1 {
+                for l in out_of_design.get(&at).into_iter().flatten() {
+                    if let Some(name) = &l.target_name {
+                        outside.insert((l.id, l.object, l.verb.clone(), l.target_namespace.clone(), name.clone()));
+                    }
+                }
             }
             let next: Vec<(Uuid, Uuid, Uuid, String, bool)> = if sign == 1 {
                 out_of.get(&at).map_or_else(Vec::new, |v| {
@@ -245,6 +281,16 @@ pub fn walk(objects: &[WalkObject], links: &[WalkLink], root: Uuid, direction: D
             })
             .collect(),
         truncated,
+        outside: outside
+            .into_iter()
+            .map(|(link, from, verb, namespace, name)| ImpactOutside {
+                link,
+                from,
+                verb,
+                namespace,
+                name,
+            })
+            .collect(),
     }
 }
 
@@ -272,6 +318,7 @@ mod tests {
             verb: verb.into(),
             target: to.map(id),
             target_namespace: Some("shop".into()),
+            target_name: None,
             pattern: pattern.map(Into::into),
         }
     }
@@ -335,6 +382,41 @@ mod tests {
         let log = walk(&objects, &links, id(9), Direction::In, 1);
         assert_eq!(steps(&log), vec![(9, 0), (8, -1)]);
         assert!(!log.truncated);
+    }
+
+    #[test]
+    fn the_impact_walk_out_ends_at_a_name_not_in_the_design_and_a_walk_in_has_none() {
+        let (objects, mut links) = design();
+        // orders (3) references archive.customers, a table the read left out, by its name
+        links.push(WalkLink {
+            id: id(120),
+            object: id(3),
+            verb: "references".into(),
+            target: None,
+            target_namespace: Some("archive".into()),
+            target_name: Some("customers".into()),
+            pattern: None,
+        });
+        // out from load (2), two steps: load writes orders, and orders' reference ends at the name
+        let out = walk(&objects, &links, id(2), Direction::Out, 2);
+        assert_eq!(
+            out.outside,
+            vec![ImpactOutside {
+                link: id(120),
+                from: id(3),
+                verb: "references".into(),
+                namespace: Some("archive".into()),
+                name: "customers".into(),
+            }]
+        );
+        assert!(out.nodes.iter().all(|n| n.object != id(120)));
+        // one step reaches orders, but not past it
+        assert!(walk(&objects, &links, id(2), Direction::Out, 1).outside.is_empty());
+        // from orders itself, out or both, one step: its own reference
+        assert_eq!(walk(&objects, &links, id(3), Direction::Out, 1).outside.len(), 1);
+        assert_eq!(walk(&objects, &links, id(3), Direction::Both, 1).outside.len(), 1);
+        // a walk in has none: a name outside the design is only the far end of a link going out
+        assert!(walk(&objects, &links, id(3), Direction::In, 6).outside.is_empty());
     }
 
     #[test]

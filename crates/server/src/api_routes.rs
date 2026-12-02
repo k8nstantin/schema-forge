@@ -316,6 +316,7 @@ pub(crate) async fn impact(
             verb: l.verb.clone(),
             target: l.target,
             target_namespace: l.target_namespace.clone(),
+            target_name: l.target_name.clone(),
             pattern: l.pattern.clone(),
         })
         .collect();

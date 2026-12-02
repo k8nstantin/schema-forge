@@ -736,6 +736,8 @@ impl Builder {
                 compression_dictionary: dictionary,
                 engine_attribute: shown.and_then(|s| s.engine_attribute.clone()),
                 secondary_engine_attribute: shown.and_then(|s| s.secondary_engine_attribute.clone()),
+                // a dictionary left out of the read, by its name: step 3 of task SF-88 (a read of everything holds it)
+                compression_dictionary_name: None,
             });
         }
         Ok(())
@@ -913,6 +915,8 @@ impl Builder {
                     on_delete: None,
                     on_update: None,
                     enforced: true,
+                    to_namespace: None,
+                    to_name: None,
                 });
                 for (n, column) in part_columns.into_iter().enumerate() {
                     self.rows.constraint_columns.push(ConstraintColumnRow {
@@ -922,6 +926,7 @@ impl Builder {
                         position: number(i64::try_from(n + 1).unwrap_or(i64::MAX), &what)?,
                         column,
                         to_column: None,
+                        to_column_name: None,
                     });
                 }
             }
@@ -958,6 +963,9 @@ impl Builder {
                 on_delete: Some(rule(&first.delete_rule, &what)?.into()),
                 on_update: Some(rule(&first.update_rule, &what)?.into()),
                 enforced: true,
+                // a table left out of the read, by its name: step 3 of task SF-88 (a read of everything holds it)
+                to_namespace: None,
+                to_name: None,
             });
             for (n, f) in list.iter().enumerate() {
                 let column = self.column(table, &f.column_name, &format!("{what}, foreign key {fk_name}"))?;
@@ -976,6 +984,7 @@ impl Builder {
                     position: number(i64::try_from(n + 1).unwrap_or(i64::MAX), &what)?,
                     column,
                     to_column: Some(to_column),
+                    to_column_name: None,
                 });
             }
         }
@@ -1007,6 +1016,8 @@ impl Builder {
                 on_delete: None,
                 on_update: None,
                 enforced,
+                to_namespace: None,
+                to_name: None,
             });
         }
         Ok(())
@@ -1421,9 +1432,12 @@ impl Builder {
                 id: Uuid::now_v7(),
                 design: self.design,
                 grantee,
-                role,
+                role: Some(role),
                 admin_option: e.with_admin_option,
                 is_default,
+                // a role left out of the read, by its user and host: step 3 of task SF-88
+                role_user: None,
+                role_host: None,
             });
         }
         Ok(())
@@ -1456,6 +1470,9 @@ impl Builder {
             column_name,
             proxied,
             grant_option,
+            // an account left out of the read, by its user and host: step 3 of task SF-88
+            proxied_user: None,
+            proxied_host: None,
         });
     }
 
@@ -1824,9 +1841,13 @@ impl Builder {
                 id: Uuid::now_v7(),
                 design: self.design,
                 object,
-                uses,
+                uses: Some(uses),
                 r#as: as_.to_string(),
                 position: i32::try_from(n + 1).unwrap_or(i32::MAX),
+                // an object left out of the read, by its name: step 3 of task SF-88
+                uses_namespace: None,
+                uses_name: None,
+                uses_kind: None,
             });
         }
     }
@@ -2068,7 +2089,7 @@ mod tests {
             id_of(&rows, "archive_2019"),
         );
         assert_eq!(rows.dependencies.object, [wide, wide]);
-        assert_eq!(rows.dependencies.uses, [in_legacy, in_shop]);
+        assert_eq!(rows.dependencies.uses, [Some(in_legacy), Some(in_shop)]);
         assert_eq!(rows.dependencies.r#as, ["union", "union"]);
         assert_eq!(rows.dependencies.position, [1, 2]);
     }

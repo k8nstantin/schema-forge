@@ -16,7 +16,7 @@
      schema it was built from
   9. the store dropped, its volume with it (--keep leaves it running and prints how to reach it)
 
-  python3 tools/app/app_proofs.py [--update-lock] [--lint] [--test NAME] [--keep]
+  python3 tools/app/app_proofs.py [--update-lock | --update-crate NAME[@VERSION]] [--lint] [--test NAME] [--keep]
 
 --update-lock writes Cargo.lock afresh first (after a dependency changed; commit it); --format formats the code
 first (cargo fmt), so the format check then passes; --lint stops after step 5;
@@ -57,6 +57,9 @@ def main():
     steps = [("toolchain", ["cargo", "--version"])]
     if "--update-lock" in ARGS:
         steps.append(("Cargo.lock", ["cargo", "generate-lockfile"]))
+    if "--update-crate" in ARGS:
+        # one crate moved to its newest compatible version in Cargo.lock, nothing else (a yanked version replaced)
+        steps.append(("Cargo.lock", ["cargo", "update", "-p", ARGS[ARGS.index("--update-crate") + 1]]))
     if "--format" in ARGS:
         steps.append(("formatting", ["cargo", "fmt", "--all"]))
     steps += [("format", ["cargo", "fmt", "--all", "--check"]),

@@ -194,6 +194,7 @@ pub(crate) mod tests {
                 compression_dictionary: None,
                 engine_attribute: None,
                 secondary_engine_attribute: None,
+                compression_dictionary_name: None,
             });
         }
         r.indexes.push(IndexRow {
@@ -242,6 +243,8 @@ pub(crate) mod tests {
             on_delete: None,
             on_update: None,
             enforced: true,
+            to_namespace: None,
+            to_name: None,
         });
         r.constraint_columns.push(ConstraintColumnRow {
             id: key_col,
@@ -250,14 +253,18 @@ pub(crate) mod tests {
             position: 1,
             column: col_t,
             to_column: None,
+            to_column_name: None,
         });
         r.dependencies.push(DependencyRow {
             id: id("dep"),
             design,
             object: v,
-            uses: t,
+            uses: Some(t),
             r#as: "reads".into(),
             position: 1,
+            uses_namespace: None,
+            uses_name: None,
+            uses_kind: None,
         });
         r.mysql_partitionings.push(MysqlPartitioningRow {
             id: partitioning,
@@ -384,9 +391,11 @@ pub(crate) mod tests {
             id: id("rg1"),
             design,
             grantee: acc,
-            role,
+            role: Some(role),
             admin_option: false,
             is_default: true,
+            role_user: None,
+            role_host: None,
         });
         r.mysql_privileges.push(MysqlPrivilegeRow {
             id: id("priv"),
@@ -401,6 +410,8 @@ pub(crate) mod tests {
             column_name: None,
             proxied: None,
             grant_option: false,
+            proxied_user: None,
+            proxied_host: None,
         });
         r.mysql_servers.push(MysqlServerRow {
             id: sv,

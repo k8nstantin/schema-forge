@@ -336,6 +336,7 @@ export interface components {
             position: number;
             /** Format: uuid */
             to_column?: string | null;
+            to_column_name?: string | null;
         };
         ConstraintRow: {
             deferrable: boolean;
@@ -354,6 +355,8 @@ export interface components {
             on_update?: string | null;
             /** Format: int32 */
             position: number;
+            to_name?: string | null;
+            to_namespace?: string | null;
             /** Format: uuid */
             to_object?: string | null;
         };
@@ -395,7 +398,10 @@ export interface components {
             /** Format: int32 */
             position: number;
             /** Format: uuid */
-            uses: string;
+            uses?: string | null;
+            uses_kind?: string | null;
+            uses_name?: string | null;
+            uses_namespace?: string | null;
         };
         /** @description A row of any table of [`DesignView`], named by its table. */
         DesignRow: {
@@ -534,6 +540,11 @@ export interface components {
             /** @description Every object reached, the root first, then by step. */
             nodes: components["schemas"]["ImpactNode"][];
             /**
+             * @description Every link from an object the walk reached to a name the design does not hold, where the walk ends: filled only
+             *     on a walk out (out or both), from the objects it reached short of the depth asked.
+             */
+            outside: components["schemas"]["ImpactOutside"][];
+            /**
              * Format: uuid
              * @description The object walked from.
              */
@@ -575,6 +586,28 @@ export interface components {
              * @description How many links away: positive for what the root reaches, negative for what reaches it, 0 for the root.
              */
             step: number;
+        };
+        /**
+         * @description A link from an object the walk reached to an object the design does not hold, named as the server holds it (a read
+         *     left it out, decision exact-migration).
+         */
+        ImpactOutside: {
+            /**
+             * Format: uuid
+             * @description The object that states it.
+             */
+            from: string;
+            /**
+             * Format: uuid
+             * @description The link (`insight.links.id`).
+             */
+            link: string;
+            /** @description The name, as the server holds it. */
+            name: string;
+            /** @description The namespace of the name, as written or implied; none for an object of the server itself. */
+            namespace?: string | null;
+            /** @description What it does to the name. */
+            verb: string;
         };
         IndexPartRow: {
             /** Format: uuid */

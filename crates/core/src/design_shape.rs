@@ -580,13 +580,18 @@ fn links(model: &Model, kept: &[&Object]) -> (Vec<Link>, Vec<SharedKey>) {
         if text(r, "kind").as_deref() != Some("foreign") {
             continue;
         }
-        let (Some(id), Some(from), Some(to)) = (uuid(r, "id"), uuid(r, "object"), uuid(r, "to_object")) else {
+        let (Some(id), Some(from)) = (uuid(r, "id"), uuid(r, "object")) else {
             continue;
         };
         let mut cols = key_columns.get(&id).cloned().unwrap_or_default();
         cols.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         let cols: Vec<Uuid> = cols.into_iter().map(|c| c.1).collect();
+        // a key's columns are linked where it says, so no name or comment links them elsewhere
         linked.extend(cols.iter().copied());
+        // a key to a table the design does not hold (kept by its name) draws no line
+        let Some(to) = uuid(r, "to_object") else {
+            continue;
+        };
         if kept_ids.contains_key(&from) && kept_ids.contains_key(&to) {
             out.insert(Link {
                 from,
@@ -743,6 +748,19 @@ mod tests {
             self.push(
                 "cortex.constraint_columns",
                 json!({"id": cc, "constraint": id, "column": column, "position": 1}),
+            );
+        }
+        /// A foreign key to a table the design does not hold, kept by its name (task SF-88, step 1).
+        fn foreign_key_by_name(&mut self, from: Uuid, column: Uuid, namespace: &str, name: &str) {
+            let id = self.id();
+            self.push(
+                "cortex.constraints",
+                json!({"id": id, "object": from, "kind": "foreign", "to_object": null, "to_namespace": namespace, "to_name": name}),
+            );
+            let cc = self.id();
+            self.push(
+                "cortex.constraint_columns",
+                json!({"id": cc, "constraint": id, "column": column, "position": 1, "to_column_name": "id"}),
             );
         }
         fn area(&mut self, namespace: Uuid, name: &str, objects: &[Uuid]) -> Uuid {
@@ -972,6 +990,20 @@ mod tests {
         assert_eq!(find(promotion), Some((promotions, LinkSource::Named)));
         assert_eq!(find(owner), Some((customers, LinkSource::Described)));
         assert!(s.links.iter().all(|l| l.to != nodes));
+    }
+
+    #[test]
+    fn a_foreign_key_by_name_marks_its_columns_linked() {
+        let mut b = Build::default();
+        let ns = b.namespace("graph");
+        b.table(ns, "nodes");
+        let edges = b.table(ns, "edges");
+        // node_id's key refers to a table the read left out, by its name: the column is linked to it, so the name
+        // never links it to the design's nodes table, and no line is drawn
+        let node_id = b.column(edges, "node_id", Some("the nodes row it starts from"));
+        b.foreign_key_by_name(edges, node_id, "archive", "nodes");
+        let s = shape(&b.model(), &drawn());
+        assert!(s.links.iter().all(|l| !l.columns.contains(&node_id)), "{:?}", s.links);
     }
 
     #[test]

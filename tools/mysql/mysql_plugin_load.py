@@ -19,9 +19,16 @@ def check(store, card):
     bad, lines = [], []
     ns = card["namespace"]
     tables = store.value(f"SELECT string_agg(relname, ' ' ORDER BY relname) FROM pg_class WHERE relnamespace = '{ns}'::regnamespace AND relkind = 'r'").split()
-    lines.append(f"tables: {len(tables)} made, {len(card['tables'])} in owner.toml")
-    if sorted(tables) != sorted(card["tables"]):
-        bad.append(f"tables differ: missing {sorted(set(card['tables']) - set(tables))}, extra {sorted(set(tables) - set(card['tables']))}")
+    # the tables owner.toml lists (version 1's files) and those its migrations added, each registered in
+    # cortex.plugin_tables by cortex.register_table; a connection's table (extending cortex.workspace_connections) is
+    # never logged
+    added = store.value(f"SELECT coalesce(string_agg(name, ' ' ORDER BY name), '') FROM cortex.plugin_tables WHERE plugin = '{card['id']}' "
+                        f"AND name <> ALL (ARRAY[{', '.join(repr(t) for t in card['tables'])}])").split()
+    connection_tables = store.value(f"SELECT count(*) FROM cortex.plugin_tables WHERE plugin = '{card['id']}' AND extends = 'workspace_connections'")
+    expected = list(card["tables"]) + added
+    lines.append(f"tables: {len(tables)} made, {len(card['tables'])} in owner.toml and {len(added)} added by its migrations ({' '.join(added) or 'none'})")
+    if sorted(tables) != sorted(expected):
+        bad.append(f"tables differ: missing {sorted(set(expected) - set(tables))}, extra {sorted(set(tables) - set(expected))}")
     nocomment = store.value(f"""SELECT coalesce(string_agg(c.relname || coalesce('.' || a.attname, ''), ' '), '')
         FROM pg_class c LEFT JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
         WHERE c.relnamespace = '{ns}'::regnamespace AND c.relkind = 'r'
@@ -36,9 +43,9 @@ def check(store, card):
         bad.append(f"ids not UUID: {wide}")
     logged = store.value(f"SELECT count(*) FROM pg_trigger WHERE tgname = 'log_row' AND tgrelid::regclass::text LIKE '{ns}.%'")
     fenced = store.value(f"SELECT count(*) FROM pg_class WHERE relnamespace = '{ns}'::regnamespace AND relkind = 'r' AND relrowsecurity")
-    lines.append(f"plugged in: history on {logged} tables, the fence on {fenced}")
-    if logged != str(len(tables)) or fenced != str(len(tables)):
-        bad.append(f"plug-in incomplete: history on {logged}, fence on {fenced}, of {len(tables)}")
+    lines.append(f"plugged in: history on {logged} tables (every table of a design), the fence on {fenced} (every table)")
+    if logged != str(len(tables) - int(connection_tables)) or fenced != str(len(tables)):
+        bad.append(f"plug-in incomplete: history on {logged} of {len(tables) - int(connection_tables)} tables of a design, fence on {fenced} of {len(tables)}")
     roles = store.value(f"SELECT string_agg(rolname || ':' || rolcanlogin, ' ' ORDER BY rolname) FROM pg_roles WHERE rolname IN ('{ns}_owner', '{ns}_service')")
     lines.append(f"roles: {roles}")
     if roles != f"{ns}_owner:false {ns}_service:true":

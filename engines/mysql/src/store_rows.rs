@@ -275,6 +275,9 @@ tables! {
         on_delete: Option<String> = "text",
         on_update: Option<String> = "text",
         enforced: bool = "bool",
+        // a foreign key to a table the design does not hold, by its name (the cortex's version 6)
+        to_namespace: Option<String> = "text",
+        to_name: Option<String> = "text",
     }
     constraint_columns: ConstraintColumns / ConstraintColumnRow = "cortex.constraint_columns" {
         id: Uuid = "uuid",
@@ -283,14 +286,19 @@ tables! {
         position: i32 = "int4",
         column: Uuid = "uuid",
         to_column: Option<Uuid> = "uuid",
+        to_column_name: Option<String> = "text",
     }
     dependencies: Dependencies / DependencyRow = "cortex.dependencies" {
         id: Uuid = "uuid",
         design: Uuid = "uuid",
         object: Uuid = "uuid",
-        uses: Uuid = "uuid",
+        // the object used, or, when the design does not hold it, its namespace, name and kind
+        uses: Option<Uuid> = "uuid",
         r#as: String = "text",
         position: i32 = "int4",
+        uses_namespace: Option<String> = "text",
+        uses_name: Option<String> = "text",
+        uses_kind: Option<String> = "text",
     }
 
     // --- engine_mysql's own tables ------------------------------------------------------------------------------------
@@ -355,6 +363,8 @@ tables! {
         compression_dictionary: Option<Uuid> = "uuid",
         engine_attribute: Option<String> = "text",
         secondary_engine_attribute: Option<String> = "text",
+        // Percona: a dictionary the design does not hold, by its name (engine_mysql's version 2)
+        compression_dictionary_name: Option<String> = "text",
     }
     mysql_indexes: MysqlIndexes / MysqlIndexRow = "engine_mysql.indexes" {
         id: Uuid = "uuid",
@@ -501,9 +511,12 @@ tables! {
         id: Uuid = "uuid",
         design: Uuid = "uuid",
         grantee: Uuid = "uuid",
-        role: Uuid = "uuid",
+        // the role granted, or, when the design does not hold it, its user and host (engine_mysql's version 2)
+        role: Option<Uuid> = "uuid",
         admin_option: bool = "bool",
         is_default: bool = "bool",
+        role_user: Option<String> = "text",
+        role_host: Option<String> = "text",
     }
     mysql_privileges: MysqlPrivileges / MysqlPrivilegeRow = "engine_mysql.privileges" {
         id: Uuid = "uuid",
@@ -518,6 +531,9 @@ tables! {
         column_name: Option<String> = "text",
         proxied: Option<Uuid> = "uuid",
         grant_option: bool = "bool",
+        // the account a PROXY grant names when the design does not hold it (engine_mysql's version 2)
+        proxied_user: Option<String> = "text",
+        proxied_host: Option<String> = "text",
     }
     mysql_servers: MysqlServers / MysqlServerRow = "engine_mysql.servers" {
         id: Uuid = "uuid",
