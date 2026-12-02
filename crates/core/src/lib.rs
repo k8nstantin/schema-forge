@@ -10,6 +10,7 @@
 mod design_model;
 mod design_shape;
 mod impact_walk;
+mod source_read;
 mod typed_ids;
 
 use std::time::Duration;
@@ -21,6 +22,7 @@ pub use design_shape::{Copies, CopyKind, Family, FamilySource, Link, LinkSource,
 pub use impact_walk::{
     Direction, Impact, ImpactEdge, ImpactNode, ImpactOutside, MAX_NODES, WalkLink, WalkObject, walk,
 };
+pub use source_read::{ClaimedRead, DIED, ReadInto, ReadRequest, StoredRead};
 pub use typed_ids::{BranchId, DesignId, LockedVersionId, OperationId, TurnId};
 
 /// What can go wrong in the core.
@@ -46,6 +48,30 @@ pub enum CoreError {
         account: String,
         /// What it tried.
         what: &'static str,
+    },
+    /// The engine could not read the source, or refused what it was given.
+    #[error(transparent)]
+    Engine(#[from] schema_forge_engine::EngineError),
+    /// A read refused before anything was made: why, in words (task SF-88, step 4).
+    #[error("{0}")]
+    ReadRefused(String),
+    /// A read that failed: its turn rejected, its design kept holding nothing, its read failed saying where and why.
+    #[error("{why}")]
+    ReadFailed {
+        /// The read.
+        read: uuid::Uuid,
+        /// The design it read into, kept.
+        design: DesignId,
+        /// Where and why.
+        why: String,
+    },
+    /// A read stored whose commit never landed: its design, and its read with it, removed.
+    #[error("{why}")]
+    ReadRemoved {
+        /// The design removed.
+        design: DesignId,
+        /// Why.
+        why: String,
     },
 }
 

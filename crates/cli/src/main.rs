@@ -1,17 +1,20 @@
-//! `schema-forge`, the one binary. `check` signs in to `schema_forge` as every account in the accounts file and
-//! compares every object of the store with the schema the binary was built from (decision schema-dump); `import`
-//! reads a live server into a new design as one import turn; `write` prints a design's SQL. `import` and `write`
-//! first compare the store the same way and do nothing on a store that differs.
+//! `schema-forge`, the one binary. `serve` is the app: a person works through its pages (decision interfaces).
+//! `check` signs in to `schema_forge` as every account in the accounts file and compares every object of the store
+//! with the schema the binary was built from (decision schema-dump). `import` and `write` are the proofs' harnesses:
+//! `import` reads a live server into a new design through the one import path the app uses (crates/core
+//! source_read.rs), `write` prints a design's SQL. `import` and `write` first compare the store the same way and do
+//! nothing on a store that differs.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, anyhow};
 use clap::{Parser, Subcommand};
-use schema_forge_core::{Cortex, NewDesign, Turn, TurnKind};
+use schema_forge_core::{Cortex, ReadInto, ReadRequest};
 use schema_forge_engine::{
-    Engine, EnvironmentSecrets, ImportReport, Kept, Location, NoProgress, ReadScope, Registry, Source,
+    EnvironmentSecrets, Kept, Location, ReadEvent, ReadProgress, ReadScope, Registry, Source, StepState,
 };
 use schema_forge_engine_mysql::Mysql;
 use schema_forge_store::{Account, Accounts, Endpoint, Store, Tls, Verdict, built_objects};
@@ -44,7 +47,8 @@ enum Command {
         #[arg(long)]
         tls: bool,
     },
-    /// Reads a live server into a new design, as one import turn: the server's version first, then everything it holds.
+    /// The proofs' harness: reads a live server into a new design, everything it holds, through the one import path
+    /// the app uses. A person reads a schema in through the app's pages (schema-forge serve), never through this.
     Import {
         /// The engine of the server (`mysql`).
         #[arg(long)]
@@ -141,22 +145,7 @@ async fn main() -> ExitCode {
             import(
                 &registry(),
                 &engine,
-                ImportRequest {
-                    name: design,
-                    flavor,
-                    // the address as given, which only the engine parses; its password read from the variable named,
-                    // by the engine, when it opens the connection
-                    source: Source {
-                        location: Location::Address {
-                            address: source,
-                            password: password_env.map(|name| Kept::Env { name }),
-                            tls,
-                        },
-                        secrets: std::sync::Arc::new(EnvironmentSecrets),
-                        connections: connections.max(1),
-                    },
-                    pause: Duration::from_millis(500),
-                },
+                &harness_request(design, flavor, source, password_env, tls, connections),
                 host,
                 port,
                 &accounts_file,
@@ -215,29 +204,73 @@ fn store(host: String, port: u16, accounts_file: &str) -> anyhow::Result<Store> 
     Ok(Store::new(Endpoint::new(host, port), accounts))
 }
 
-/// What `import` is asked for.
-struct ImportRequest {
-    /// The name of the design to make.
+/// The harness's read: everything, into a new design of the name given, from the address as the command line gave it,
+/// which only the engine parses, its password read from the variable named, by the engine, when it opens the connection.
+fn harness_request(
     name: String,
-    /// The flavor, when the caller gives one; the server's own otherwise.
     flavor: Option<String>,
-    /// The server.
-    source: Source,
-    /// How long to wait before a commit that failed is tried again.
-    pause: Duration,
+    address: String,
+    password_env: Option<String>,
+    tls: bool,
+    connections: usize,
+) -> ReadRequest {
+    ReadRequest {
+        into: ReadInto::New { name, flavor },
+        connection: None,
+        source: Source {
+            location: Location::Address {
+                address,
+                password: password_env.map(|name| Kept::Env { name }),
+                tls,
+            },
+            secrets: Arc::new(EnvironmentSecrets),
+            connections: connections.max(1),
+        },
+        scope: ReadScope::everything(),
+        author: "schema-forge".into(),
+        pause: Duration::from_millis(500),
+    }
 }
 
-/// What an import made.
-struct Imported {
-    design: String,
-    turn: i32,
-    report: ImportReport,
+/// The harness's watcher: each step's start and end printed as it happens; the statements are counted, not printed.
+struct Printed;
+
+impl ReadProgress for Printed {
+    fn event(&self, event: ReadEvent) {
+        let counts: Vec<String> = event.counts.iter().map(|(label, n)| format!("{n} {label}")).collect();
+        match event.state {
+            StepState::Started => println!("  step  {}", event.step),
+            StepState::Sent => {}
+            StepState::Done => println!(
+                "  done  {}: {} statements{}",
+                event.step,
+                event.statements,
+                if counts.is_empty() {
+                    String::new()
+                } else {
+                    format!(", {}", counts.join(", "))
+                }
+            ),
+            StepState::Skipped | StepState::Failed => println!(
+                "  {}  {}: {}",
+                if event.state == StepState::Skipped {
+                    "skip"
+                } else {
+                    "FAIL"
+                },
+                event.step,
+                event.why.as_deref().unwrap_or("")
+            ),
+        }
+    }
 }
 
+/// Reads through the one import path (crates/core source_read.rs, rule no-second-path), the read recorded as the app's
+/// are, and prints what it stored.
 async fn import(
     registry: &Registry,
     engine: &str,
-    request: ImportRequest,
+    request: &ReadRequest,
     host: String,
     port: u16,
     accounts_file: &str,
@@ -248,116 +281,21 @@ async fn import(
         .ok_or_else(|| anyhow!("no engine {engine}: this binary holds {}", held.join(", ")))?;
     let cortex = Cortex::new(store(host, port, accounts_file)?);
     in_sync(cortex.store(), &Account::Service).await?;
-    let done = run_import(&cortex, engine, &request).await?;
+    let done = cortex.read_source(engine, request, &Printed).await?;
     let r = &done.report;
     println!(
         "pass  imported {} ({}) as design {}: {} objects, {} rows, {} statements, read {:.2} s, stored {:.2} s, turn {}",
         r.version,
         r.flavor,
-        done.design,
+        done.design.name,
         r.objects,
         r.rows,
         r.statements,
         r.read.as_secs_f64(),
         r.stored.as_secs_f64(),
-        done.turn
+        done.seq
     );
     Ok(true)
-}
-
-/// The import: the server's version first (a version the cortex does not declare is refused before a design exists),
-/// a design with it, an import turn as the app, the import, the commit.
-///
-/// When the import fails, the turn, which holds no operation (the import is one transaction), is rejected, so the design
-/// is never left held. When it succeeds and its commit fails (a lost connection), the turn holds the import's operation
-/// and cannot be rejected: the commit is tried again, twice, after a short pause, and if it still fails the design this
-/// command made is deleted, so it is never left held either.
-async fn run_import(cortex: &Cortex, engine: &dyn Engine, request: &ImportRequest) -> anyhow::Result<Imported> {
-    let probe = engine.probe(cortex.store(), &request.source).await?;
-    let design = cortex
-        .create_design(&NewDesign {
-            name: request.name.clone(),
-            engine: engine.id().to_string(),
-            version: probe.version.clone(),
-            flavor: request.flavor.clone().unwrap_or(probe.flavor),
-            comment: None,
-        })
-        .await?;
-    let turn = cortex
-        .open_turn(
-            &Account::Service,
-            design.id,
-            design.main,
-            TurnKind::Import,
-            "schema-forge",
-            None,
-        )
-        .await?;
-    // the import is one long operation: its turn's lease is pushed forward while it runs (decision turn-lease)
-    let report = match cortex
-        .holding(
-            &turn,
-            engine.import(
-                cortex.store(),
-                &request.source,
-                &ReadScope::everything(),
-                &NoProgress,
-                design.id.0,
-                turn.id.0,
-            ),
-        )
-        .await
-    {
-        Ok(report) => report,
-        Err(e) => {
-            return Err(match cortex.reject(&Account::Service, &turn).await {
-                Ok(()) => anyhow!(e).context(format!(
-                    "the import of design {} failed; its turn is rejected",
-                    request.name
-                )),
-                Err(r) => anyhow!(
-                    "{e}; and the turn {} of design {} could not be rejected: {r}",
-                    turn.id,
-                    request.name
-                ),
-            });
-        }
-    };
-    let summary = format!("imported {} from {}", report.version, engine.id());
-    match commit(cortex, &turn, &summary, request.pause).await {
-        Ok(seq) => Ok(Imported {
-            design: request.name.clone(),
-            turn: seq,
-            report,
-        }),
-        Err(e) => Err(match cortex.delete_design(design.id).await {
-            Ok(()) => anyhow!(e).context(format!(
-                "the import of design {} was read and stored but its turn would not commit; the design is removed",
-                request.name
-            )),
-            Err(d) => anyhow!(
-                "{e}; and design {} (turn {}) could not be removed: {d}",
-                request.name,
-                turn.id
-            ),
-        }),
-    }
-}
-
-/// Commits the turn, trying again twice after a short pause.
-async fn commit(cortex: &Cortex, turn: &Turn, summary: &str, pause: Duration) -> anyhow::Result<i32> {
-    let mut attempt = 0;
-    loop {
-        match cortex.commit(&Account::Service, turn, Some(summary)).await {
-            Ok(seq) => return Ok(seq),
-            Err(e) if attempt < 2 => {
-                attempt += 1;
-                eprintln!("note  the commit failed ({e}); trying again ({attempt} of 2)");
-                tokio::time::sleep(pause).await;
-            }
-            Err(e) => return Err(anyhow!(e)).context("the commit failed three times"),
-        }
-    }
 }
 
 async fn write(
@@ -521,10 +459,13 @@ async fn in_sync(store: &Store, account: &Account) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use std::path::Path;
-    use std::time::Duration;
+    use std::sync::Mutex;
 
     use async_trait::async_trait;
-    use schema_forge_engine::{BodyLink, EngineError, Fidelity, Mapped, Probe};
+    use schema_forge_engine::{
+        BodyLink, ConnectionField, Engine, EngineError, ExposeSecret, Fidelity, FieldValue, ImportReport, Inventory,
+        Live, Mapped, Probe, ReadStepDecl, SavedConnection, TestStep,
+    };
     use uuid::Uuid;
 
     use super::*;
@@ -533,24 +474,12 @@ mod tests {
         std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set: run python3 tools/app/app_proofs.py"))
     }
 
-    fn cortex() -> Cortex {
-        let accounts = Accounts::read(Path::new(&env("SF_TEST_ACCOUNTS"))).expect("the accounts file");
-        Cortex::new(Store::new(
-            Endpoint::new(env("SF_TEST_HOST"), env("SF_TEST_PORT").parse().expect("SF_TEST_PORT")),
-            accounts,
-        ))
+    /// An engine of the test's own, its id one the cortex declares. Its probe keeps the source it was handed and the
+    /// password it read through the source's secrets; its read tells one step and stores nothing.
+    #[derive(Default)]
+    struct Test {
+        handed: Mutex<Option<(Location, Option<String>)>>,
     }
-
-    /// What a test engine's import does.
-    enum Imports {
-        /// It fails before storing anything.
-        Fails,
-        /// It succeeds, but ends the turn itself (as `Cortex::commit` does), so the command's own commit finds none open.
-        EndsTheTurn,
-    }
-
-    /// An engine of the test's own. A design needs an engine the cortex declares, and the cortex declares one.
-    struct Test(Imports);
 
     #[async_trait]
     impl Engine for Test {
@@ -560,39 +489,49 @@ mod tests {
         fn namespace(&self) -> &'static str {
             "engine_mysql"
         }
-        async fn probe(&self, _: &Store, _: &Source) -> Result<Probe, EngineError> {
+        async fn probe(&self, _: &Store, source: &Source) -> Result<Probe, EngineError> {
+            let password = match &source.location {
+                Location::Address {
+                    password: Some(kept), ..
+                } => Some(source.secrets.secret(None, kept).await?.expose_secret().to_string()),
+                _ => None,
+            };
+            *self.handed.lock().expect("the lock") = Some((source.location.clone(), password));
             Ok(Probe {
                 version: "8.0".into(),
                 flavor: "mysql".into(),
                 identity: None,
-                account: "nobody@%".into(),
+                account: "harness@%".into(),
             })
         }
         async fn import(
             &self,
-            store: &Store,
+            _: &Store,
             _: &Source,
             _: &ReadScope,
-            _: &dyn schema_forge_engine::ReadProgress,
+            progress: &dyn ReadProgress,
             _: Uuid,
-            turn: Uuid,
+            _: Uuid,
         ) -> Result<ImportReport, EngineError> {
-            match self.0 {
-                Imports::Fails => Err(EngineError::Source("the server went away".into())),
-                Imports::EndsTheTurn => {
-                    store
-                        .write(&Account::Service, async move |tx| {
-                            tx.execute(
-                                "UPDATE cortex.turns SET state = 'committed', ended_at = now() WHERE id = $1 AND state = 'open'",
-                                &[&turn],
-                            )
-                            .await?;
-                            Ok(())
-                        })
-                        .await?;
-                    Ok(report())
-                }
+            for state in [StepState::Started, StepState::Done] {
+                progress.event(ReadEvent {
+                    step: "version".into(),
+                    state,
+                    statement: None,
+                    statements: 1,
+                    counts: Vec::new(),
+                    why: None,
+                });
             }
+            Ok(ImportReport {
+                version: "8.0.46".into(),
+                flavor: "mysql".into(),
+                objects: 0,
+                rows: 0,
+                statements: 2,
+                read: Duration::ZERO,
+                stored: Duration::ZERO,
+            })
         }
         async fn write(&self, _: &Store, _: Uuid) -> Result<String, EngineError> {
             Ok(String::new())
@@ -616,113 +555,137 @@ mod tests {
                 fidelity: Fidelity::Exact,
             }
         }
-    }
-
-    fn report() -> ImportReport {
-        ImportReport {
-            version: "8.0.46".into(),
-            flavor: "mysql".into(),
-            objects: 0,
-            rows: 0,
-            statements: 2,
-            read: Duration::ZERO,
-            stored: Duration::ZERO,
+        fn live(&self) -> Option<&dyn Live> {
+            Some(self)
         }
     }
 
-    fn request(name: &str) -> ImportRequest {
-        ImportRequest {
-            name: name.into(),
-            flavor: None,
-            source: Source {
-                location: Location::Address {
-                    address: "mysql://nobody@127.0.0.1:1".into(),
-                    password: None,
-                    tls: false,
-                },
-                secrets: std::sync::Arc::new(EnvironmentSecrets),
-                connections: 1,
-            },
-            pause: Duration::from_millis(10),
+    #[async_trait]
+    impl Live for Test {
+        fn connection_fields(&self) -> Vec<ConnectionField> {
+            Vec::new()
+        }
+        async fn save(
+            &self,
+            _: &Store,
+            _: Option<Uuid>,
+            _: &str,
+            _: Option<&str>,
+            _: &[FieldValue],
+        ) -> Result<Uuid, EngineError> {
+            Err(EngineError::Unsupported("the test's engine saves nothing".into()))
+        }
+        async fn saved(&self, _: &Store, _: &[Uuid]) -> Result<Vec<SavedConnection>, EngineError> {
+            Ok(Vec::new())
+        }
+        async fn remove(&self, _: &Store, _: Uuid) -> Result<Vec<String>, EngineError> {
+            Ok(Vec::new())
+        }
+        async fn test(&self, _: &Store, _: &Source) -> Vec<TestStep> {
+            Vec::new()
+        }
+        async fn inventory(&self, _: &Store, _: &Source) -> Result<Inventory, EngineError> {
+            Err(EngineError::Unsupported("the test's engine lists nothing".into()))
+        }
+        fn read_steps(&self, _: &str) -> Vec<ReadStepDecl> {
+            vec![ReadStepDecl {
+                id: "version".into(),
+                name: "the version".into(),
+                gathers: "the server's version".into(),
+                why: "what the server is".into(),
+            }]
+        }
+        fn limits(&self, _: usize) -> Vec<String> {
+            Vec::new()
         }
     }
 
-    /// The design of a name: its id, and its turns' states.
-    async fn design_of(cortex: &Cortex, name: &str) -> Option<(Uuid, Vec<String>)> {
-        let name = name.to_string();
-        cortex
-            .store()
-            .read(&Account::Reader, async |tx| {
-                let Some(row) = tx
-                    .query_opt("SELECT id FROM cortex.designs WHERE name = $1", &[&name])
-                    .await?
-                else {
-                    return Ok(None);
-                };
-                let id: Uuid = row.get(0);
-                let states = tx
-                    .query(
-                        "SELECT state FROM cortex.turns WHERE design = $1 ORDER BY started_at",
-                        &[&id],
-                    )
-                    .await?
-                    .iter()
-                    .map(|r| r.get::<_, String>(0))
-                    .collect();
-                Ok(Some((id, states)))
-            })
-            .await
-            .expect("a design's turns")
+    fn accounts_file() -> String {
+        env("SF_TEST_ACCOUNTS")
+    }
+
+    fn store_port() -> u16 {
+        env("SF_TEST_PORT").parse().expect("SF_TEST_PORT")
     }
 
     #[tokio::test]
     #[ignore = "needs a store in a container: python3 tools/app/app_proofs.py runs it"]
-    async fn a_failed_import_leaves_its_turn_rejected_and_the_design_free_for_the_next_turn() {
-        let cortex = cortex();
-        let engine = Test(Imports::Fails);
-        let name = format!("failed_{}", Uuid::now_v7().simple());
-        let failed = run_import(&cortex, &engine, &request(&name)).await;
-        let message = format!("{:#}", failed.err().expect("the import failed"));
-        assert!(message.contains("the server went away"), "{message}");
-        let (id, states) = design_of(&cortex, &name).await.expect("the design is kept");
-        assert_eq!(states, ["rejected"]);
-        // free: a person's turn opens on it at once
-        let main = cortex
-            .store()
+    async fn the_cli_and_the_server_read_through_the_same_core_function() {
+        // the command's own import, as main runs it: through Cortex::read_source, which the server's reads run as its
+        // two halves (Cortex::claim_read, then Cortex::run_read; crates/server). Only that path writes a source read
+        // and its steps, so finding them proves the command took it.
+        let name = format!("harness_{}", Uuid::now_v7().simple());
+        let registry = Registry::new().with(Box::new(Test::default()));
+        let request = harness_request(name.clone(), None, "mysql://harness@127.0.0.1:1".into(), None, false, 1);
+        let passed = import(
+            &registry,
+            "mysql",
+            &request,
+            env("SF_TEST_HOST"),
+            store_port(),
+            &accounts_file(),
+        )
+        .await
+        .expect("the import");
+        assert!(passed);
+        let accounts = Accounts::read(Path::new(&accounts_file())).expect("the accounts file");
+        let store = Store::new(Endpoint::new(env("SF_TEST_HOST"), store_port()), accounts);
+        let recorded = store
             .read(&Account::Reader, async |tx| {
                 Ok(tx
-                    .query_one("SELECT id FROM cortex.branches WHERE design = $1", &[&id])
-                    .await?
-                    .get::<_, Uuid>(0))
+                    .query_one(
+                        "SELECT r.outcome, r.account, r.connection IS NULL, \
+                         (SELECT string_agg(s.step || ':' || s.state, ',') FROM cortex.source_read_steps s WHERE s.read = r.id) \
+                         FROM cortex.source_reads r JOIN cortex.designs d ON d.id = r.design WHERE d.name = $1",
+                        &[&name],
+                    )
+                    .await
+                    .map(|r| {
+                        (
+                            r.get::<_, String>(0),
+                            r.get::<_, String>(1),
+                            r.get::<_, bool>(2),
+                            r.get::<_, Option<String>>(3),
+                        )
+                    })?)
             })
             .await
-            .expect("its branch");
-        cortex
-            .open_turn(
-                &Account::Service,
-                schema_forge_core::DesignId(id),
-                schema_forge_core::BranchId(main),
-                TurnKind::Edit,
-                "test",
-                None,
+            .expect("the command's read, recorded as the app's are");
+        assert_eq!(
+            recorded,
+            (
+                "stored".to_string(),
+                "harness@%".to_string(),
+                true,
+                Some("version:done".to_string())
             )
-            .await
-            .expect("the design is free for the next turn");
+        );
     }
 
     #[tokio::test]
     #[ignore = "needs a store in a container: python3 tools/app/app_proofs.py runs it"]
-    async fn when_the_commit_of_a_successful_import_fails_the_design_the_command_made_is_removed() {
-        let cortex = cortex();
-        // an engine whose import ends the turn itself, so the command's own commit finds no open turn
-        let engine = Test(Imports::EndsTheTurn);
-        let name = format!("ended_{}", Uuid::now_v7().simple());
-        let failed = run_import(&cortex, &engine, &request(&name)).await;
-        let message = format!("{:#}", failed.err().expect("the commit failed"));
-        assert!(message.contains("the design is removed"), "{message}");
-        assert!(
-            design_of(&cortex, &name).await.is_none(),
-            "the design the command made is kept"
+    async fn the_cli_s_source_is_handed_to_its_engine_whole_and_its_password_read_from_the_variable_it_names() {
+        // the address as typed, its user percent-encoded, which only the engine parses; the password named by a
+        // variable every test process has (setting one would take unsafe code, which the workspace forbids)
+        let address = "mysql://h%40rness@127.0.0.1:1".to_string();
+        let name = format!("handed_{}", Uuid::now_v7().simple());
+        let engine = Test::default();
+        let request = harness_request(name, None, address.clone(), Some("HOME".into()), true, 3);
+        let accounts = Accounts::read(Path::new(&accounts_file())).expect("the accounts file");
+        let cortex = Cortex::new(Store::new(Endpoint::new(env("SF_TEST_HOST"), store_port()), accounts));
+        cortex.read_source(&engine, &request, &Printed).await.expect("the read");
+        let handed = engine.handed.lock().expect("the lock").clone();
+        assert_eq!(
+            handed,
+            Some((
+                Location::Address {
+                    address,
+                    password: Some(Kept::Env { name: "HOME".into() }),
+                    tls: true,
+                },
+                Some(env("HOME"))
+            ))
         );
+        assert_eq!(request.source.connections, 3);
     }
 }

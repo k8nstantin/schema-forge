@@ -9,6 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+schema-forge-engine.workspace = true
 schema-forge-store.workspace = true
 postgres-types.workspace = true
 serde.workspace = true
@@ -19,6 +20,10 @@ tokio.workspace = true
 tracing.workspace = true
 utoipa = { workspace = true, optional = true }
 uuid.workspace = true
+
+[dev-dependencies]
+arrow-schema.workspace = true
+async-trait.workspace = true
 
 [features]
 # the shape's types described for the server's OpenAPI (crates/server, rule no-untyped)
