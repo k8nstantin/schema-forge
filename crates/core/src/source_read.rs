@@ -278,14 +278,38 @@ impl Cortex {
         Ok(ended)
     }
 
-    /// The turn rejected (it holds no operation: the import is one transaction) and the read failed, saying why.
+    /// The read failed, saying why, then its turn rejected (it holds no operation: the import is one transaction). In
+    /// that order: once its turn is no longer open, another process's end_dead_reads would take a read still running
+    /// for one whose process died, and end it saying so, its own where and why lost.
     async fn failed(&self, read: Uuid, design: DesignId, turn: &Turn, why: String) -> CoreError {
+        self.end_read_failed(read, &why).await;
         let why = match self.reject(&Account::Service, turn).await {
             Ok(()) => why,
-            Err(r) => format!("{why}; and its turn {} could not be rejected: {r}", turn.id),
+            Err(r) => {
+                let said = format!("{why}; and its turn {} could not be rejected: {r}", turn.id);
+                self.amend_read_error(read, &said).await;
+                said
+            }
         };
-        self.end_read_failed(read, &why).await;
         CoreError::ReadFailed { read, design, why }
+    }
+
+    /// A failed read's words, replaced by fuller ones.
+    async fn amend_read_error(&self, read: Uuid, why: &str) {
+        let amended = self
+            .store()
+            .write(&Account::Service, async |tx| {
+                tx.execute(
+                    "UPDATE cortex.source_reads SET error = $2 WHERE id = $1 AND outcome = 'failed'",
+                    &[&read, &why],
+                )
+                .await?;
+                Ok(())
+            })
+            .await;
+        if let Err(e) = amended {
+            tracing::warn!(%read, error = %e, "a failed read's words could not be amended");
+        }
     }
 
     /// Commits the import turn, trying again twice after a pause.

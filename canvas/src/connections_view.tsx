@@ -56,7 +56,8 @@ export function ConnectionForm({
   client: Client;
   engine: EngineSummary;
   connection?: ConnectionSummary;
-  onSaved: (id: string) => void;
+  /** Saved; with words when its secret could not be kept, the connection saved all the same. */
+  onSaved: (id: string, warning?: string) => void;
   onCancel: () => void;
 }) {
   const [name, setName] = useState(connection?.name ?? "");
@@ -98,16 +99,25 @@ export function ConnectionForm({
       // a secret typed here goes to the keychain, when the connection keeps it there; one kept in an environment
       // variable is read from it, never sent
       const typed = [...secrets.entries()].filter(([, v]) => v !== "");
+      let warning: string | undefined;
       if (typed.length > 0) {
         const saved = (await client.connections()).find((c) => c.id === id);
         for (const [secret, value] of typed) {
           const kept = saved?.secrets.find((s) => s.secret === secret)?.kept;
-          if (kept === "keychain") await client.keepSecret(id, secret, value);
-          else setNote(`This connection reads its ${secret} from an environment variable: what was typed was not kept.`);
+          if (kept !== "keychain") {
+            setNote(`This connection reads its ${secret} from an environment variable: what was typed was not kept.`);
+            continue;
+          }
+          try {
+            await client.keepSecret(id, secret, value);
+          } catch (e) {
+            // the connection is saved; only its secret was not kept, and the page says why
+            warning = `${name.trim()} is saved, but its ${secret} could not be kept: ${e instanceof Error ? e.message : String(e)}`;
+          }
         }
       }
       setSecrets(new Map());
-      onSaved(id);
+      onSaved(id, warning);
     } catch (e) {
       setRefused(e instanceof Refused ? { field: e.field, message: e.message } : { field: null, message: String(e) });
     } finally {
@@ -212,6 +222,7 @@ export function ConnectionsView({ client }: { client: Client }) {
   const [editing, setEditing] = useState<string | null>(null);
   const [tests, setTests] = useState<Map<string, ConnectionTest | "running">>(new Map());
   const [removing, setRemoving] = useState<string | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
 
   const load = useCallback(() => {
     Promise.all([client.engines(), client.connections()])
@@ -265,6 +276,11 @@ export function ConnectionsView({ client }: { client: Client }) {
       </header>
       <div className="pad">
         {error ? <p className="error">{error}</p> : null}
+        {warning ? (
+          <p className="error" data-testid="secret-not-kept">
+            {warning}
+          </p>
+        ) : null}
         {connections === null ? <p className="muted">…</p> : null}
         {connections && connections.length === 0 && !adding ? <p className="muted">No connection yet.</p> : null}
         <ul className="connection-list">
@@ -315,8 +331,9 @@ export function ConnectionsView({ client }: { client: Client }) {
                     client={client}
                     engine={engine}
                     connection={c}
-                    onSaved={() => {
+                    onSaved={(_, w) => {
                       setEditing(null);
+                      setWarning(w ?? null);
                       load();
                     }}
                     onCancel={() => setEditing(null)}
@@ -341,8 +358,9 @@ export function ConnectionsView({ client }: { client: Client }) {
             <ConnectionForm
               client={client}
               engine={byId.get(adding) as EngineSummary}
-              onSaved={() => {
+              onSaved={(_, w) => {
                 setAdding(null);
+                setWarning(w ?? null);
                 load();
               }}
               onCancel={() => setAdding(null)}

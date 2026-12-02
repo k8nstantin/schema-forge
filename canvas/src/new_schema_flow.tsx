@@ -105,9 +105,10 @@ export function NewSchemaFlow({ client, design, connection }: { client: Client; 
               <ConnectionForm
                 client={client}
                 engine={type}
-                onSaved={(id) => {
+                onSaved={(id, w) => {
                   setAdding(false);
                   setPicked(id);
+                  if (w) setError(w);
                   load();
                 }}
                 onCancel={() => setAdding(false)}

@@ -155,6 +155,8 @@ def main():
             if "open http://" in line:
                 address = line.strip().split("open ", 1)[1]
                 break
+            # what serve says before its address (the keychain's state among it), shown as it is
+            print(f"  serve: {line.rstrip()}", flush=True)
         if not address:
             print("FAIL  schema-forge serve printed no address")
             return 1
