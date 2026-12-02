@@ -174,7 +174,7 @@ build_example = next((t.get("file") for t in sequence if t.get("file") and t.get
 body = f"""
 <header class="hero">
   <p class="eyebrow">Contribute</p>
-  <h1>Built with coding agents. Contributed the same way.</h1>
+  <h1>Help build SchemaForge.</h1>
   <p>A collaborative learning exercise, in the open: learn a data product from the inside, coding with agents, and spec-driven development, by building one together. Start where you are: your agent reads the project with you, and the checks and a person's review catch mistakes before they land.</p>
   <div class="btns"><a class="btn btn-primary" href="#first">Start small</a>
   <a class="btn btn-secondary" href="#start">Start with your agent</a>
