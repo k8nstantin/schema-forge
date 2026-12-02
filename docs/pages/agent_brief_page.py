@@ -174,13 +174,21 @@ build_example = next((t.get("file") for t in sequence if t.get("file") and t.get
 body = f"""
 <header class="hero">
   <p class="eyebrow">Contribute</p>
-  <h1>Built with coding agents. Contributed the same way.</h1>
-  <p>A collaborative learning exercise, in the open: learn a data product from the inside, coding with agents, and spec-driven development, by building one together. Start where you are: your agent reads the project with you, and the checks and a person's review catch mistakes before they land.</p>
-  <div class="btns"><a class="btn btn-primary" href="#first">Start small</a>
-  <a class="btn btn-secondary" href="#start">Start with your agent</a>
-  <a class="btn btn-secondary" href="{e(SITE_URL)}agents.xml">The brief for agents</a>
+  <h1>Help build %PRODUCT%.</h1>
+  <p>Every data system speaks a dialect of the same thing: a SQL schema. %PRODUCT% is being built to read each one into one catalog, convert a schema from one engine to another, and show what a change to one breaks in the others, before it lands. Each database is an engine plugin: MySQL first, then PostgreSQL, then Apache Iceberg.</p>
+  <div class="btns"><a class="btn btn-primary" href="#wanted">What is wanted now</a>
+  <a class="btn btn-secondary" href="#build">What you would build</a>
+  <a class="btn btn-secondary" href="#first">Start small</a>
   <a class="btn btn-secondary" href="%REPO%/discussions">Discussions</a></div>
 </header>
+
+<section id="build"><p class="kicker">What you would build</p><h2>The parts of the product, each open to you.</h2>
+<div class="cards">
+<a class="card" href="{e(L.get('engines', '#'))}"><h3>Engine plugins</h3><p>Each database maps itself once into the shared model: its own tables in the one store, read from a live server and written back exactly as the server writes it. MySQL is being completed first; PostgreSQL and Iceberg follow.</p><span class="go">The engines →</span></a>
+<a class="card" href="{e(L.get('engines', '#'))}#families"><h3>Conversion between engines</h3><p>A schema moves from one engine to another through one shared model, never a converter per pair, and every move names each type kept, widened, approximated or lost.</p><span class="go">The families →</span></a>
+<a class="card" href="doc-change-across-systems.html"><h3>A change, followed across systems</h3><p>What a change to one schema breaks downstream in the others, worked out before it lands, for the person on the canvas and the agent through MCP alike.</p><span class="go">The design →</span></a>
+<a class="card" href="{e(L.get('database', '#'))}"><h3>The store and the canvas</h3><p>One PostgreSQL holds every design, its history and what is known about it; the canvas, being built now, draws it, and every change is checked against your rules.</p><span class="go">The database →</span></a>
+</div></section>
 
 <section id="first"><p class="kicker">Start small</p><h2>Start where you are. Mistakes are caught before they land.</h2>
 <p class="lede">{e(said('first-steps/note'))}</p>
@@ -195,7 +203,7 @@ body = f"""
 </div>
 <p class="lede" style="margin-top:14px"><b>Needs a design session:</b> {', '.join(f'<code>{e(i)}</code>' for i, _, _ in open_decisions)}. Bring your view to <a href="%REPO%/discussions">Discussions</a>.</p></section>
 
-<section id="method"><p class="kicker">The method</p><h2>People and agents, each doing what they do best.</h2>
+<section id="method"><p class="kicker">How work lands</p><h2>A task, one build, a review.</h2>
 <p class="lede">{e(said('method/note'))}</p>
 <figure>{method_svg}<figcaption>{' '.join(f'<b>{e(n)}</b>: {e(t)}' for n, _, t in method)}</figcaption></figure></section>
 
@@ -219,5 +227,5 @@ body = f"""
 <a class="btn btn-outline" href="%REPO%/blob/{e(BRANCH)}/CONTRIBUTING.md">CONTRIBUTING.md</a></div></div></section>
 """
 CSS = ".prompt{white-space:pre-wrap;font:14px/1.6 var(--mono);background:var(--surface);border:1.5px solid var(--accent);border-radius:12px;padding:16px 18px;color:var(--ink);overflow-wrap:anywhere}"
-sub = " ".join(f'<a href="#{k}">{v}</a>' for k, v in [("first", "Start small"), ("wanted", "Wanted now"), ("method", "The method"), ("start", "Start"), ("ways", "Three ways in"), ("reads", "What it reads"), ("by-hand", "Reading first")])
+sub = " ".join(f'<a href="#{k}">{v}</a>' for k, v in [("build", "What you would build"), ("first", "Start small"), ("wanted", "Wanted now"), ("method", "The method"), ("start", "Start"), ("ways", "Three ways in"), ("reads", "What it reads"), ("by-hand", "Reading first")])
 HTML = page("contribute", "Contribute", CSS, body, sub)
