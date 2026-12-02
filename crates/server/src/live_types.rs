@@ -134,6 +134,9 @@ pub struct InventoryObjectView {
     pub kind: String,
     /// What it needs.
     pub needs: Vec<NeedView>,
+    /// The object of the same namespace that owns it, by its name (a trigger's table), chosen with it; none for an
+    /// object no other owns.
+    pub parent: Option<String>,
 }
 
 /// What a source holds, read from its catalog.
@@ -250,6 +253,7 @@ impl From<&InventoryObject> for InventoryObjectView {
             name: o.name.clone(),
             kind: o.kind.clone(),
             needs: o.needs.iter().map(Into::into).collect(),
+            parent: o.parent.clone(),
         }
     }
 }

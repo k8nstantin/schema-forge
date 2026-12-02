@@ -403,6 +403,7 @@ impl Live for Writer {
                     why: "its foreign key fk_orders_customers refers to customers".into(),
                     keeps_by_name: true,
                 }],
+                parent: None,
             }],
         })
     }

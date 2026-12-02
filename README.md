@@ -419,10 +419,12 @@ statement, into `insight`, an owner whose rows are worked out from the design an
 5); on the samples, a procedure shows the table it writes with the statement that writes it, and the impact chart of
 a table shows the procedure, function, triggers and view that reach it.
 
-To try the canvas on main, with a store installed by `tools/local/schema_forge_install.py` and a design imported by
-the proofs' harness `schema-forge import` (until [#88](https://github.com/k8nstantin/schema-forge/issues/88)'s pages
-land, after which a design is read in from the browser). `serve` needs no token: it prints its address and opens it in
-the browser (`--no-open` only prints it):
+To use the app on main, with a store installed by `tools/local/schema_forge_install.py` (decision interfaces: a person
+works in the browser; `schema-forge import` is only the proofs' harness). `serve` needs no token: it prints its address
+and opens it in the browser (`--no-open` only prints it). From Home, add a connection to a database server on the
+Connections page, test it, then + New schema: choose what to read, watch the read, and open the design. The first
+time a secret is read from the keychain, macOS asks whether `schema-forge` may: answer Always Allow (a build of it
+again is a new program to the keychain, and asks once more):
 
 ```
 python3 tools/ui/canvas_build.py && cargo build --release

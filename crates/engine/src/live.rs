@@ -235,6 +235,9 @@ pub struct InventoryObject {
     pub kind: String,
     /// What it needs.
     pub needs: Vec<Need>,
+    /// The object of the same namespace that owns it, by its name: a trigger's table, read with it and never a need of
+    /// it (a trigger is chosen with its table); None for an object no other owns.
+    pub parent: Option<String>,
 }
 
 /// What a source holds, from its catalog, for the choice of what to read.

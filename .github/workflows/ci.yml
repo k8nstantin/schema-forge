@@ -120,7 +120,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: docker pull -q postgres:18-alpine && docker pull -q mysql:8.0
       - run: python3 tools/ui/canvas_build.py --install --api-check
-      - run: python3 tools/ui/canvas_proofs.py
+      # a connection's secret is kept in the system's keychain (task SF-88, step 5): on Linux, the secret service, here
+      # GNOME Keyring's, unlocked in a D-Bus session of its own, as a desktop's login unlocks it
+      - run: sudo apt-get install -y -q gnome-keyring dbus-x11
+      - run: >-
+          dbus-run-session -- sh -c 'printf "ci" | gnome-keyring-daemon --unlock --components=secrets > /dev/null &&
+          python3 tools/ui/canvas_proofs.py'
 
   engine-mysql:
     runs-on: ubuntu-latest

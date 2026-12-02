@@ -242,6 +242,7 @@ fn objects(
                 name: name.to_string(),
                 kind: kind_id(kind),
                 needs,
+                parent: None,
             },
         ));
     };
@@ -367,8 +368,10 @@ fn objects(
         push(Some(&r.routine_schema), kind, &r.routine_name, needs);
     }
 
-    // triggers: what their bodies name; a trigger's table is its owner, never a need
+    // triggers: what their bodies name; a trigger's table is its owner, never a need, given as its parent below
+    let mut owners: HashMap<(String, String), String> = HashMap::new();
     for t in &catalog.triggers {
+        owners.insert(key(&t.trigger_schema, &t.trigger_name), t.event_object_table.clone());
         let needs = body_needs(
             &t.action_statement,
             ansi(&t.sql_mode),
@@ -447,6 +450,11 @@ fn objects(
     }
     for d in &catalog.compression_dictionaries {
         push(None, Kind::CompressionDictionary, &d.name, Vec::new());
+    }
+    for (namespace, kind, name, object) in &mut out {
+        if matches!(kind, Kind::Trigger) {
+            object.parent = owners.remove(&key(namespace, name));
+        }
     }
     out.sort_by(|a, b| {
         a.0.cmp(&b.0)

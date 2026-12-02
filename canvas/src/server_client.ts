@@ -14,13 +14,38 @@ export type Links = Schemas["Links"];
 export type LinkRow = Schemas["LinkRow"];
 export type Impact = Schemas["Impact"];
 export type Direction = Schemas["Direction"];
+export type EngineSummary = Schemas["EngineSummary"];
+export type ConnectionField = Schemas["ConnectionFieldView"];
+export type FieldValue = Schemas["FieldValueView"];
+export type KeyedValue = Schemas["KeyedValue"];
+export type ConnectionSummary = Schemas["ConnectionSummary"];
+export type NewConnection = Schemas["NewConnection"];
+export type ConnectionTest = Schemas["ConnectionTest"];
+export type Inventory = Schemas["InventoryView"];
+export type InventoryObject = Schemas["InventoryObjectView"];
+export type NewRead = Schemas["NewRead"];
+export type ReadView = Schemas["ReadView"];
+export type ReadStep = Schemas["ReadStepView"];
 
-/** A refusal, as the server said it. */
+/** A refusal, as the server said it: its words, and the field of a connection's form it is about, if any. */
 export class Refused extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  field: string | null;
+  constructor(status: number, message: string, field: string | null = null) {
     super(message);
     this.status = status;
+    this.field = field;
+  }
+}
+
+/** A refusal from a response: the server's Refusal when it sent one, else its text. */
+async function refused(response: Response): Promise<Refused> {
+  const text = await response.text();
+  try {
+    const r = JSON.parse(text) as Schemas["Refusal"];
+    return new Refused(response.status, r.error, r.field ?? null);
+  } catch {
+    return new Refused(response.status, text);
   }
 }
 
@@ -28,9 +53,66 @@ export class Client {
   async get<T>(path: string): Promise<T> {
     const response = await fetch(path);
     if (!response.ok) {
-      throw new Refused(response.status, await response.text());
+      throw await refused(response);
     }
     return (await response.json()) as T;
+  }
+
+  /** A write: its JSON body when it has one; the answer's JSON, or null when it has none. */
+  async send<T>(method: "POST" | "PUT" | "DELETE", path: string, body?: unknown): Promise<T | null> {
+    const response = await fetch(path, {
+      method,
+      ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+    });
+    if (!response.ok) {
+      throw await refused(response);
+    }
+    return response.status === 204 ? null : ((await response.json()) as T);
+  }
+
+  /** The engines a person can connect to, each with its form. */
+  engines(): Promise<EngineSummary[]> {
+    return this.get("/api/engines");
+  }
+
+  connections(): Promise<ConnectionSummary[]> {
+    return this.get("/api/connections");
+  }
+
+  /** Saves a connection through its engine: a new one, or the one given. Answers its id. */
+  async saveConnection(connection: string | null, body: NewConnection): Promise<string> {
+    const saved = await this.send<Schemas["ConnectionSaved"]>(
+      connection ? "PUT" : "POST",
+      connection ? `/api/connections/${connection}` : "/api/connections",
+      body,
+    );
+    return saved?.id ?? connection ?? "";
+  }
+
+  async removeConnection(connection: string): Promise<void> {
+    await this.send("DELETE", `/api/connections/${connection}`);
+  }
+
+  /** Gives a connection's secret, which the server keeps in the keychain; nothing ever answers it back. */
+  async keepSecret(connection: string, secret: string, value: string): Promise<void> {
+    await this.send("PUT", `/api/connections/${connection}/secrets/${encodeURIComponent(secret)}`, { value });
+  }
+
+  async test(connection: string): Promise<ConnectionTest> {
+    return (await this.send<ConnectionTest>("POST", `/api/connections/${connection}/test`)) as ConnectionTest;
+  }
+
+  inventory(connection: string): Promise<Inventory> {
+    return this.get(`/api/connections/${connection}/inventory`);
+  }
+
+  /** Starts a read; answers it and its design once it is claimed. */
+  async startRead(body: NewRead): Promise<Schemas["ReadStarted"]> {
+    return (await this.send<Schemas["ReadStarted"]>("POST", "/api/reads", body)) as Schemas["ReadStarted"];
+  }
+
+  read(read: string): Promise<ReadView> {
+    return this.get(`/api/reads/${read}`);
   }
 
   designs(): Promise<DesignSummary[]> {
@@ -71,7 +153,7 @@ export class Client {
       body: JSON.stringify(change),
     });
     if (!response.ok) {
-      throw new Refused(response.status, await response.text());
+      throw await refused(response);
     }
     return ((await response.json()) as Schemas["Committed"]).seq;
   }

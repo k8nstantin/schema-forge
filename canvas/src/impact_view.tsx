@@ -1,7 +1,9 @@
 // Impact (task SF-158, step 10; decision insight-layer): one object in the middle, what it reaches to its right and
 // what reaches it to its left, a column per step, each line named by its verb, a line reached by the pattern of a name
-// built while it runs drawn dashed and named so (never by colour alone). The direction and the depth are chosen; a
-// node clicked becomes the middle; the walk is the server's (GET /api/designs/{design}/impact/{object}).
+// built while it runs drawn dashed and named so (never by colour alone). A name the design does not hold (a read left
+// it out, task SF-88) is drawn at the walk's edge, its outline dashed and its words saying so, its link's verb on it.
+// The direction and the depth are chosen; a node clicked becomes the middle; the walk is the server's
+// (GET /api/designs/{design}/impact/{object}).
 import { useEffect, useMemo, useState } from "react";
 
 import type { Context } from "./canvas_context.ts";
@@ -71,9 +73,16 @@ export function ImpactView({ ctx, object }: { ctx: Context; object?: string }) {
       if (objects.length > SHOWN) more.push({ step, x, y: TOP + SHOWN * (NODE_H + GAP), count: objects.length - SHOWN });
       tallest = Math.max(tallest, Math.min(objects.length, SHOWN) + (objects.length > SHOWN ? 1 : 0));
     }
-    const width = (high - low + 1) * COLUMN + 16;
+    // the names outside the design, where the walk ends: a column of their own after the last step out
+    const outsideX = (high - low + 1) * COLUMN + 16;
+    const outside = impact.outside.slice(0, SHOWN).map((x, i) => ({ ...x, x: outsideX, y: TOP + i * (NODE_H + GAP) }));
+    if (impact.outside.length > SHOWN) {
+      more.push({ step: high + 1, x: outsideX, y: TOP + SHOWN * (NODE_H + GAP), count: impact.outside.length - SHOWN });
+    }
+    tallest = Math.max(tallest, Math.min(impact.outside.length, SHOWN) + (impact.outside.length > SHOWN ? 1 : 0));
+    const width = (high - low + 1 + (impact.outside.length > 0 ? 1 : 0)) * COLUMN + 16;
     const height = TOP + tallest * (NODE_H + GAP) + 16;
-    return { low, high, place, more, width, height, name, kind };
+    return { low, high, place, more, outside, outsideX, width, height, name, kind };
   }, [impact, ctx.ix]);
 
   if (!id) return <section className="perspective">This design has no object yet.</section>;
@@ -192,6 +201,40 @@ export function ImpactView({ ctx, object }: { ctx: Context; object?: string }) {
                     {drawing.kind(n.object)}
                   </text>
                   <title>{`${drawing.kind(n.object)} ${name}`}</title>
+                </g>
+              );
+            })}
+            {drawing.outside.length > 0 ? (
+              <text x={drawing.outsideX} y={20} className="impact-step">
+                not in the design
+              </text>
+            ) : null}
+            {drawing.outside.map((x) => {
+              const a = drawing.place.get(x.from);
+              if (!a) return null;
+              const x1 = a.x + NODE_W;
+              const y1 = a.y + NODE_H / 2;
+              const y2 = x.y + NODE_H / 2;
+              const [lx, ly] = along(x1, y1, x.x, y2, 60, 0.22);
+              const named = `${x.namespace ? `${x.namespace}.` : ""}${x.name}`;
+              return (
+                <g key={`${x.link}:${named}`}>
+                  <g className="impact-edge to-outside" data-impact-edge={`${drawing.name(x.from)}->${named}`} data-verb={x.verb}>
+                    <path d={`M ${x1} ${y1} C ${x1 + 60} ${y1}, ${x.x - 60} ${y2}, ${x.x} ${y2}`} markerEnd="url(#impact-arrow)" />
+                    <text x={lx} y={ly - 4} className="impact-verb">
+                      {x.verb}
+                    </text>
+                  </g>
+                  <g className="impact-outside" transform={`translate(${x.x}, ${x.y})`} data-impact-outside={named} aria-label={`${named}, not in the design`}>
+                    <rect width={NODE_W} height={NODE_H} rx={6} />
+                    <text x={8} y={19} className="impact-name">
+                      {fitted(named, "not in the design")}
+                    </text>
+                    <text x={NODE_W - 8} y={19} className="impact-kind" textAnchor="end">
+                      not in the design
+                    </text>
+                    <title>{`${named}: not in the design, named as the server holds it`}</title>
+                  </g>
                 </g>
               );
             })}
