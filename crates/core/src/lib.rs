@@ -232,6 +232,12 @@ impl Cortex {
         self
     }
 
+    /// How long a turn's lease runs from each push.
+    #[must_use]
+    pub fn lease(&self) -> Duration {
+        self.lease
+    }
+
     /// The lease in seconds, as the database's interval takes it.
     fn lease_seconds(&self) -> f64 {
         self.lease.as_secs_f64()

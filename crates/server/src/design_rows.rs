@@ -24,6 +24,74 @@ pub struct DesignSummary {
     pub flavor: String,
     /// Its newest committed turn's number; 0 before the first.
     pub seq: i32,
+    /// When it was last touched: its newest turn's end, or its start while it is open (ISO 8601); none before its first
+    /// turn.
+    pub touched_at: Option<String>,
+    /// The connection it is read from, if it is read from one.
+    pub connection: Option<DesignConnection>,
+    /// Its newest read, if it was read from a source.
+    pub last_read: Option<DesignLastRead>,
+}
+
+/// The connection a design is read from.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct DesignConnection {
+    /// The connection.
+    pub id: Uuid,
+    /// As people call it.
+    pub name: String,
+}
+
+/// A design's newest read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct DesignLastRead {
+    /// The read.
+    pub read: Uuid,
+    /// running, stored or failed.
+    pub outcome: String,
+    /// When it ended (ISO 8601); none while it runs.
+    pub ended_at: Option<String>,
+    /// Where and why it failed, in words; none unless it failed.
+    pub error: Option<String>,
+}
+
+/// The select list and joins of a design's summary, every field in one query with the design (rule
+/// no-query-per-screen): its turns' newest number and time, its connection, its newest read.
+pub(crate) const SUMMARY_SELECT: &str = "SELECT d.id, d.name, d.engine, d.engine_version, d.flavor, \
+     coalesce((SELECT max(t.seq) FROM cortex.turns t WHERE t.design = d.id), 0), \
+     (SELECT to_json(coalesce(t.ended_at, t.started_at)) #>> '{}' FROM cortex.turns t WHERE t.design = d.id \
+      ORDER BY t.started_at DESC LIMIT 1), \
+     c.id, c.name, r.id, r.outcome, to_json(r.ended_at) #>> '{}', r.error \
+     FROM cortex.designs d \
+     LEFT JOIN cortex.workspace_design_connections w ON w.design = d.id \
+     LEFT JOIN cortex.workspace_connections c ON c.id = w.connection \
+     LEFT JOIN LATERAL (SELECT s.id, s.outcome, s.ended_at, s.error FROM cortex.source_reads s WHERE s.design = d.id \
+       ORDER BY s.started_at DESC, s.id DESC LIMIT 1) r ON true";
+
+impl DesignSummary {
+    /// A row of [`SUMMARY_SELECT`].
+    pub(crate) fn from_row(row: &Row) -> DesignSummary {
+        let connection = row
+            .get::<_, Option<Uuid>>(7)
+            .map(|id| DesignConnection { id, name: row.get(8) });
+        let last_read = row.get::<_, Option<Uuid>>(9).map(|read| DesignLastRead {
+            read,
+            outcome: row.get(10),
+            ended_at: row.get(11),
+            error: row.get(12),
+        });
+        DesignSummary {
+            id: row.get(0),
+            name: row.get(1),
+            engine: row.get(2),
+            version: row.get(3),
+            flavor: row.get(4),
+            seq: row.get(5),
+            touched_at: row.get(6),
+            connection,
+            last_read,
+        }
+    }
 }
 
 /// What a row change did.

@@ -6,10 +6,10 @@ objects with a body that states nothing; how long the links took to answer the f
 and the second (from memory); and how long the impact walk takes from the object with the most links, both ways, two
 steps, with how many objects and links it reaches.
 
-  python3 tools/ui/relations_report.py --base http://127.0.0.1:PORT --token TOKEN
+  python3 tools/ui/relations_report.py --base http://127.0.0.1:PORT
 
-The server is the one tools/ui/canvas_proofs.py --keep leaves running, or schema-forge serve: its address and token
-are what it printed.
+The server is the one tools/ui/canvas_proofs.py --keep leaves running, or schema-forge serve: its address is what it
+printed. No token: a request outside a browser sends no Origin, which a GET needs none for (task SF-88, step 5).
 """
 import collections
 import json
@@ -27,13 +27,13 @@ def arg(name):
     return ARGS[ARGS.index(name) + 1]
 
 
-BASE, TOKEN = arg("--base").rstrip("/"), arg("--token")
+BASE = arg("--base").rstrip("/")
 BODIES = ("procedure", "function", "trigger", "event", "view")
 
 
 def get(path):
     started = time.monotonic()
-    request = urllib.request.Request(BASE + path, headers={"X-Schema-Forge-Token": TOKEN})
+    request = urllib.request.Request(BASE + path)
     with urllib.request.urlopen(request, timeout=300) as r:
         body = json.load(r)
     return body, time.monotonic() - started

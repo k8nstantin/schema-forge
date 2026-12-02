@@ -385,6 +385,9 @@ mod tests {
                 version: "1".into(),
                 flavor: "test".into(),
                 seq: 1,
+                touched_at: None,
+                connection: None,
+                last_read: None,
             },
             namespaces: vec![NamespaceRow {
                 id: shop,

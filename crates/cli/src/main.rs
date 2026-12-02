@@ -81,9 +81,8 @@ enum Command {
         #[arg(long, default_value = "~/schema-forge-lab-private/local-accounts.env")]
         accounts_file: String,
     },
-    /// Serves the canvas: a design drawn in the browser, live as turns land (task SF-158). Prints the address to open,
-    /// with this launch's token in it; compares the store with this binary's schema first and refuses a store that
-    /// differs.
+    /// Serves the app: prints its address and opens it in the browser, where a person connects to a source, reads a
+    /// schema in and opens it. Compares the store with this binary's schema first and refuses a store that differs.
     Serve {
         /// Where the server listens: 127.0.0.1 unless told otherwise (decision local-origin).
         #[arg(long, default_value = "127.0.0.1")]
@@ -91,6 +90,9 @@ enum Command {
         /// The port it listens on; 0 takes any free one.
         #[arg(long, default_value_t = 7410)]
         port: u16,
+        /// Prints the address without opening the browser.
+        #[arg(long)]
+        no_open: bool,
         /// The store's host, or the folder of its Unix socket.
         #[arg(long, default_value = "127.0.0.1")]
         store_host: String,
@@ -161,10 +163,11 @@ async fn main() -> ExitCode {
         Command::Serve {
             host,
             port,
+            no_open,
             store_host,
             store_port,
             accounts_file,
-        } => serve(&host, port, store_host, store_port, &accounts_file).await,
+        } => serve(&host, port, !no_open, store_host, store_port, &accounts_file).await,
         Command::Openapi => {
             use schema_forge_server::utoipa::OpenApi;
             match schema_forge_server::ApiDoc::openapi().to_pretty_json() {
@@ -327,17 +330,18 @@ async fn write(
     Ok(true)
 }
 
-/// Serves the canvas until the process ends, once the store is the schema this binary was built from.
+/// Serves the app until the process ends, once the store is the schema this binary was built from.
 async fn serve(
     host: &str,
     port: u16,
+    open: bool,
     store_host: String,
     store_port: u16,
     accounts_file: &str,
 ) -> anyhow::Result<bool> {
     let store = store(store_host, store_port, accounts_file)?;
     in_sync(&store, &Account::Service).await?;
-    schema_forge_server::serve(Cortex::new(store), registry(), host, port)
+    schema_forge_server::serve(Cortex::new(store), registry(), host, port, open)
         .await
         .context("the server stopped")?;
     Ok(true)

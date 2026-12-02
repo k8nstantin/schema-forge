@@ -1,5 +1,6 @@
 // The canvas in a browser (task SF-158, step 8): one test per item, against schema-forge serve with the samples
 // imported from MySQL 8.0 and a generated design of 2,608 objects. python3 tools/ui/canvas_proofs.py sets SF_CANVAS_*.
+// No token (task SF-88): the server answers its own address and its own page's origin alone.
 import { type Page, expect, test } from "@playwright/test";
 
 const env = (name: string): string => {
@@ -9,21 +10,24 @@ const env = (name: string): string => {
 };
 
 const BASE = () => env("SF_CANVAS_BASE"); // http://127.0.0.1:<port>
-const TOKEN = () => env("SF_CANVAS_TOKEN");
+// DNS rebinding as a browser meets it: a name of another site resolving to the server's own address (one name only,
+// so every other test reaches the server as before)
+test.use({ launchOptions: { args: ["--host-resolver-rules=MAP rebound.example 127.0.0.1"] } });
+
 const SAMPLES = () => env("SF_CANVAS_SAMPLES"); // the samples design's id
 const GENERATED = () => env("SF_CANVAS_GENERATED"); // the generated design's id
 
-/** Opens the canvas as the server printed it, with the token, then goes to an address of its own. */
+/** Opens the canvas at the address the server printed, then goes to an address of its own. */
 async function open(page: Page, address: string) {
-  await page.goto(`${BASE()}/#token=${TOKEN()}`);
+  await page.goto(`${BASE()}/`);
   await page.evaluate((a) => {
     window.location.hash = a;
   }, address);
 }
 
-/** The API, asked from outside the browser: another session, with the token. */
+/** The API, asked from outside the browser: another session, which a GET needs no Origin for. */
 async function api<T>(path: string): Promise<T> {
-  const response = await fetch(`${BASE()}${path}`, { headers: { "X-Schema-Forge-Token": TOKEN() } });
+  const response = await fetch(`${BASE()}${path}`);
   expect(response.ok, `${path}: ${response.status}`).toBeTruthy();
   return (await response.json()) as T;
 }
@@ -76,7 +80,7 @@ test("every object of the samples is listed and opens with its definition, whate
   // every object has its definition, as the whole design's SQL gives it
   const empty: string[] = [];
   for (const o of view.objects) {
-    const response = await fetch(`${BASE()}/api/designs/${SAMPLES()}/objects/${o.id}/sql`, { headers: { "X-Schema-Forge-Token": TOKEN() } });
+    const response = await fetch(`${BASE()}/api/designs/${SAMPLES()}/objects/${o.id}/sql`);
     const sql = response.ok ? ((await response.json()) as { sql: string }).sql : "";
     if (!sql.trim()) empty.push(`${o.kind} ${o.name}`);
   }
@@ -157,7 +161,8 @@ test("a turn committed by another session appears without a reload in under a se
   const sent = Date.now();
   const response = await fetch(`${BASE()}/api/designs/${SAMPLES()}/canvas`, {
     method: "POST",
-    headers: { "X-Schema-Forge-Token": TOKEN(), "Content-Type": "application/json" },
+    // a client outside a browser sends the server's own Origin on a write
+    headers: { Origin: BASE(), "Content-Type": "application/json" },
     body: JSON.stringify({ change: "note", object: table?.id, namespace: null, body }),
   });
   expect(response.ok).toBeTruthy();
@@ -168,20 +173,26 @@ test("a turn committed by another session appears without a reload in under a se
   await expect(page.locator(`.activity [data-turn="${before + 1}"]`)).toBeVisible();
 });
 
-test("the canvas without the token, and from another Origin, are refused", async ({ page }) => {
-  const without = await fetch(`${BASE()}/api/designs`);
-  expect(without.status).toBe(401);
-  const wrong = await fetch(`${BASE()}/api/designs`, { headers: { "X-Schema-Forge-Token": "not-this-launch-s" } });
-  expect(wrong.status).toBe(401);
-  const elsewhere = await fetch(`${BASE()}/api/designs`, {
-    headers: { "X-Schema-Forge-Token": TOKEN(), Origin: "http://elsewhere.example" },
-  });
-  expect(elsewhere.status).toBe(403);
-  // the page without the token asks for the address the server printed, and reads nothing
+test("the canvas served without a token opens and is refused under a foreign host", async ({ page }) => {
+  // the address as printed opens the canvas, with no token anywhere
   await page.goto(`${BASE()}/`);
-  await page.evaluate(() => window.sessionStorage.clear());
-  await page.goto(`${BASE()}/#/`);
-  await expect(page.getByText("Open the address schema-forge serve printed")).toBeVisible();
+  await expect(page.locator("main")).toBeVisible();
+  expect(page.url()).not.toContain("token");
+  // the same server under the rebound name: refused, the canvas's files and the API alike
+  const port = new URL(BASE()).port;
+  for (const path of ["/", "/api/designs"]) {
+    const refused = await page.goto(`http://rebound.example:${port}${path}`);
+    expect(refused?.status(), path).toBe(403);
+  }
+  // and another origin, on a read and on a write
+  const elsewhere = await fetch(`${BASE()}/api/designs`, { headers: { Origin: "http://elsewhere.example" } });
+  expect(elsewhere.status).toBe(403);
+  const write = await fetch(`${BASE()}/api/designs/${SAMPLES()}/canvas`, {
+    method: "POST",
+    headers: { Origin: "http://elsewhere.example", "Content-Type": "application/json" },
+    body: JSON.stringify({ change: "note", object: null, namespace: null, body: "from elsewhere" }),
+  });
+  expect(write.status).toBe(403);
 });
 
 type LinkRow = { object: string; verb: string; target: string | null; target_name: string | null; source: string; line: number | null; statement: string | null };
@@ -245,7 +256,7 @@ test("the impact chart of a table of the samples shows the routines, triggers an
 });
 
 test("the 2,608-object design opens and draws in under 3 seconds", async ({ page }) => {
-  await page.goto(`${BASE()}/#token=${TOKEN()}`);
+  await page.goto(`${BASE()}/`);
   const started = Date.now();
   await page.evaluate((a) => {
     window.location.hash = a;

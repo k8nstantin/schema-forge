@@ -41,6 +41,8 @@ rustls-native-certs = "0.8"
 # a secret held in memory, wiped when dropped and redacted when printed (task SF-88, step 2): read from crates.io on
 # 2026-12-01 (tools/app/crate_versions.py: 0.10.3, Apache-2.0 OR MIT), pinned exactly
 secrecy = "=0.10.3"
+keyring = "=4.2.0"
+keyring-core = "=1.1.0"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 sha2 = "0.11"

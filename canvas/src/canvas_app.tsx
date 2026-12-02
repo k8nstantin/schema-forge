@@ -10,7 +10,7 @@ import { context } from "./canvas_context.ts";
 import { applyChanges, index } from "./design_state.ts";
 import { ImpactView } from "./impact_view.tsx";
 import { MapView } from "./map_view.tsx";
-import { type Client, type DesignSummary, type DesignView, type Links, type Shape, takeToken } from "./server_client.ts";
+import { type Client, type DesignSummary, type DesignView, type Links, type Shape } from "./server_client.ts";
 import { Client as ServerClient } from "./server_client.ts";
 import { TableView } from "./table_view.tsx";
 import { TablesView } from "./tables_view.tsx";
@@ -44,22 +44,13 @@ function go(r: Route) {
 }
 
 export function CanvasApp() {
-  const [token] = useState(takeToken);
-  const client = useMemo(() => (token ? new ServerClient(token) : null), [token]);
+  const client = useMemo(() => new ServerClient(), []);
   const [where, setWhere] = useState(route);
   useEffect(() => {
     const changed = () => setWhere(route());
     window.addEventListener("hashchange", changed);
     return () => window.removeEventListener("hashchange", changed);
   }, []);
-  if (!client) {
-    return (
-      <main className="empty">
-        <h1>SchemaForge</h1>
-        <p>Open the address schema-forge serve printed: it carries this launch's token.</p>
-      </main>
-    );
-  }
   return where.design ? <Workspace client={client} where={where as Route & { design: string }} /> : <Designs client={client} />;
 }
 
@@ -164,7 +155,9 @@ function Workspace({ client, where }: { client: Client; where: Route & { design:
     load().catch((e: unknown) => setError(String(e)));
     return client.bell(
       (ring) => {
-        if (ring.design !== design) return;
+        // a committed turn of this design; a deletion and a read's steps are for the pages that show them (task SF-88,
+        // step 7)
+        if (ring.ring !== "committed" || ring.design !== design) return;
         queue.current = queue.current.then(follow).catch((e: unknown) => setError(String(e)));
       },
       // when the bell connects, or comes back, catch up on whatever landed meanwhile
