@@ -1,6 +1,6 @@
 # Contributing to SchemaForge
 
-**SchemaForge is built with coding agents, and contributed the same way.** The project builds two things at once: the
+The project builds two things at once: the
 product, and the method it is built by, where people and coding agents develop together. People decide the design,
 the open questions and the review; an agent builds one task at a time, exactly as written, and stops rather than
 guesses. You contribute exactly the way the maintainer builds, with your own agent, and the method is yours to improve

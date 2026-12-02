@@ -325,7 +325,7 @@ The database is **designed first and locked**, so coding agents fall into it ins
 
 ### Constraints are the coding agent's harness
 
-SchemaForge is built with coding agents, and the schema came first: designed, reviewed and locked before the first
+In SchemaForge the schema came first: designed, reviewed and locked before the first
 line of app code. Today `schema_forge` holds 53 tables with 120 foreign keys (107 of them checked at commit), 200 CHECK
 constraints and 139 primary and unique keys (counted in
 [schema/dump/schema_forge_inventory.tsv](schema/dump/schema_forge_inventory.tsv), every object of the store CI builds).
@@ -453,7 +453,7 @@ The design: [docs/engine_plugins.xml](https://k8nstantin.github.io/schema-forge/
 
 **A collaborative learning exercise: data products, coding with agents and spec-driven development, learned by
 building one together.** Start where you are: a question, a sample of real
-DDL, or pointing your agent at the brief; the checks and a person's review catch mistakes before they land. It is built with coding agents, and contributed the same way. SchemaForge builds two things at once: the product, and
+DDL, or pointing your agent at the brief; the checks and a person's review catch mistakes before they land. SchemaForge builds two things at once: the product, and
 the method it is built by, where people and coding agents develop together. A design session writes the work as a
 task file; one agent builds it in one session; gates and a person's review decide; a build's lesson improves the
 method. You contribute exactly the way the maintainer builds, with your own agent, and the method is yours to improve
