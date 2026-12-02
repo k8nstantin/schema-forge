@@ -9,7 +9,7 @@ use futures_util::stream::{self, StreamExt};
 use futures_util::try_join;
 use mysql_async::prelude::{FromRow, Queryable};
 use mysql_async::{Opts, OptsBuilder, Pool, PoolConstraints, PoolOpts, SslOpts};
-use schema_forge_engine::{EngineError, Source};
+use schema_forge_engine::{EngineError, ExposeSecret, Location, Source};
 
 use crate::catalog_rows::{Catalog, Queries, Sources, Version, fetch};
 use crate::show_create_parser::{
@@ -35,17 +35,40 @@ const SESSION: [&str; 6] = [
     "SET @schema_forge_read = 1 /*!80017 , SESSION print_identified_with_as_hex = ON */",
 ];
 
-/// The driver's options for a source: its pool, its TLS, and the session's settings run after every reset.
-pub(crate) fn opts(source: &Source) -> Result<Opts, EngineError> {
-    let base = Opts::from_url(&source.url).map_err(|e| EngineError::Source(format!("the source's url: {e}")))?;
+/// The harness's address (`mysql://user@host:port`), parsed by the driver: only this engine reads it.
+fn address_opts(address: &str) -> Result<Opts, EngineError> {
+    Opts::from_url(address).map_err(|e| EngineError::Source(format!("the source's address: {e}")))
+}
+
+/// The driver's options for a source: where it is, its password asked of the app's keeping only here, where the
+/// connection opens, its pool, its TLS, and the session's settings run after every reset.
+pub(crate) async fn opts(source: &Source) -> Result<Opts, EngineError> {
+    let (base, password, tls) = match &source.location {
+        Location::Address { address, password, tls } => {
+            let password = match password {
+                Some(kept) => Some(source.secrets.secret(None, kept).await?),
+                None => None,
+            };
+            (address_opts(address)?, password, *tls)
+        }
+        Location::Saved(connection) => {
+            return Err(EngineError::Unsupported(format!(
+                "connection {connection}: a saved connection is not read by this build"
+            )));
+        }
+    };
     let constraints = PoolConstraints::new(1, source.connections.max(1))
         .ok_or_else(|| EngineError::Source("a pool of no connection".into()))?;
     let mut builder = OptsBuilder::from_opts(base)
-        .pass(Some(source.password.clone()))
+        .pass(Some(
+            password
+                .as_ref()
+                .map_or_else(String::new, |p| p.expose_secret().to_string()),
+        ))
         .pool_opts(PoolOpts::default().with_constraints(constraints))
         .setup(SESSION.to_vec())
         .prefer_socket(false);
-    if source.tls {
+    if tls {
         builder = builder.ssl_opts(Some(SslOpts::default()));
     }
     Ok(builder.into())
@@ -60,6 +83,10 @@ pub(crate) struct ServerInfo {
     pub collation_server: String,
     pub lower_case_table_names: i64,
     pub sql_mode: String,
+    /// The server's own identity (`@@server_uuid`, 5.6 on), which a read records.
+    pub server_uuid: Option<String>,
+    /// The account the read signed in as (`CURRENT_USER()`), which a read records.
+    pub current_user: String,
 }
 
 /// The server's version and flavor, read before anything else.
@@ -79,7 +106,8 @@ pub(crate) async fn identify(pool: &Pool) -> Result<Identity, EngineError> {
         .query_first(
             "SELECT VERSION() AS version, @@version_comment AS version_comment, \
              @@character_set_server AS character_set_server, @@collation_server AS collation_server, \
-             @@lower_case_table_names AS lower_case_table_names, @@sql_mode AS sql_mode",
+             @@lower_case_table_names AS lower_case_table_names, @@sql_mode AS sql_mode, \
+             @@server_uuid AS server_uuid, CURRENT_USER() AS current_user",
         )
         .await
         .map_err(source)?;
@@ -100,7 +128,7 @@ pub(crate) async fn identify(pool: &Pool) -> Result<Identity, EngineError> {
 
 /// Asks a server what it is, over a connection of its own, and lets it go.
 pub(crate) async fn identify_source(source: &Source) -> Result<Identity, EngineError> {
-    let pool = Pool::new(opts(source)?);
+    let pool = Pool::new(opts(source).await?);
     let identity = identify(&pool).await;
     let _ = pool.disconnect().await;
     identity
@@ -108,8 +136,13 @@ pub(crate) async fn identify_source(source: &Source) -> Result<Identity, EngineE
 
 /// The server's host and port, for a message: never its user or its password.
 pub(crate) fn host(source: &Source) -> Result<String, EngineError> {
-    let opts = Opts::from_url(&source.url).map_err(|e| EngineError::Source(format!("the source's url: {e}")))?;
-    Ok(format!("{}:{}", opts.ip_or_hostname(), opts.tcp_port()))
+    match &source.location {
+        Location::Address { address, .. } => {
+            let opts = address_opts(address)?;
+            Ok(format!("{}:{}", opts.ip_or_hostname(), opts.tcp_port()))
+        }
+        Location::Saved(connection) => Ok(format!("connection {connection}")),
+    }
 }
 
 /// What a read returns.
@@ -122,7 +155,7 @@ pub(crate) struct Read {
 /// Reads the whole server: its version, every catalog source at once, each one statement over the pool, then what only
 /// `SHOW CREATE` says, `connections` at a time.
 pub(crate) async fn read(source: &Source) -> Result<Read, EngineError> {
-    let pool = Pool::new(opts(source)?);
+    let pool = Pool::new(opts(source).await?);
     let result = read_with(&pool, source.connections.max(1)).await;
     let _ = pool.disconnect().await;
     result
@@ -381,15 +414,18 @@ fn failed(sql: &str, why: &str) -> EngineError {
 mod tests {
     use super::*;
 
-    #[test]
-    fn the_read_s_session_settings_are_set_to_run_after_every_reset_of_a_connection_and_none_only_once() {
+    #[tokio::test]
+    async fn the_read_s_session_settings_are_set_to_run_after_every_reset_of_a_connection_and_none_only_once() {
         let source = Source {
-            url: "mysql://reader@127.0.0.1:3306".into(),
-            password: "not-a-secret".into(),
-            tls: false,
+            location: Location::Address {
+                address: "mysql://reader@127.0.0.1:3306".into(),
+                password: None,
+                tls: false,
+            },
+            secrets: std::sync::Arc::new(schema_forge_engine::EnvironmentSecrets),
             connections: 4,
         };
-        let opts = opts(&source).expect("options");
+        let opts = opts(&source).await.expect("options");
         // mysql_async's pool resets each connection when it is returned, which clears its session (reset_connection is
         // on by default): only `setup` runs again after a reset, `init` runs once (mysql_async 0.37.1, src/opts/mod.rs)
         assert!(opts.pool_opts().reset_connection());

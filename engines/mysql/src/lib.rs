@@ -25,7 +25,9 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use async_trait::async_trait;
-use schema_forge_engine::{BodyLink, Engine, EngineError, ImportReport, Mapped, Probe, Source};
+use schema_forge_engine::{
+    BodyLink, Engine, EngineError, ImportReport, Mapped, Probe, ReadProgress, ReadScope, Source,
+};
 use schema_forge_store::{Account, Store};
 use uuid::Uuid;
 
@@ -79,6 +81,8 @@ impl Engine for Mysql {
         Ok(Probe {
             version,
             flavor: identity.flavor,
+            identity: identity.info.server_uuid,
+            account: identity.info.current_user,
         })
     }
 
@@ -86,9 +90,16 @@ impl Engine for Mysql {
         &self,
         store: &Store,
         source: &Source,
+        scope: &ReadScope,
+        _progress: &dyn ReadProgress,
         design: Uuid,
         turn: Uuid,
     ) -> Result<ImportReport, EngineError> {
+        if !scope.everything {
+            return Err(EngineError::Unsupported(
+                "a read of chosen kinds or objects is not built yet: read everything".into(),
+            ));
+        }
         // the server is read first, holding no transaction in the store
         let started = Instant::now();
         let read = server_reader::read(source).await?;

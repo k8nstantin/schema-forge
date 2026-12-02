@@ -3,8 +3,14 @@
 //! (decision service-plugins): its crate lives beside its schema, and it is the only writer of its own namespace.
 //! Nothing crosses the trait as untyped JSON.
 
+mod live;
+mod read_progress;
+mod read_scope;
+mod source_secrets;
+
 use std::collections::BTreeMap;
 use std::fmt;
+use std::sync::Arc;
 use std::time::Duration;
 
 use arrow_schema::DataType;
@@ -12,15 +18,39 @@ use async_trait::async_trait;
 use schema_forge_store::{Store, StoreError};
 use uuid::Uuid;
 
-/// A server to read: where it is, as whom, and how gently.
+pub use live::{
+    Choice, ConnectionField, FieldKind, FieldValue, Inventory, InventoryObject, Live, Need, Outcome, ReadStepDecl,
+    SavedConnection, TestStep, TestStepKind, Value, completed,
+};
+pub use read_progress::{NoProgress, ReadEvent, ReadProgress, StepState};
+pub use read_scope::{ReadScope, Referred, ScopeObject, like};
+pub use source_secrets::{EnvironmentSecrets, ExposeSecret, Kept, SecretString, Secrets};
+
+/// Which source a read or a test is of: never how to reach it, which only its engine knows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Location {
+    /// A connection of the store: the engine reads its own row, as its own account.
+    Saved(Uuid),
+    /// The proofs' harness's `--source`, as the command line gave it, which only the engine parses (task SF-88,
+    /// step 4), with where its password is kept and whether TLS is required, checked against the web's roots.
+    Address {
+        /// As given, without a password.
+        address: String,
+        /// Where its password is kept; None for an account with no password (the harness given no --password-env).
+        password: Option<Kept>,
+        /// Whether TLS is required and verified.
+        tls: bool,
+    },
+}
+
+/// A source to read: which one, the app's keeping of its secrets, and how gently. It holds no secret, so it prints
+/// none and its clones print none.
 #[derive(Clone)]
 pub struct Source {
-    /// Where it is and as whom, without the password (`mysql://user@host:port`).
-    pub url: String,
-    /// The password of that user. Never printed: [`Source`]'s `Debug` leaves it out.
-    pub password: String,
-    /// Whether TLS is required, the server's certificate checked against the web's trusted roots.
-    pub tls: bool,
+    /// Which source.
+    pub location: Location,
+    /// Where the engine asks for each secret its connection names.
+    pub secrets: Arc<dyn Secrets>,
     /// How many connections the read may open at once, at least one.
     pub connections: usize,
 }
@@ -28,21 +58,24 @@ pub struct Source {
 impl fmt::Debug for Source {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Source")
-            .field("url", &self.url)
-            .field("password", &"***")
-            .field("tls", &self.tls)
+            .field("location", &self.location)
             .field("connections", &self.connections)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
-/// What a server says it is, read before anything else: the version and flavor a design of it is made for.
+/// What a server says it is, read before anything else: the version and flavor a design of it is made for, its own
+/// identity and the account the engine signed in as, which a read records (`cortex.source_reads`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Probe {
     /// The engine's version as the cortex declares it (the server's major and minor: `8.0`).
     pub version: String,
     /// The engine's flavor as the server tells it (`mysql`, `percona`).
     pub flavor: String,
+    /// The source's own identity as it gives it (MySQL: `@@server_uuid`); None for a source that gives none.
+    pub identity: Option<String>,
+    /// The account the engine signed in as, as the source names it (MySQL: `CURRENT_USER()`).
+    pub account: String,
 }
 
 /// What an import did.
@@ -76,6 +109,14 @@ pub enum EngineError {
     /// The engine does not support what was asked.
     #[error("not supported: {0}")]
     Unsupported(String),
+    /// A value of a connection's form was refused, named by its field.
+    #[error("{field}: {why}")]
+    Refused {
+        /// The field's key.
+        field: String,
+        /// Why, in words.
+        why: String,
+    },
 }
 
 /// How faithfully an engine's type is held as an Arrow type.
@@ -184,14 +225,23 @@ pub trait Engine: Send + Sync {
     async fn probe(&self, store: &Store, source: &Source) -> Result<Probe, EngineError>;
 
     /// Reads the server first, holding no transaction in the store, then writes every row in one operation of the
-    /// given open turn, as the plugin's own account, through [`Store::write`] and `begin_operation`.
+    /// given open turn, as the plugin's own account, through [`Store::write`] and `begin_operation`. It reads exactly
+    /// the objects the scope gives, keeps every reference to an object the server holds and the scope leaves out by
+    /// its name, and tells `progress` every step and every statement as it is sent.
     async fn import(
         &self,
         store: &Store,
         source: &Source,
+        scope: &ReadScope,
+        progress: &dyn ReadProgress,
         design: Uuid,
         turn: Uuid,
     ) -> Result<ImportReport, EngineError>;
+
+    /// Its live part, when it can connect to a source; None by default.
+    fn live(&self) -> Option<&dyn Live> {
+        None
+    }
 
     /// Loads the design's rows as the plugin's account and returns the SQL that makes it.
     async fn write(&self, store: &Store, design: Uuid) -> Result<String, EngineError>;
@@ -247,16 +297,171 @@ impl Registry {
     pub fn ids(&self) -> Vec<&'static str> {
         self.engines.keys().copied().collect()
     }
+
+    /// The live part of the engine of an id; an engine not held, or one that cannot connect, is refused by name.
+    pub fn live(&self, id: &str) -> Result<&dyn Live, EngineError> {
+        let engine = self.get(id).ok_or_else(|| {
+            EngineError::Unsupported(format!("no engine {id}: this app holds {}", self.ids().join(", ")))
+        })?;
+        engine
+            .live()
+            .ok_or_else(|| EngineError::Unsupported(format!("the engine {id} cannot connect to a source")))
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Mutex;
+
     use super::*;
 
     /// An engine of the test's own, so shared code is tried on engines it does not name.
     struct Test {
         id: &'static str,
         namespace: &'static str,
+    }
+
+    /// An engine of the test's own with a live part: its saved connections are rows in memory, each saying where its
+    /// secret is kept, and its probe opens a "connection" by asking the source's secrets for that one.
+    struct Connecting {
+        rows: Vec<(Uuid, Kept)>,
+    }
+
+    impl Connecting {
+        /// What signing in to a source does here: the secret asked for where its row (or its address) says.
+        async fn sign_in(&self, source: &Source) -> Result<SecretString, EngineError> {
+            match &source.location {
+                Location::Saved(id) => {
+                    let kept = self
+                        .rows
+                        .iter()
+                        .find(|(row, _)| row == id)
+                        .map(|(_, kept)| kept)
+                        .ok_or_else(|| EngineError::Source(format!("no connection {id}")))?;
+                    source.secrets.secret(Some(*id), kept).await
+                }
+                Location::Address {
+                    password: Some(kept), ..
+                } => source.secrets.secret(None, kept).await,
+                Location::Address { password: None, .. } => Ok(SecretString::from("")),
+            }
+        }
+    }
+
+    #[async_trait]
+    impl Engine for Connecting {
+        fn id(&self) -> &'static str {
+            "connecting"
+        }
+        fn namespace(&self) -> &'static str {
+            "engine_connecting"
+        }
+        async fn probe(&self, _: &Store, source: &Source) -> Result<Probe, EngineError> {
+            let secret = self.sign_in(source).await?;
+            Ok(Probe {
+                version: "1".into(),
+                flavor: "connecting".into(),
+                identity: None,
+                // what the secret let it sign in as, so the test sees which secret it was given
+                account: secret.expose_secret().to_string(),
+            })
+        }
+        async fn import(
+            &self,
+            _: &Store,
+            _: &Source,
+            _: &ReadScope,
+            _: &dyn ReadProgress,
+            _: Uuid,
+            _: Uuid,
+        ) -> Result<ImportReport, EngineError> {
+            Err(EngineError::Unsupported("a test engine reads nothing".into()))
+        }
+        async fn write(&self, _: &Store, _: Uuid) -> Result<String, EngineError> {
+            Err(EngineError::Unsupported("a test engine writes nothing".into()))
+        }
+        async fn write_object(&self, _: &Store, _: Uuid, _: Uuid) -> Result<String, EngineError> {
+            Err(EngineError::Unsupported("a test engine writes nothing".into()))
+        }
+        async fn write_objects(&self, _: &Store, _: Uuid) -> Result<BTreeMap<Uuid, String>, EngineError> {
+            Err(EngineError::Unsupported("a test engine writes nothing".into()))
+        }
+        async fn read_links(&self, _: &Store, _: Uuid) -> Result<Vec<BodyLink>, EngineError> {
+            Err(EngineError::Unsupported("a test engine reads nothing".into()))
+        }
+        fn arrow_type(&self, _: &str) -> Mapped {
+            Mapped {
+                data_type: DataType::Utf8,
+                fidelity: Fidelity::Exact,
+            }
+        }
+        fn live(&self) -> Option<&dyn Live> {
+            Some(self)
+        }
+    }
+
+    #[async_trait]
+    impl Live for Connecting {
+        fn connection_fields(&self) -> Vec<ConnectionField> {
+            Vec::new()
+        }
+        async fn save(
+            &self,
+            _: &Store,
+            _: Option<Uuid>,
+            _: &str,
+            _: Option<&str>,
+            _: &[FieldValue],
+        ) -> Result<Uuid, EngineError> {
+            Err(EngineError::Unsupported("a test engine saves nothing".into()))
+        }
+        async fn saved(&self, _: &Store, _: &[Uuid]) -> Result<Vec<SavedConnection>, EngineError> {
+            Ok(Vec::new())
+        }
+        async fn remove(&self, _: &Store, _: Uuid) -> Result<Vec<String>, EngineError> {
+            Ok(Vec::new())
+        }
+        async fn test(&self, _: &Store, _: &Source) -> Vec<TestStep> {
+            completed(Vec::new())
+        }
+        async fn inventory(&self, _: &Store, _: &Source) -> Result<Inventory, EngineError> {
+            Ok(Inventory::default())
+        }
+        fn read_steps(&self, _: &str) -> Vec<ReadStepDecl> {
+            Vec::new()
+        }
+        fn limits(&self, _: usize) -> Vec<String> {
+            Vec::new()
+        }
+    }
+
+    /// The app's keeping, for a test: a secret per (connection, place), and every ask recorded.
+    #[derive(Default)]
+    struct Recorded {
+        kept: Vec<(Option<Uuid>, Kept, &'static str)>,
+        asked: Mutex<Vec<(Option<Uuid>, Kept)>>,
+    }
+
+    #[async_trait]
+    impl Secrets for Recorded {
+        async fn secret(&self, connection: Option<Uuid>, kept: &Kept) -> Result<SecretString, EngineError> {
+            if let Ok(mut asked) = self.asked.lock() {
+                asked.push((connection, kept.clone()));
+            }
+            self.kept
+                .iter()
+                .find(|(c, k, _)| *c == connection && k == kept)
+                .map(|(_, _, s)| SecretString::from(*s))
+                .ok_or_else(|| EngineError::Source("no such secret".into()))
+        }
+    }
+
+    /// A store whose server is never reached: the test engine asks it nothing.
+    fn unreached_store() -> Store {
+        Store::new(
+            schema_forge_store::Endpoint::new("127.0.0.1", 1),
+            schema_forge_store::Accounts::default(),
+        )
     }
 
     #[async_trait]
@@ -270,7 +475,15 @@ mod tests {
         async fn probe(&self, _: &Store, _: &Source) -> Result<Probe, EngineError> {
             Err(EngineError::Unsupported("a test engine reads nothing".into()))
         }
-        async fn import(&self, _: &Store, _: &Source, _: Uuid, _: Uuid) -> Result<ImportReport, EngineError> {
+        async fn import(
+            &self,
+            _: &Store,
+            _: &Source,
+            _: &ReadScope,
+            _: &dyn ReadProgress,
+            _: Uuid,
+            _: Uuid,
+        ) -> Result<ImportReport, EngineError> {
             Err(EngineError::Unsupported("a test engine reads nothing".into()))
         }
         async fn write(&self, _: &Store, _: Uuid) -> Result<String, EngineError> {
@@ -315,16 +528,145 @@ mod tests {
         assert!(registry.get("gamma").is_none());
     }
 
-    #[test]
-    fn a_source_s_debug_never_shows_its_password() {
+    #[tokio::test]
+    async fn a_source_s_debug_never_shows_its_secret() {
+        let id = Uuid::now_v7();
+        let kept = Kept::Keychain {
+            secret: "password".into(),
+        };
+        let secrets = Recorded {
+            kept: vec![(Some(id), kept.clone(), "hunter2-never-shown")],
+            ..Recorded::default()
+        };
         let source = Source {
-            url: "test://user@host:1".into(),
-            password: "hunter2-never-shown".into(),
-            tls: true,
+            location: Location::Saved(id),
+            secrets: Arc::new(secrets),
             connections: 4,
         };
-        let shown = format!("{source:?}");
-        assert!(!shown.contains("hunter2"), "{shown}");
-        assert!(shown.contains("test://user@host:1"), "{shown}");
+        let copy = source.clone();
+        // the source holds where its secret is kept, never the secret: neither it nor its clone prints one
+        for shown in [format!("{source:?}"), format!("{copy:?}"), format!("{source:#?}")] {
+            assert!(!shown.contains("hunter2"), "{shown}");
+            assert!(shown.contains(&id.to_string()), "{shown}");
+        }
+        // the secret itself, once asked for, prints redacted
+        let secret = source.secrets.secret(Some(id), &kept).await.expect("the secret");
+        let shown = format!("{secret:?}");
+        assert!(!shown.contains("hunter2") && shown.contains("REDACTED"), "{shown}");
+        // an address holds no password either: only where it is kept
+        let address = Source {
+            location: Location::Address {
+                address: "test://user@host:1".into(),
+                password: Some(Kept::Env {
+                    name: "TEST_PASSWORD".into(),
+                }),
+                tls: true,
+            },
+            secrets: Arc::new(EnvironmentSecrets),
+            connections: 1,
+        };
+        let shown = format!("{address:?}");
+        assert!(
+            shown.contains("test://user@host:1") && shown.contains("TEST_PASSWORD"),
+            "{shown}"
+        );
+    }
+
+    #[test]
+    fn an_engine_with_no_live_part_is_refused_by_name() {
+        let registry = Registry::new()
+            .with(Box::new(Test {
+                id: "files",
+                namespace: "engine_files",
+            }))
+            .with(Box::new(Connecting { rows: Vec::new() }));
+        let refused = registry
+            .live("files")
+            .err()
+            .expect("an engine with no live part is refused");
+        assert_eq!(
+            refused.to_string(),
+            "not supported: the engine files cannot connect to a source"
+        );
+        let missing = registry.live("gamma").err().expect("an engine not held is refused");
+        assert!(missing.to_string().contains("no engine gamma"), "{missing}");
+        assert!(registry.live("connecting").is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_source_s_secret_comes_from_the_place_its_connection_names_and_from_nowhere_else() {
+        let (env_kept, keychain_kept) = (Uuid::now_v7(), Uuid::now_v7());
+        let in_env = Kept::Env {
+            name: "SF_TEST_SECRET".into(),
+        };
+        let in_keychain = Kept::Keychain {
+            secret: "password".into(),
+        };
+        let engine = Connecting {
+            rows: vec![(env_kept, in_env.clone()), (keychain_kept, in_keychain.clone())],
+        };
+        // the app keeps a secret in each place for each connection: only the one the row names may be handed over
+        let secrets = Arc::new(Recorded {
+            kept: vec![
+                (Some(env_kept), in_env.clone(), "from-the-environment"),
+                (Some(env_kept), in_keychain.clone(), "wrong-place"),
+                (Some(keychain_kept), in_keychain.clone(), "from-the-keychain"),
+                (Some(keychain_kept), in_env.clone(), "wrong-place"),
+                (None, in_env.clone(), "the-harness's"),
+            ],
+            ..Recorded::default()
+        });
+        let store = unreached_store();
+        let source = |location| Source {
+            location,
+            secrets: secrets.clone(),
+            connections: 1,
+        };
+        let env_probe = engine
+            .probe(&store, &source(Location::Saved(env_kept)))
+            .await
+            .expect("signed in");
+        assert_eq!(env_probe.account, "from-the-environment");
+        let keychain_probe = engine
+            .probe(&store, &source(Location::Saved(keychain_kept)))
+            .await
+            .expect("signed in");
+        assert_eq!(keychain_probe.account, "from-the-keychain");
+        let address = Location::Address {
+            address: "test://user@host:1".into(),
+            password: Some(in_env.clone()),
+            tls: false,
+        };
+        assert_eq!(
+            engine.probe(&store, &source(address)).await.expect("signed in").account,
+            "the-harness's"
+        );
+        let asked = secrets.asked.lock().expect("the asks").clone();
+        assert_eq!(
+            asked,
+            vec![
+                (Some(env_kept), in_env),
+                (Some(keychain_kept), in_keychain.clone()),
+                (
+                    None,
+                    Kept::Env {
+                        name: "SF_TEST_SECRET".into()
+                    }
+                )
+            ],
+            "the engine asked only for the place each connection names"
+        );
+        // the harness's keeping reads the environment variable named, and refuses the keychain, which it does not read
+        let path = std::env::var("PATH").expect("PATH is set");
+        let read = EnvironmentSecrets
+            .secret(None, &Kept::Env { name: "PATH".into() })
+            .await
+            .expect("PATH");
+        assert_eq!(read.expose_secret(), path);
+        let refused = EnvironmentSecrets
+            .secret(None, &in_keychain)
+            .await
+            .expect_err("the keychain is refused");
+        assert!(refused.to_string().contains("keychain"), "{refused}");
     }
 }

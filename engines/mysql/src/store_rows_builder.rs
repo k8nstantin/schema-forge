@@ -1875,6 +1875,8 @@ mod tests {
                 collation_server: "utf8mb4_0900_ai_ci".into(),
                 lower_case_table_names: 0,
                 sql_mode: String::new(),
+                server_uuid: None,
+                current_user: "root@%".into(),
             },
             version: Version {
                 major: 8,
