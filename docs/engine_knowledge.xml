@@ -91,8 +91,8 @@
         where the probe cannot tell), minimum, maximum, where the value comes from, and the probe runs of SET GLOBAL, SET
         SESSION and SET PERSIST_ONLY</cell></row>
       <row><cell><c>k_privileges_at</c></cell><cell>static or dynamic, the context it applies to, what it allows</cell></row>
-      <row><cell><c>k_keywords_at</c></cell><cell>reserved or not: from INFORMATION_SCHEMA.KEYWORDS on 8.0 and later, from a probe
-        on 5.7, which has no such table</cell></row>
+      <row><cell><c>k_keywords_at</c></cell><cell>reserved or not: from INFORMATION_SCHEMA.KEYWORDS on 8.0 and later; 5.7 has no such
+        table, and its probe is not built yet, so 5.7 has no keyword facts</cell></row>
       <row><cell><c>k_functions_at</c>, <c>k_types_at</c></cell><cell>there or not, deprecated, and what changed</cell></row>
       <row><cell><c>k_charsets_at</c>, <c>k_collations_at</c></cell><cell>default collation, maximum bytes a character, pad
         attribute</cell></row>
