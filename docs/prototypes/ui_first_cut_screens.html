@@ -1,0 +1,726 @@
+<title>SchemaForge screens</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap">
+<style>
+/* VOICE work: a product's screens laid out for its owner to examine, one at a time
+   IDEA the app itself, each screen in a window frame, as it will ship
+   PICTURE the screen, large; around it only its name, its board and its actions
+   COLOUR the SchemaForge site's tokens, light and dark, nothing else
+   TYPE Space Grotesk headings, system text, JetBrains Mono names
+   LAYOUT laptop: screen list left, screen right; phone: list on top, screen scrolls sideways */
+:root{color-scheme:light dark;
+--bg:light-dark(#F8F4FB,#1F062A);--surface:light-dark(#FFFFFF,#2A0F38);--raised:light-dark(#FBF8FD,#331545);
+--ink:light-dark(#1F062A,#FFFFFF);--ink2:light-dark(#3B2447,#E3D6EC);--muted:light-dark(#6B5A74,#ADACAC);--line:light-dark(#E3D9EA,#45285A);
+--accent:light-dark(#9500BF,#CC66FF);--accent-soft:light-dark(#F3E3FA,#3C1452);--engine:light-dark(#0E7C86,#4FD1C5);--engine-soft:light-dark(#DDF2F3,#123B3B);
+--log:light-dark(#8A5A00,#E8B04A);--log-soft:light-dark(#FBF0DA,#33270F);--crit:light-dark(#B42318,#F97066);--crit-soft:light-dark(#FDECEA,#3A1A18);
+--on-accent:light-dark(#FFFFFF,#1F062A);
+--head:"Space Grotesk",system-ui,sans-serif;--sans:system-ui,-apple-system,"Segoe UI",Arial,sans-serif;--mono:"JetBrains Mono",ui-monospace,Menlo,monospace}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--sans);overflow-x:clip}
+a{color:var(--accent)}
+.page{display:grid;grid-template-columns:260px minmax(0,1fr);gap:24px;padding-block:24px 48px;padding-left:max(3vw,16px,env(safe-area-inset-left,0px));padding-right:max(3vw,16px,env(safe-area-inset-right,0px))}
+.nav{position:sticky;top:16px;align-self:start;display:flex;flex-direction:column;gap:14px}
+.nav h1{margin:0;font:700 26px/1.1 var(--head);letter-spacing:-.02em}
+.nav p{margin:0;color:var(--muted);font-size:14px}
+.grp{display:flex;flex-direction:column;gap:2px}
+.grp b{font:600 13px var(--head);color:var(--muted);padding:6px 10px 2px}
+.grp a{display:flex;gap:8px;padding:6px 10px;border-radius:8px;color:var(--ink);text-decoration:none;font-size:14px}
+.grp a span{color:var(--muted);font:500 12px var(--mono);width:22px;flex-shrink:0;padding-top:2px}
+.grp a:hover{background:var(--accent-soft)}
+.grp a[aria-current]{background:#9500BF;color:#FFFFFF}.grp a[aria-current] span{color:#FFFFFF}
+.view{display:flex;flex-direction:column;gap:14px}
+.cap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;align-items:end}
+.cap h2{margin:0;font:700 30px/1.1 var(--head);letter-spacing:-.02em}
+.cap .meta{color:var(--muted);font-size:14px}
+.steps{display:flex;gap:8px}
+.steps button{font:600 14px var(--sans);padding:8px 14px;border-radius:9px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer;min-height:40px}
+.notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.notes div{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px;font-size:14px}
+.notes h3{margin:0 0 4px;font:600 14px var(--head)}
+.notes ul{margin:0;padding-left:18px}
+.pending{display:inline-block;font:600 12px var(--sans);color:var(--log);background:var(--log-soft);border-radius:6px;padding:1px 8px;margin-left:6px}
+.win{overflow-x:auto;border:1px solid var(--line);border-radius:14px;background:var(--surface);box-shadow:0 1px 0 var(--line)}
+.chrome{display:flex;gap:6px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--raised);min-width:1120px}
+.chrome i{width:10px;height:10px;border-radius:50%;background:var(--line)}
+.chrome code{margin-left:10px;font:12px var(--mono);color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:2px 10px}
+.screen{display:none}.screen.on{display:block}
+/* the app */
+.app{min-width:1120px;min-height:640px;background:var(--bg);color:var(--ink);display:flex;flex-direction:column}
+.bar{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 24px;border-bottom:1px solid var(--line);background:var(--surface)}
+.brand{display:flex;align-items:center;gap:10px;font:700 19px var(--head);color:var(--ink)}
+.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.col{display:flex;flex-direction:column;gap:10px}
+.btn{display:inline-flex;align-items:center;gap:6px;font:600 14px/1 var(--sans);padding:11px 16px;border-radius:10px;border:1.5px solid #9500BF;background:#9500BF;color:#FFFFFF}
+.btn.out{background:transparent;color:var(--ink);border-color:var(--line)}
+.hero{background:linear-gradient(160deg,#1F062A 0%,#2A0838 55%,#3A0A4D 100%);color:#FFFFFF;border-radius:18px;padding:40px 32px 34px;position:relative;overflow:hidden;display:flex;flex-direction:column;gap:10px}
+.hero::after{content:"";position:absolute;right:-120px;top:-120px;width:420px;height:420px;border-radius:50%;background:radial-gradient(closest-side,rgba(204,102,255,.35),transparent);pointer-events:none}
+.hero .eyebrow{font:500 12px/1.4 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:#CC66FF}
+.hero .h1{color:#FFFFFF;font-size:44px}
+.hero p{margin:0;color:#E3D6EC;font-size:17px;max-width:62ch}
+.hero .btn.out{color:#FFFFFF;border-color:rgba(255,255,255,.35);position:relative;z-index:1}
+.hero .btn{position:relative;z-index:1}
+.btn.warn{background:var(--crit);border-color:var(--crit);color:#fff}
+.btn.sm{padding:5px 11px;font-size:13px}
+.tag{display:inline-block;font:600 12px var(--sans);padding:2px 8px;border-radius:6px;background:var(--accent-soft);color:var(--accent)}
+.tag.eng{background:var(--engine-soft);color:var(--engine)}
+.tag.log{background:var(--log-soft);color:var(--log)}
+.tag.crit{background:var(--crit-soft);color:var(--crit)}
+.mono{font-family:var(--mono)}
+.muted{color:var(--muted)}
+.small{font-size:13px}
+.main{padding:28px 36px 40px;display:flex;flex-direction:column;gap:20px;flex:1}
+.h1{margin:0;font:700 36px/1.1 var(--head);letter-spacing:-.02em}
+.h2{margin:0;font:700 22px/1.2 var(--head)}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:18px 20px}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.list{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--surface)}
+.li{display:grid;align-items:center;gap:14px;padding:12px 16px;border-top:1px solid var(--line)}
+.li:first-child{border-top:0}
+.li.head{background:var(--raised);font:600 12px var(--sans);color:var(--muted)}
+.field{display:flex;flex-direction:column;gap:5px;font-size:13px;color:var(--muted)}
+.input{font:15px var(--mono);color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:9px 12px}
+.pick{border:1px solid var(--line);border-radius:12px;padding:14px 16px;background:var(--surface);display:flex;flex-direction:column;gap:4px}
+.pick.sel{border:2px solid var(--accent);background:var(--accent-soft)}
+.wiz{display:flex;gap:6px}
+.wiz span{font:600 13px var(--sans);padding:6px 12px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+.wiz span.done{color:var(--ink)}.wiz span.now{background:#9500BF;border-color:#9500BF;color:#FFFFFF}
+.tabs{display:flex;gap:4px;padding:4px;border-radius:12px;background:var(--raised);border:1px solid var(--line)}
+.tabs span{padding:7px 16px;border-radius:9px;font:600 14px var(--sans);color:var(--ink)}
+.tabs span.on{background:#9500BF;color:#FFFFFF}
+.kicker{font:500 10.5px/1.4 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.sname{font:700 26px var(--head);color:var(--ink)}
+.side{width:240px;flex-shrink:0;border-right:1px solid var(--line);background:var(--surface);padding:14px 10px;display:flex;flex-direction:column;gap:2px}
+.side .it{padding:5px 10px;border-radius:7px;font:13px var(--mono)}
+.side .it.on{background:var(--accent-soft);box-shadow:inset 3px 0 0 var(--accent)}
+.nsh{font:700 18px var(--head);color:var(--accent);padding:8px 10px 2px}
+.step5{display:grid;grid-template-columns:28px 120px minmax(0,1fr);gap:12px;align-items:baseline;padding:9px 0;border-top:1px solid var(--line)}
+.dot{width:12px;height:12px;border-radius:50%;display:inline-block}
+.pass{background:var(--engine)}.warnd{background:var(--log)}.faild{background:var(--crit)}.skipd{background:var(--line)}
+.point{display:flex;align-items:center;gap:8px;padding:5px 6px 5px 12px;border-radius:10px;border:1px solid var(--log);background:var(--log-soft);font:13px var(--mono);color:var(--log)}
+.sql{font:13px/1.7 var(--mono);background:var(--raised);border:1px solid var(--line);border-radius:12px;padding:16px 18px;white-space:pre;overflow-x:auto;color:var(--ink2)}
+.sql b{color:var(--accent);font-weight:600}
+.dlg{position:absolute;inset:0;background:color-mix(in srgb,var(--ink) 35%,transparent);display:flex;align-items:center;justify-content:center}
+svg text{font-family:var(--sans)}
+.toast{position:absolute;left:24px;bottom:20px;display:flex;align-items:center;gap:14px;padding:10px 12px 10px 16px;border-radius:12px;background:#1F062A;color:#FFFFFF;font-size:14px;box-shadow:0 6px 24px rgba(31,6,42,.25)}
+.toast .btn{padding:7px 12px}
+.menu{position:absolute;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:6px;display:flex;flex-direction:column;min-width:260px;box-shadow:0 10px 30px rgba(31,6,42,.18);z-index:2}
+.menu span{padding:8px 12px;border-radius:8px;font-size:14px}
+.menu span.hl{background:var(--accent-soft)}
+.menu hr{border:0;border-top:1px solid var(--line);margin:4px 0;width:100%}
+.danger{color:var(--crit)}
+@media(max-width:860px){.page{grid-template-columns:minmax(0,1fr)}.nav{position:static}.grp{flex-direction:row;flex-wrap:wrap}.grp b{width:100%}}
+@media(prefers-reduced-motion:reduce){.spin{animation:none!important}}
+@keyframes turn{to{transform:rotate(360deg)}}
+.spin{transform-box:fill-box;transform-origin:center;animation:turn 6s linear infinite}
+</style>
+
+<div class="page">
+<nav class="nav" aria-label="Screens">
+  <h1>SchemaForge screens</h1>
+  <p>The UI's first cut, every screen, in the site's colours. Schemas, tables and SQL are the repository's MySQL 8.0 sample; the connections, extracts, timings, the refunds schema and the dashed outside name are examples.</p>
+  <div class="grp"><b>Entering</b>
+    <a href="#home"><span>01</span>Home</a>
+    <a href="#delete"><span>02</span>Delete a schema</a>
+    <a href="#schema-sql"><span>03</span>The schema's SQL</a></div>
+  <div class="grp"><b>New schema</b>
+    <a href="#new"><span>04</span>From scratch or from a source</a>
+    <a href="#scratch"><span>05</span>From scratch: name and type</a>
+    <a href="#source"><span>06</span>From a source: the connection</a>
+    <a href="#choose"><span>07</span>What to extract</a>
+    <a href="#extract"><span>08</span>Extracting</a>
+    <a href="#failed"><span>09</span>An extract that failed</a>
+    <a href="#refused"><span>10</span>An extract refused</a></div>
+  <div class="grp"><b>Connections</b>
+    <a href="#connections"><span>11</span>Connections</a>
+    <a href="#conn-add"><span>12</span>Add a connection</a>
+    <a href="#conn-test"><span>13</span>Test a connection</a></div>
+  <div class="grp"><b>A schema open</b>
+    <a href="#tables"><span>14</span>Tables</a>
+    <a href="#categories"><span>15</span>Categories</a>
+    <a href="#table"><span>16</span>Table: links and columns</a>
+    <a href="#definition"><span>17</span>Table: definition</a>
+    <a href="#impact"><span>18</span>Table: impact</a>
+    <a href="#map"><span>19</span>Map</a>
+    <a href="#live"><span>20</span>Changed elsewhere</a></div>
+  <div class="grp"><b>Building</b>
+    <a href="#empty"><span>21</span>An empty schema</a>
+    <a href="#build"><span>22</span>Build a table</a>
+    <a href="#edit"><span>23</span>Edit a table, undo</a></div>
+</nav>
+
+<main class="view">
+  <div class="cap"><div><h2 id="cap-title"></h2><div class="meta" id="cap-meta"></div></div>
+    <div class="steps"><button type="button" id="prev">Previous</button><button type="button" id="next">Next</button></div></div>
+  <div class="notes" id="cap-notes"></div>
+  <div class="win">
+    <div class="chrome"><i></i><i></i><i></i><code id="addr"></code></div>
+
+<!-- 01 HOME -->
+<section class="screen" id="s-home" data-title="Home" data-board="1 · Home, without its Rules card" data-addr="http://127.0.0.1:7410/#/"
+ data-do="Open a schema: click its row|Find: by name; filter by engine|Watch: an extract still running, on its row|Extract again: a failed extract, same choice|⋯ on a row: Copy the schema's SQL, Delete|New schema, Connections: in the band" data-not="the Rules card, the agent band's rule steps">
+<div class="app">
+  <div class="bar"><div class="brand"><svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="6" fill="#1F062A"/><g fill="none" stroke="#CC66FF" stroke-width="1.5"><rect x="6" y="7" width="20" height="18" rx="2"/><line x1="6" y1="12" x2="26" y2="12"/><line x1="13" y1="12" x2="13" y2="25" opacity=".6"/></g><rect x="6.75" y="7.75" width="18.5" height="4" rx="1.2" fill="#9500BF"/></svg>SchemaForge</div>
+    <span></span></div>
+  <div class="main">
+    <div class="hero"><span class="eyebrow">2 schemas · 2 connections</span><h1 class="h1">What do you want to work on?</h1><p>Open a schema, build one from scratch, or extract one from a database you can reach.</p><div class="row"><span class="btn">+ New schema</span><span class="btn out">Connections</span></div></div>
+    <div class="grid2">
+      <div class="card col"><span class="h2">New schema</span><span class="muted">From scratch: name it and pick its engine. From a source: connect, choose what to extract, and watch it come in.</span><div class="row"><span class="btn">From scratch</span><span class="btn out">From a source</span></div></div>
+      <div class="card col"><span class="h2">Connections</span><span class="muted">2 saved · the database servers schemas are extracted from. Passwords stay in your keychain.</span><div class="row"><span class="btn out">Manage connections</span></div></div>
+    </div>
+    <div class="col" style="position:relative"><div class="row" style="justify-content:space-between"><span class="h2">Your schemas</span><span class="row"><span class="input" style="width:260px;font-family:var(--sans);font-size:14px;padding:7px 12px">Find a schema</span><span class="btn sm">All</span><span class="btn out sm">MySQL</span><span class="btn out sm">PostgreSQL</span></span></div>
+      <div class="list">
+        <div class="li head" style="grid-template-columns:2.2fr 1fr 1.4fr 1fr 1.2fr 150px"><span>Schema</span><span>Engine</span><span>Holds</span><span>Touched</span><span>From</span><span></span></div>
+        <div class="li" style="grid-template-columns:2.2fr 1fr 1.4fr 1fr 1.2fr 150px;background:var(--accent-soft)"><span class="col" style="gap:0"><b class="mono">shop_from_prod</b><span class="small" style="color:var(--accent)">Extracting · step 4 of 5, the definitions</span></span><span><span class="tag eng">MySQL 8.0</span></span><span class="muted">coming in</span><span class="muted">now</span><span class="mono small">prod-replica</span><span class="row" style="justify-content:flex-end"><span class="btn sm">Watch</span></span></div>
+        <div class="li" style="grid-template-columns:2.2fr 1fr 1.4fr 1fr 1.2fr 150px"><span class="col" style="gap:0"><b class="mono">sample-mysql-8.0</b><span class="muted small">the repository's every-object sample</span></span><span><span class="tag eng">MySQL 8.0</span></span><span>18 tables, 2 views, 2 routines</span><span class="muted">preloaded</span><span class="muted">sample</span><span class="row" style="justify-content:flex-end"><span class="btn out sm" aria-label="More">⋯</span></span></div>
+        <div class="li" style="grid-template-columns:2.2fr 1fr 1.4fr 1fr 1.2fr 150px"><span class="col" style="gap:0"><b class="mono">your schema</b><span class="muted small">private, on this machine only</span></span><span><span class="tag eng">MySQL</span></span><span>2,608 objects</span><span class="muted">preloaded</span><span class="muted">sample</span><span class="row" style="justify-content:flex-end"><span class="btn out sm" aria-label="More">⋯</span></span></div>
+        <div class="li" style="grid-template-columns:2.2fr 1fr 1.4fr 1fr 1.2fr 150px"><span class="col" style="gap:0"><b class="mono">orders_live</b><span class="small" style="color:var(--crit)">Failed at step 4: SHOW CREATE VIEW refused for reporter@10.0.0.12 on shop.active_customers</span></span><span><span class="tag eng">MySQL 8.0</span></span><span class="muted">nothing</span><span class="muted">4 min ago</span><span class="mono small">prod-replica</span><span class="row" style="justify-content:flex-end"><span class="btn out sm">Extract again</span><span class="btn out sm" aria-label="More">⋯</span></span></div>
+      </div>
+      <div class="menu" style="right:16px;top:150px"><span class="hl">Copy the schema's SQL</span><span>Open in Tables</span><hr><span class="danger">Delete sample-mysql-8.0…</span></div>
+      <span class="muted small">Click a row to open it. The ⋯ menu is shown open on sample-mysql-8.0.</span>
+    </div>
+  </div>
+</div></section>
+
+<!-- 02 DELETE -->
+<section class="screen" id="s-delete" data-title="Delete a schema" data-board="none: a confirm over Home" data-addr="http://127.0.0.1:7410/#/"
+ data-do="From a row's ⋯ on Home, or the schema menu in the canvas|Delete: the schema and its whole history go, after typing its name|Cancel" data-not="undo after delete: it is the one change that cannot be undone, so it asks for the name">
+<div class="app" style="position:relative">
+  <div class="bar"><div class="brand">SchemaForge</div><span class="btn">+ New schema</span></div>
+  <div class="main" style="opacity:.35"><h1 class="h1">What do you want to work on?</h1><div class="card" style="height:220px"></div></div>
+  <div class="dlg"><div class="card col" style="width:520px;gap:14px">
+    <span class="h2">Delete orders_live?</span>
+    <span class="muted">The schema, every turn of its history and its extract record go. The connection it came from stays. This cannot be undone.</span>
+    <label class="field">Type the schema's name to delete it<span class="input">orders_live</span></label>
+    <div class="row" style="justify-content:flex-end"><span class="btn out">Cancel</span><span class="btn warn">Delete orders_live</span></div>
+  </div></div>
+</div></section>
+
+<!-- SCHEMA SQL -->
+<section class="screen" id="s-schema-sql" data-title="The schema's SQL" data-board="none: a panel over the canvas" data-addr="http://127.0.0.1:7410/#/sample-mysql-8.0/tables"
+ data-do="From a row's ⋯ on Home, or the schema menu in the canvas|Copy: the whole schema as its engine writes it, every database and object in order|Close" data-not="writing it to a server (that is editing's, o8)">
+<div class="app" style="position:relative">
+  <div class="bar"><div class="row" style="gap:14px"><span class="brand" style="font-size:17px">SchemaForge</span><span class="muted">/</span><span class="col" style="gap:0"><span class="kicker">schema</span><span class="sname">sample-mysql-8.0 ▾</span></span><span class="tag eng">MySQL 8.0</span></div>
+    <div class="tabs"><span class="on">Tables</span><span>Categories</span><span>Table</span><span>Map</span></div><span class="muted small">18 tables · 57 columns</span></div>
+  <div class="main" style="opacity:.3"><div class="card" style="height:300px"></div></div>
+  <div class="dlg" style="align-items:stretch;justify-content:flex-end"><div class="card col" style="width:640px;border-radius:0;gap:12px">
+    <div class="row" style="justify-content:space-between"><span class="col" style="gap:0"><span class="kicker">the schema's SQL</span><span class="h2">sample-mysql-8.0</span></span><span class="row"><span class="btn">Copy all</span><span class="btn out">Close</span></span></div>
+    <span class="muted small">3 databases · 18 tables · 2 views · 1 procedure · 1 function · 3 triggers · 2 events</span>
+<div class="sql" style="flex:1"><b>CREATE DATABASE</b> `shop` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+<b>CREATE DATABASE</b> `legacy` CHARACTER SET latin1 COLLATE latin1_swedish_ci;
+<b>USE</b> `shop`;
+
+<b>CREATE TABLE</b> `customers` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT COMMENT 'the customer',
+  `email` varchar(191) NOT NULL,
+  …
+) ENGINE=InnoDB AUTO_INCREMENT=1001 … COMMENT='who buys';
+
+<b>CREATE TABLE</b> `orders` (
+  …</div>
+  </div></div>
+</div></section>
+
+<!-- 03 NEW -->
+<section class="screen" id="s-new" data-title="New schema: from scratch or from a source" data-board="2 · New schema, its first panel" data-addr="http://127.0.0.1:7410/#/new"
+ data-do="From scratch: goes to 05|From a source: goes to 06|Cancel: back to Home" data-not="a dump file, rules, the agent step">
+<div class="app">
+  <div class="bar"><div class="brand">SchemaForge</div><span class="btn out sm">Cancel</span></div>
+  <div class="main" style="max-width:980px">
+    <h1 class="h1" style="font-size:34px">New schema</h1>
+    <div class="grid2">
+      <div class="pick sel" style="padding:22px"><span class="h2">From scratch</span><span class="muted">Name it, pick the engine and its version. It opens empty, ready for its first table.</span><span class="small mono" style="color:var(--accent)">Name · Type · Create</span></div>
+      <div class="pick" style="padding:22px"><span class="h2">From a source</span><span class="muted">Connect to a database server, choose what to extract, and watch it come in. The version is read from the server.</span><span class="small mono muted">Name · Connection · What to extract · Extract</span></div>
+    </div>
+    <div class="row"><span class="btn">Continue</span></div>
+  </div>
+</div></section>
+
+<!-- 04 SCRATCH -->
+<section class="screen" id="s-scratch" data-title="From scratch: name and type" data-board="2 · New schema, Name and Type panels" data-addr="http://127.0.0.1:7410/#/new"
+ data-do="Name: a taken name is refused here|Engine, then version, then flavour, as the store declares them|Create: opens the empty schema (21)" data-not="rules, the agent step">
+<div class="app">
+  <div class="bar"><div class="brand">SchemaForge</div><span class="btn out sm">Cancel</span></div>
+  <div class="main" style="max-width:1040px">
+    <div class="row" style="justify-content:space-between"><h1 class="h1" style="font-size:34px">New schema, from scratch</h1><div class="wiz"><span class="done">1 Name</span><span class="now">2 Type</span><span>3 Create</span></div></div>
+    <label class="field">Name<span class="input">refunds</span><span class="small">Letters, digits and _ ; it is how you and the agent refer to it: @schema:refunds</span></label>
+    <div class="col"><span class="kicker">Engine</span><div class="grid3">
+      <div class="pick sel"><b>MySQL</b><span class="muted small">5.7 to 9.7 and its flavours</span><span class="tag" style="align-self:start">Selected</span></div>
+      <div class="pick" style="opacity:.5"><b>PostgreSQL</b><span class="muted small">comes with engine_postgresql</span></div>
+      <div class="pick" style="opacity:.5"><b>Iceberg</b><span class="muted small">comes with engine_iceberg</span></div></div></div>
+    <div class="grid2">
+      <div class="col"><span class="kicker">Version</span><div class="row"><span class="btn out sm">5.7</span><span class="btn sm">8.0</span><span class="btn out sm">8.4</span><span class="btn out sm">9.7</span></div></div>
+      <div class="col"><span class="kicker">Flavour</span><div class="row"><span class="btn sm">MySQL</span><span class="btn out sm">Percona Server</span><span class="btn out sm">Amazon RDS</span><span class="btn out sm">Amazon Aurora</span><span class="btn out sm">Cloud SQL</span></div><span class="muted small">What a flavour refuses is checked as you build: a MyISAM table on Cloud SQL is refused.</span></div>
+    </div>
+    <div class="card row" style="justify-content:space-between"><span><b class="mono">refunds</b> · MySQL 8.0 · MySQL · empty</span><span class="btn">Create refunds</span></div>
+  </div>
+</div></section>
+
+<!-- 05 SOURCE -->
+<section class="screen" id="s-source" data-title="From a source: the connection" data-board="2 · New schema, re-cut: Name, Connection" data-addr="http://127.0.0.1:7410/#/new"
+ data-do="Pick a saved connection, or add one here (12)|Test it here (13)|The version is detected, never picked|Next: what to extract (07)" data-not="choosing the version: it is read from the server">
+<div class="app">
+  <div class="bar"><div class="brand">SchemaForge</div><span class="btn out sm">Cancel</span></div>
+  <div class="main" style="max-width:1040px">
+    <div class="row" style="justify-content:space-between"><h1 class="h1" style="font-size:34px">New schema, from a source</h1><div class="wiz"><span class="done">1 Name</span><span class="now">2 Connection</span><span>3 What to extract</span><span>4 Extract</span></div></div>
+    <label class="field">Name<span class="input">shop_from_prod</span></label>
+    <div class="col"><span class="kicker">Extract from</span>
+      <div class="list">
+        <div class="li" style="grid-template-columns:28px 1.4fr 1fr 2fr 1.6fr"><span class="dot pass" style="width:16px;height:16px;border:3px solid var(--accent);background:var(--surface)"></span><b class="mono">prod-replica</b><span class="tag eng" style="justify-self:start">MySQL</span><span class="mono small">reporter@10.0.0.12:3306</span><span class="small"><span class="dot pass"></span> tested 10 min ago, 8.0.36</span></div>
+        <div class="li" style="grid-template-columns:28px 1.4fr 1fr 2fr 1.6fr"><span class="dot skipd" style="width:16px;height:16px"></span><b class="mono">local-docker</b><span class="tag eng" style="justify-self:start">MySQL</span><span class="mono small">root@127.0.0.1:3307</span><span class="small"><span class="dot warnd"></span> passed with a warning: TLS off</span></div>
+      </div>
+      <div class="row"><span class="btn out sm">+ Add a connection</span><span class="btn out sm">Test prod-replica</span></div></div>
+    <div class="card row" style="justify-content:space-between;border-color:var(--engine)"><span class="col" style="gap:2px"><span class="kicker">Detected from prod-replica</span><span><b>MySQL 8.0.36</b> · flavour MySQL · server uuid 3e11fa47-…</span></span><span class="muted small" style="max-width:420px">Read by the connection test's Version step; the extract checks it again first. You do not pick a version when extracting.</span></div>
+    <div class="row"><span class="btn out">Back</span><span class="btn">Next: what to extract</span></div>
+  </div>
+</div></section>
+
+<!-- 06 CHOOSE -->
+<section class="screen" id="s-choose" data-title="What to extract" data-board="none: in the boards' layout (decision read-scope, docs/live-mysql.xml)" data-addr="http://127.0.0.1:7410/#/new"
+ data-do="Everything, or Choose|Kinds: all ticked to start|Objects: by database, then by object, searchable, or a pattern|What each chosen object needs: listed with why, all ticked|Connections at once: 4|Extract: starts it (08), or says which extract holds the connection (10)" data-not="data, statistics, usage: definitions only">
+<div class="app">
+  <div class="bar"><div class="brand">SchemaForge</div><span class="btn out sm">Cancel</span></div>
+  <div class="main">
+    <div class="row" style="justify-content:space-between"><h1 class="h1" style="font-size:34px">What to extract from prod-replica</h1><div class="wiz"><span class="done">1 Name</span><span class="done">2 Connection</span><span class="now">3 What to extract</span><span>4 Extract</span></div></div>
+    <div class="row"><span class="btn out">Everything</span><span class="btn">Choose</span><span class="muted small">MySQL 8.0.36 · 3 databases · 18 tables, 2 views, 1 procedure, 1 function, 3 triggers, 2 events</span></div>
+    <div style="display:grid;grid-template-columns:240px minmax(0,1.3fr) minmax(0,1.4fr);gap:16px;align-items:start">
+      <div class="card col" style="gap:6px"><span class="kicker">Kinds</span>
+        <span>☑ Tables</span><span>☑ Views</span><span>☑ Procedures</span><span>☑ Functions</span><span>☑ Triggers</span><span>☑ Events</span><span>☐ Accounts and roles</span></div>
+      <div class="card col" style="gap:6px"><span class="kicker">Objects</span><span class="input" style="font-size:13px">Find, or a pattern: order%</span>
+        <b class="mono">shop</b>
+        <span class="mono small">☑ orders</span><span class="mono small">☑ order_lines</span><span class="mono small">☐ customers</span><span class="mono small">☐ products</span><span class="mono small muted">… 12 more</span>
+        <span class="mono small">☐ legacy · ☐ archive_ro</span></div>
+      <div class="card col" style="gap:8px"><span class="kicker">What they need</span>
+        <span class="small"><b class="mono">orders</b>: its foreign key <span class="mono">fk_orders_customer</span> refers to <b class="mono">customers</b> <span class="tag">☑ taken</span></span>
+        <span class="small"><b class="mono">order_lines</b>: its foreign key <span class="mono">fk_lines_order</span> refers to <b class="mono">orders</b> <span class="tag eng">chosen</span></span>
+        <span class="small"><b class="mono">orders</b>: its triggers <span class="mono">orders_before_insert</span>, <span class="mono">orders_before_insert_2</span> go with it</span>
+        <span class="small" style="padding:8px 10px;border:1px dashed var(--line);border-radius:8px">Untick <span class="mono">customers</span> and <span class="mono">fk_orders_customer</span> is kept by its name, drawn as a name outside the schema.</span>
+        <span class="row small"><span class="btn out sm">Tick all</span><span class="btn out sm">Untick all</span></span></div>
+    </div>
+    <div class="row" style="justify-content:space-between"><span class="row small">Connections at once <span class="input" style="padding:4px 10px">4</span><span class="muted">gentle on the server</span></span><span class="row"><span class="btn out">Back</span><span class="btn">Extract 3 tables, 2 triggers</span></span></div>
+  </div>
+</div></section>
+
+<!-- 07 EXTRACT -->
+<section class="screen" id="s-extract" data-title="Extracting" data-board="Reading the Source (docs/prototypes/read-screen.html)" data-addr="http://127.0.0.1:7410/#/read/0193f2c8-…"
+ data-do="Follows the extract live: each step's start and end on screen within a second|Open the schema, when stored|It is not cancelled once started" data-not="a cancel button (the spec has none)">
+<div class="app">
+  <div class="bar"><div class="brand">SchemaForge</div><span class="muted small">shop_from_prod · from prod-replica</span></div>
+  <div class="main">
+    <div class="row" style="justify-content:space-between"><h1 class="h1" style="font-size:34px">Extracting shop_from_prod</h1><span class="muted">step 4 of 5 · 61 statements · 2.4 s</span></div>
+    <div style="display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:20px">
+      <div class="card" style="padding:8px"><svg id="gears" viewBox="0 0 640 260" width="100%" height="260" role="img" aria-label="Five gears, one per step; the fourth turning"></svg></div>
+      <div class="card col" style="gap:8px"><span class="kicker">Now gathering</span><span class="h2">Definitions</span><span class="muted small">SHOW CREATE of each chosen object only, as many at once as the extract's connections</span>
+        <span class="kicker" style="margin-top:6px">Last statement sent</span><span class="sql" style="padding:8px 12px">SHOW CREATE TRIGGER `shop`.`orders_before_insert_2`</span>
+        <span class="kicker" style="margin-top:6px">Came back</span><span class="row small"><span class="tag">tables 3</span><span class="tag">triggers 2</span><span class="tag">foreign keys 2</span></span></div>
+    </div>
+    <div class="list">
+      <div class="li" style="grid-template-columns:28px 1.3fr 2.6fr 1fr 80px"><span class="dot pass"></span><b>1 The version</b><span class="muted small">MySQL 8.0.36, MySQL</span><span class="small">1 statement</span><span class="small muted">40 ms</span></div>
+      <div class="li" style="grid-template-columns:28px 1.3fr 2.6fr 1fr 80px"><span class="dot pass"></span><b>2 What it offers</b><span class="muted small">the catalog's tables this version has</span><span class="small">9 statements</span><span class="small muted">120 ms</span></div>
+      <div class="li" style="grid-template-columns:28px 1.3fr 2.6fr 1fr 80px"><span class="dot pass"></span><b>3 The inventory</b><span class="muted small">every name the server holds, the system databases left out</span><span class="small">14 statements</span><span class="small muted">310 ms</span></div>
+      <div class="li" style="grid-template-columns:28px 1.3fr 2.6fr 1fr 80px;background:var(--accent-soft)"><span class="dot" style="background:var(--accent)"></span><b>4 The definitions</b><span class="small">running · 5 of 7 objects</span><span class="small">37 statements</span><span class="small muted">1.9 s</span></div>
+      <div class="li" style="grid-template-columns:28px 1.3fr 2.6fr 1fr 80px"><span class="dot skipd"></span><b class="muted">5 Into the schema</b><span class="muted small">one turn, undoable</span><span class="small muted">waiting</span><span></span></div>
+    </div>
+    <span class="muted small">Limits in force: 4 connections, a 30 s timeout per statement, read only, nothing locked.</span>
+  </div>
+</div></section>
+
+<!-- 08 FAILED -->
+<section class="screen" id="s-failed" data-title="An extract that failed" data-board="Reading the Source, its failed end" data-addr="http://127.0.0.1:7410/#/read/0193f2c8-…"
+ data-do="Says where and why|Extract again: same choice, into this schema, which holds nothing|Home: it stays listed there with the same words">
+<div class="app">
+  <div class="bar"><div class="brand">SchemaForge</div><span class="muted small">orders_live · from prod-replica</span></div>
+  <div class="main">
+    <h1 class="h1" style="font-size:34px">The extract of orders_live failed</h1>
+    <div class="card col" style="border-color:var(--crit);background:var(--crit-soft)"><span class="kicker" style="color:var(--crit)">Where</span><b>Step 4, the definitions, at shop.active_customers</b>
+      <span class="kicker" style="color:var(--crit)">Why</span><span>The server refused <span class="mono">SHOW CREATE VIEW `shop`.`active_customers`</span>: the account <span class="mono">reporter@10.0.0.12</span> has no SHOW VIEW. The connection's test warned of it at the rights step.</span>
+      <span class="kicker" style="color:var(--crit)">What is left</span><span>orders_live holds nothing; nothing was half stored. Its turn was rejected.</span></div>
+    <div class="row"><span class="btn">Extract again</span><span class="btn out">Test prod-replica</span><span class="btn out">Home</span></div>
+    <div class="list">
+      <div class="li" style="grid-template-columns:28px 1.6fr 2.6fr"><span class="dot pass"></span><b>1 The version</b><span class="muted small">done</span></div>
+      <div class="li" style="grid-template-columns:28px 1.6fr 2.6fr"><span class="dot pass"></span><b>2 What it offers</b><span class="muted small">done</span></div>
+      <div class="li" style="grid-template-columns:28px 1.6fr 2.6fr"><span class="dot pass"></span><b>3 The inventory</b><span class="muted small">done</span></div>
+      <div class="li" style="grid-template-columns:28px 1.6fr 2.6fr"><span class="dot faild"></span><b>4 The definitions</b><span class="small" style="color:var(--crit)">failed at the first view</span></div>
+      <div class="li" style="grid-template-columns:28px 1.6fr 2.6fr"><span class="dot skipd"></span><b class="muted">5 Into the schema</b><span class="muted small">not reached</span></div>
+    </div>
+  </div>
+</div></section>
+
+<!-- REFUSED -->
+<section class="screen" id="s-refused" data-title="An extract refused" data-board="none: the foot of What to extract" data-addr="http://127.0.0.1:7410/#/new"
+ data-do="One line above Extract, naming the extract already running and from where|Watch it: goes to its read screen|Your choice stays as it was, to extract when that one ends" data-not="a queue: one extract per connection at a time, held by the database">
+<div class="app">
+  <div class="bar"><div class="brand">SchemaForge</div><span class="btn out sm">Cancel</span></div>
+  <div class="main">
+    <div class="row" style="justify-content:space-between"><h1 class="h1" style="font-size:34px">What to extract from prod-replica</h1><div class="wiz"><span class="done">1 Name</span><span class="done">2 Connection</span><span class="now">3 What to extract</span><span>4 Extract</span></div></div>
+    <div class="card" style="height:260px;opacity:.45"></div>
+    <div class="row" style="justify-content:space-between;padding:12px 16px;border-radius:12px;background:var(--log-soft);border:1px solid var(--log)"><span>prod-replica is already being extracted, into <b class="mono">shop_from_prod</b>, step 4 of 5. One extract per connection at a time.</span><span class="btn out sm">Watch it</span></div>
+    <div class="row" style="justify-content:flex-end"><span class="btn out">Back</span><span class="btn" style="opacity:.45">Extract 3 tables, 2 triggers</span></div>
+  </div>
+</div></section>
+
+<!-- 09 CONNECTIONS -->
+<section class="screen" id="s-connections" data-title="Connections" data-board="none: in the boards' layout (docs/live_database_connections.xml)" data-addr="http://127.0.0.1:7410/#/connections"
+ data-do="Add (12)|Edit: the same form, its saved values; a new password replaces the kept one|Test (13)|Remove: refused while an extract from it runs|Extract: goes to 07 with it picked" data-not="any secret, ever">
+<div class="app">
+  <div class="bar"><div class="brand">SchemaForge</div><div class="row"><span class="btn out sm">Home</span><span class="btn">+ Add a connection</span></div></div>
+  <div class="main">
+    <div class="col" style="gap:4px"><h1 class="h1" style="font-size:34px">Connections</h1><span class="muted">Where schemas are extracted from. A password is kept in your keychain or an environment variable, never here.</span></div>
+    <div class="list">
+      <div class="li head" style="grid-template-columns:1.3fr .8fr 1.8fr 1.6fr 1.2fr 2fr"><span>Name</span><span>Engine</span><span>Points to</span><span>Last test</span><span>Password</span><span></span></div>
+      <div class="li" style="grid-template-columns:1.3fr .8fr 1.8fr 1.6fr 1.2fr 2fr"><b class="mono">prod-replica</b><span class="tag eng" style="justify-self:start">MySQL</span><span class="mono small">reporter@10.0.0.12:3306</span><span class="small"><span class="dot warnd"></span> 10 min ago · 8.0.36 · rights warned</span><span class="small">keychain</span><span class="row"><span class="btn out sm">Test</span><span class="btn out sm">Edit</span><span class="btn sm">Extract</span><span class="btn out sm">Remove</span></span></div>
+      <div class="li" style="grid-template-columns:1.3fr .8fr 1.8fr 1.6fr 1.2fr 2fr"><b class="mono">local-docker</b><span class="tag eng" style="justify-self:start">MySQL</span><span class="mono small">root@127.0.0.1:3307</span><span class="small"><span class="dot warnd"></span> yesterday · 8.0.40 · TLS off</span><span class="small">env MYSQL_LOCAL_PW</span><span class="row"><span class="btn out sm">Test</span><span class="btn out sm">Edit</span><span class="btn sm">Extract</span><span class="btn out sm">Remove</span></span></div>
+    </div>
+    <span class="muted small">A variable is read as it was when SchemaForge started; one set later is seen after a restart.</span>
+  </div>
+</div></section>
+
+<!-- 10 CONN ADD -->
+<section class="screen" id="s-conn-add" data-title="Add a connection" data-board="none: the form is the engine's fields, in the boards' layout" data-addr="http://127.0.0.1:7410/#/connections"
+ data-do="Pick the engine first, then its form|A field shown only for one choice says so (the variable's name)|Save, then Test|A value refused is named by its field">
+<div class="app">
+  <div class="bar"><div class="brand">SchemaForge</div><span class="btn out sm">Cancel</span></div>
+  <div class="main" style="max-width:880px">
+    <h1 class="h1" style="font-size:34px">Add a connection</h1>
+    <div class="row"><span class="kicker">Engine</span><span class="btn sm">MySQL</span><span class="muted small">the same form serves MySQL, Percona Server, RDS, Aurora and Cloud SQL</span></div>
+    <div class="grid2">
+      <label class="field">Name<span class="input">prod-replica</span></label>
+      <label class="field">Comment<span class="input" style="font-family:var(--sans)">the reporting replica</span></label>
+      <label class="field">Host<span class="input">10.0.0.12</span></label>
+      <label class="field">Port<span class="input">3306</span><span class="small">or a socket path instead of host and port</span></label>
+      <label class="field">User<span class="input">reporter</span></label>
+      <label class="field">Password<span class="input">••••••••••</span><span class="row small"><span class="btn sm">Keychain</span><span class="btn out sm">Environment variable</span></span></label>
+      <label class="field">TLS<span class="row"><span class="btn out sm">Off</span><span class="btn out sm">Required</span><span class="btn sm">Verified</span></span><span class="small">Verified checks the certificate</span></label>
+      <label class="field">CA file<span class="input">~/certs/rds-combined-ca.pem</span><span class="small">only with Verified; empty means the web's roots</span></label>
+    </div>
+    <div class="row"><span class="btn">Save and test</span><span class="btn out">Save</span></div>
+  </div>
+</div></section>
+
+<!-- 11 CONN TEST -->
+<section class="screen" id="s-conn-test" data-title="Test a connection" data-board="none: the five steps (docs/live_database_connections.xml)" data-addr="http://127.0.0.1:7410/#/connections"
+ data-do="The five steps as they come, each with what it said|A failed step skips every step after it, saying why|The rights step names what the account cannot read; it never judges the account">
+<div class="app">
+  <div class="bar"><div class="brand">SchemaForge</div><span class="btn out sm">Close</span></div>
+  <div class="main" style="max-width:980px">
+    <div class="row" style="justify-content:space-between"><h1 class="h1" style="font-size:34px">Testing prod-replica</h1><span class="tag log">passed with warnings · 1.1 s</span></div>
+    <div class="card" style="padding:6px 20px">
+      <div class="step5" style="border-top:0"><span class="dot pass"></span><b>Reach</b><span class="small">10.0.0.12:3306 answered in 4 ms</span></div>
+      <div class="step5"><span class="dot pass"></span><b>Secure</b><span class="small">TLS 1.3, the certificate checked against rds-combined-ca.pem</span></div>
+      <div class="step5"><span class="dot pass"></span><b>Sign in</b><span class="small">signed in as reporter@10.0.0.12</span></div>
+      <div class="step5"><span class="dot pass"></span><b>Version</b><span class="small">MySQL 8.0.36, declared; server uuid 3e11fa47-71ca-11e1-9e33-c80aa9429562</span></div>
+      <div class="step5"><span class="dot warnd"></span><b>Rights</b><span class="small">This account cannot read view definitions (no SHOW VIEW): an extract that chooses a view fails at its definition. Everything else can be read.</span></div>
+    </div>
+    <span class="kicker">The same test with a wrong password</span>
+    <div class="card" style="padding:6px 20px">
+      <div class="step5" style="border-top:0"><span class="dot pass"></span><b>Reach</b><span class="small">answered in 4 ms</span></div>
+      <div class="step5"><span class="dot pass"></span><b>Secure</b><span class="small">TLS 1.3</span></div>
+      <div class="step5"><span class="dot faild"></span><b>Sign in</b><span class="small" style="color:var(--crit)">refused: access denied for reporter@10.0.0.12 (1045)</span></div>
+      <div class="step5"><span class="dot skipd"></span><b class="muted">Version</b><span class="small muted">skipped: not signed in</span></div>
+      <div class="step5"><span class="dot skipd"></span><b class="muted">Rights</b><span class="small muted">skipped: not signed in</span></div>
+    </div>
+  </div>
+</div></section>
+
+<!-- 12 TABLES -->
+<section class="screen" id="s-tables" data-title="Tables" data-board="Perspective · Tables" data-addr="http://127.0.0.1:7410/#/sample-mysql-8.0/tables"
+ data-do="Find by table or column name|Namespace chips|Sort by any head|Click a table: opens it (16)|1 to 4 switch perspectives; C copies what you point at" data-not="the Rules tab">
+<div class="app">
+  <div class="bar"><div class="row" style="gap:14px"><span class="brand" style="font-size:17px">SchemaForge</span><span class="muted">/</span><span class="col" style="gap:0"><span class="kicker">schema</span><span class="sname">sample-mysql-8.0 ▾</span></span><span class="tag eng">MySQL 8.0</span></div>
+    <div class="tabs"><span class="on">Tables</span><span>Categories</span><span>Table</span><span>Map</span></div><span class="muted small">18 tables · 57 columns</span></div>
+  <div class="main">
+    <div class="row"><span class="input" style="width:320px;font-family:var(--sans)">Find a table or column</span><span class="tag">shop · 16</span><span class="tag" style="background:transparent;border:1px solid var(--line);color:var(--ink)">legacy · 1</span><span class="tag" style="background:transparent;border:1px solid var(--line);color:var(--ink)">archive_ro · 1</span></div>
+    <div class="row" style="align-items:baseline"><span class="kicker">namespace</span><span style="font:700 24px var(--head);color:var(--accent)">shop</span><span class="muted">16 tables, 2 views</span></div>
+    <div class="list">
+      <div class="li head" style="grid-template-columns:2.4fr .8fr .8fr 1.2fr 1fr"><span>Table ▴</span><span>Columns</span><span>Engine</span><span>Partitioned</span><span>Links</span></div>
+      <div class="li" style="grid-template-columns:2.4fr .8fr .8fr 1.2fr 1fr"><span class="col" style="gap:0"><b class="mono">customers</b><span class="muted small">who buys</span></span><span>13</span><span class="small">InnoDB</span><span class="muted">no</span><span>4 in · 0 out</span></div>
+      <div class="li" style="grid-template-columns:2.4fr .8fr .8fr 1.2fr 1fr"><span class="col" style="gap:0"><b class="mono">orders</b><span class="muted small">2 triggers</span></span><span>4</span><span class="small">InnoDB</span><span class="muted">no</span><span>4 in · 1 out</span></div>
+      <div class="li" style="grid-template-columns:2.4fr .8fr .8fr 1.2fr 1fr"><b class="mono">order_lines</b><span>4</span><span class="small">InnoDB</span><span class="muted">no</span><span>0 in · 1 out</span></div>
+      <div class="li" style="grid-template-columns:2.4fr .8fr .8fr 1.2fr 1fr"><b class="mono">products</b><span>9</span><span class="small">InnoDB</span><span class="muted">no</span><span>0 · 0</span></div>
+      <div class="li" style="grid-template-columns:2.4fr .8fr .8fr 1.2fr 1fr"><b class="mono">sales</b><span>4</span><span class="small">InnoDB</span><span>range by YEAR(sold)</span><span>0 · 0</span></div>
+      <div class="li" style="grid-template-columns:2.4fr .8fr .8fr 1.2fr 1fr"><span class="col" style="gap:0"><b class="mono">archive_all</b><span class="muted small">merges archive_2019, archive_2020 (2 copies stacked)</span></span><span>2</span><span class="small">MRG_MyISAM</span><span class="muted">no</span><span>0 · 2 out</span></div>
+      <div class="li" style="grid-template-columns:2.4fr .8fr .8fr 1.2fr 1fr"><b class="mono">session_cache</b><span>2</span><span class="small">MEMORY</span><span class="muted">no</span><span>1 in · 0</span></div>
+      <div class="li" style="grid-template-columns:2.4fr .8fr .8fr 1.2fr 1fr"><span class="mono muted small">… 9 more: places, regions, events_log, keyed, audit_trail, export_rows, sink</span><span></span><span></span><span></span><span></span></div>
+    </div>
+  </div>
+</div></section>
+
+<!-- 13 CATEGORIES -->
+<section class="screen" id="s-categories" data-title="Categories" data-board="Perspective · Categories" data-addr="http://127.0.0.1:7410/#/sample-mysql-8.0/categories"
+ data-do="Namespaces, then families as cards|Click a table: opens it|Click a family: its drawing in Map" data-not="families invented: a namespace of 12 tables or fewer is one family; shop's names share no prefix, so it is one">
+<div class="app">
+  <div class="bar"><div class="row" style="gap:14px"><span class="brand" style="font-size:17px">SchemaForge</span><span class="muted">/</span><span class="col" style="gap:0"><span class="kicker">schema</span><span class="sname">sample-mysql-8.0 ▾</span></span><span class="tag eng">MySQL 8.0</span></div>
+    <div class="tabs"><span>Tables</span><span class="on">Categories</span><span>Table</span><span>Map</span></div><span class="muted small">3 namespaces · 3 families</span></div>
+  <div class="main">
+    <div class="row" style="align-items:baseline"><span class="kicker">namespace</span><span style="font:700 32px var(--head);color:var(--accent)">shop</span><span class="muted">16 tables</span></div>
+    <div class="grid2" style="align-items:start">
+      <div class="card col" style="border-top:4px solid var(--accent);gap:8px"><div class="row" style="justify-content:space-between"><span style="font:700 20px var(--head);color:var(--accent)">shop</span><span class="muted small">16 tables</span></div><span class="muted small">Ungrouped: the names share no prefix. Links: 2 foreign keys inside; 2 merged by archive_all.</span>
+        <div class="grid2 small mono" style="gap:2px 16px;border-top:1px solid var(--line);padding-top:8px"><span>customers <span class="muted">13</span></span><span>orders <span class="muted">4</span></span><span>order_lines <span class="muted">4</span></span><span>products <span class="muted">9</span></span><span>places <span class="muted">2</span></span><span>sales <span class="muted">4</span></span><span>regions <span class="muted">2</span></span><span>events_log <span class="muted">2</span></span><span>keyed <span class="muted">1</span></span><span>archive_all <span class="muted">2</span></span><span>session_cache <span class="muted">2</span></span><span>audit_trail <span class="muted">2</span></span><span>export_rows <span class="muted">2</span></span><span>sink <span class="muted">1</span></span></div></div>
+      <div class="col" style="gap:16px">
+        <div class="row" style="align-items:baseline"><span class="kicker">namespace</span><span style="font:700 32px var(--head);color:var(--accent)">legacy</span><span class="muted">1 table</span></div>
+        <div class="card col" style="border-top:4px solid var(--engine)"><span style="font:700 20px var(--head);color:var(--engine)">legacy</span><span class="mono small">notes <span class="muted">2</span></span></div>
+        <div class="row" style="align-items:baseline"><span class="kicker">namespace</span><span style="font:700 32px var(--head);color:var(--accent)">archive_ro</span><span class="muted">1 table · read only</span></div>
+        <div class="card col" style="border-top:4px solid var(--log)"><span style="font:700 20px var(--head);color:var(--log)">archive_ro</span><span class="mono small">frozen <span class="muted">1</span></span></div>
+      </div>
+    </div>
+  </div>
+</div></section>
+
+<!-- 14 TABLE -->
+<section class="screen" id="s-table" data-title="Table: links and columns" data-board="Perspective · Table" data-addr="http://127.0.0.1:7410/#/sample-mysql-8.0/table/orders"
+ data-do="The picker, by namespace|The link diagram on the stage: pan, zoom, hover lights a path|Click a table in the diagram: walks there|Click a column: points at it; C copies @orders.customer_id|Tabs: Columns, Definition, Impact|Edit: the table editor (23)|The schema's name in the bar: switch schema, Copy the schema's SQL, Delete">
+<div class="app">
+  <div class="bar"><div class="row" style="gap:14px"><span class="brand" style="font-size:17px">SchemaForge</span><span class="muted">/</span><span class="col" style="gap:0"><span class="kicker">schema</span><span class="sname">sample-mysql-8.0 ▾</span></span><span class="tag eng">MySQL 8.0</span></div>
+    <div class="tabs"><span>Tables</span><span>Categories</span><span class="on">Table</span><span>Map</span></div><span class="point">@orders.customer_id <span class="btn sm">Copy</span></span></div>
+  <div style="display:flex;flex:1">
+    <div class="side"><span class="input" style="font-size:13px;font-family:var(--sans);margin-bottom:6px">Find a table</span><span class="nsh">shop</span>
+      <span class="it">customers</span><span class="it">events_log</span><span class="it">keyed</span><span class="it on">orders</span><span class="it">order_lines</span><span class="it">places</span><span class="it">products</span><span class="it">regions</span><span class="it">sales</span><span class="it muted">… 7 more</span><span class="it muted">active_customers · view</span><span class="it muted">customer_totals · view</span><span class="nsh">legacy</span><span class="it">notes</span></div>
+    <div class="main" style="gap:14px">
+      <div class="row small"><span>sample-mysql-8.0</span><span class="muted">›</span><span class="tag">shop</span><span class="muted">›</span><span>shop</span><span class="muted">›</span><b>orders</b></div>
+      <div class="row" style="justify-content:space-between"><div class="row" style="align-items:baseline"><span style="font:700 32px var(--head)">orders</span><span class="muted">4 columns · InnoDB · 2 triggers</span></div><span class="btn out sm">Edit</span></div>
+      <div class="row" style="justify-content:space-between"><span class="kicker">How it links · 4 refer to it, it refers to 1</span><span class="muted small">Scroll to zoom, drag to pan, hover to trace</span></div>
+      <div class="card" style="padding:0;overflow:hidden"><svg id="links" viewBox="0 0 860 260" width="100%" height="260" role="img" aria-label="orders in the middle; order_lines, customer_totals, place_order and customer_spent on the left; customers on the right"></svg></div>
+      <div class="row"><span class="tabs"><span class="on">Columns · 4</span><span>Definition</span><span>Impact</span></span></div>
+      <div class="list">
+        <div class="li head" style="grid-template-columns:1.4fr 1.4fr .8fr 2fr"><span>Column</span><span>Type</span><span>Null</span><span>Description</span></div>
+        <div class="li" style="grid-template-columns:1.4fr 1.4fr .8fr 2fr"><span class="mono"><svg width="14" height="14" viewBox="0 0 16 16" role="img" aria-label="primary key" style="vertical-align:-2px;margin-right:4px"><circle cx="5" cy="8" r="3.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8.2 8H15M12.5 8v3M14.5 8v2" stroke="currentColor" stroke-width="1.6" fill="none"/></svg>id</span><span class="mono" style="color:var(--accent)">bigint auto_increment</span><span class="small muted">not null</span><span class="small muted">primary key</span></div>
+        <div class="li" style="grid-template-columns:1.4fr 1.4fr .8fr 2fr;background:var(--log-soft)"><span class="mono" style="color:var(--log)">customer_id</span><span class="mono" style="color:var(--accent)">int unsigned</span><span class="small muted">not null</span><span class="small muted">fk_orders_customer → customers.id</span></div>
+        <div class="li" style="grid-template-columns:1.4fr 1.4fr .8fr 2fr"><span class="mono">placed_at</span><span class="mono" style="color:var(--accent)">datetime</span><span class="small muted">not null</span><span></span></div>
+        <div class="li" style="grid-template-columns:1.4fr 1.4fr .8fr 2fr"><span class="mono">total</span><span class="mono" style="color:var(--accent)">decimal(14,2)</span><span class="small muted">not null</span><span></span></div>
+      </div>
+    </div>
+  </div>
+</div></section>
+
+<!-- 15 DEFINITION -->
+<section class="screen" id="s-definition" data-title="Table: definition" data-board="Perspective · Table, its Definition tab" data-addr="http://127.0.0.1:7410/#/sample-mysql-8.0/table/orders"
+ data-do="The table's SQL as the engine writes it, its triggers with it|Copy">
+<div class="app">
+  <div class="bar"><div class="row" style="gap:14px"><span class="brand" style="font-size:17px">SchemaForge</span><span class="muted">/</span><span class="col" style="gap:0"><span class="kicker">schema</span><span class="sname">sample-mysql-8.0 ▾</span></span><span class="tag eng">MySQL 8.0</span></div>
+    <div class="tabs"><span>Tables</span><span>Categories</span><span class="on">Table</span><span>Map</span></div><span class="muted small">18 tables · 57 columns</span></div>
+  <div class="main">
+    <div class="row" style="align-items:baseline"><span style="font:700 32px var(--head)">orders</span><span class="muted">4 columns · InnoDB · 2 triggers</span></div>
+    <div class="row" style="justify-content:space-between"><span class="tabs"><span>Columns · 4</span><span class="on">Definition</span><span>Impact</span></span><span class="btn out sm">Copy</span></div>
+<div class="sql"><b>CREATE TABLE</b> `orders` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `customer_id` int unsigned NOT NULL,
+  `placed_at` datetime NOT NULL,
+  `total` decimal(14,2) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `ix_customer` (`customer_id`),
+  <b>CONSTRAINT</b> `fk_orders_customer` <b>FOREIGN KEY</b> (`customer_id`) <b>REFERENCES</b> `customers` (`id`) ON DELETE CASCADE ON UPDATE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+<b>CREATE TRIGGER</b> `orders_before_insert` BEFORE INSERT ON `orders` FOR EACH ROW
+BEGIN
+  IF NEW.total &lt; 0 THEN SET NEW.total = 0; END IF;
+END;
+
+<b>CREATE TRIGGER</b> `orders_before_insert_2` BEFORE INSERT ON `orders` FOR EACH ROW FOLLOWS `orders_before_insert`
+  SET NEW.placed_at = COALESCE(NEW.placed_at, NOW());</div>
+  </div>
+</div></section>
+
+<!-- 16 IMPACT -->
+<section class="screen" id="s-impact" data-title="Table: impact" data-board="none: on the stage (graphics pillar 3)" data-addr="http://127.0.0.1:7410/#/sample-mysql-8.0/table/customers"
+ data-do="What a change to it reaches, both ways, two steps|Hover a node: its path lights, the rest dims; the statement that links them floats beside it|Pan and zoom; a minimap in the corner|A name outside the schema: a dashed pill, by shape and words, never colour alone">
+<div class="app">
+  <div class="bar"><div class="row" style="gap:14px"><span class="brand" style="font-size:17px">SchemaForge</span><span class="muted">/</span><span class="col" style="gap:0"><span class="kicker">schema</span><span class="sname">sample-mysql-8.0 ▾</span></span><span class="tag eng">MySQL 8.0</span></div>
+    <div class="tabs"><span>Tables</span><span>Categories</span><span class="on">Table</span><span>Map</span></div><span class="point">@customers <span class="btn sm">Copy</span></span></div>
+  <div class="main">
+    <div class="row" style="justify-content:space-between"><div class="row" style="align-items:baseline"><span style="font:700 32px var(--head)">customers</span><span class="muted">who buys</span></div><span class="tabs"><span>Columns · 13</span><span>Definition</span><span class="on">Impact</span></span></div>
+    <div class="row small"><span class="btn sm">Both ways</span><span class="btn out sm">What it uses</span><span class="btn out sm">What uses it</span><span class="muted">Depth</span><span class="btn out sm">1</span><span class="btn sm">2</span><span class="btn out sm">3</span><span class="muted">· 9 objects reached, 10 links</span></div>
+    <div class="card" style="padding:0;overflow:hidden;position:relative"><svg id="impact" viewBox="0 0 1000 340" width="100%" height="340" role="img" aria-label="customers in the middle; orders, active_customers, customer_totals and customers_after_update reach it; place_order, customer_spent, order_lines and audit_trail two steps out"></svg></div>
+  </div>
+</div></section>
+
+<!-- 17 MAP -->
+<section class="screen" id="s-map" data-title="Map" data-board="Perspective · Map" data-addr="http://127.0.0.1:7410/#/sample-mysql-8.0/map"
+ data-do="Families in columns, left to right by who refers to whom|Each line with its count|Click a family: its link diagram|Families with no links across are listed under it">
+<div class="app">
+  <div class="bar"><div class="row" style="gap:14px"><span class="brand" style="font-size:17px">SchemaForge</span><span class="muted">/</span><span class="col" style="gap:0"><span class="kicker">schema</span><span class="sname">sample-mysql-8.0 ▾</span></span><span class="tag eng">MySQL 8.0</span></div>
+    <div class="tabs"><span>Tables</span><span>Categories</span><span>Table</span><span class="on">Map</span></div><span class="muted small">18 tables · 3 families · 4 links</span></div>
+  <div class="main">
+    <div class="row" style="justify-content:space-between"><span class="kicker">The whole schema · drawn on the stage</span><span class="muted small">On the sample, one family holds every link; your 2,608-object schema spreads across many columns.</span></div>
+    <div class="card" style="padding:0;overflow:hidden"><svg id="map" viewBox="0 0 1000 300" width="100%" height="300" role="img" aria-label="Family shop drilled in: customers, orders, order_lines, archive_all and its copies"></svg></div>
+    <span class="muted small">No links across: <span class="mono">legacy</span> (notes), <span class="mono">archive_ro</span> (frozen).</span>
+  </div>
+</div></section>
+
+<!-- 18 EMPTY -->
+<section class="screen" id="s-empty" data-title="An empty schema" data-board="Perspective · Table, empty" data-addr="http://127.0.0.1:7410/#/refunds/table"
+ data-do="+ New table: opens Build a table (22)|Tell the agent: @schema:refunds, copied">
+<div class="app">
+  <div class="bar"><div class="row" style="gap:14px"><span class="brand" style="font-size:17px">SchemaForge</span><span class="muted">/</span><span class="col" style="gap:0"><span class="kicker">schema</span><span class="sname">refunds ▾</span></span><span class="tag eng">MySQL 8.0</span></div>
+    <div class="tabs"><span>Tables</span><span>Categories</span><span class="on">Table</span><span>Map</span></div><span class="muted small">0 tables</span></div>
+  <div style="display:flex;flex:1">
+    <div class="side"><span class="btn out sm" style="justify-content:flex-start;border-style:dashed;border-color:var(--accent)">+ New table</span></div>
+    <div class="main" style="align-items:center;justify-content:center;text-align:center">
+      <span style="font:700 32px var(--head)">refunds is empty</span>
+      <span class="muted" style="max-width:520px">Make its first table here, or tell your agent what to build: <span class="mono">"in @schema:refunds, one row per refund of an order"</span>.</span>
+      <div class="row"><span class="btn">+ New table</span><span class="btn out">Copy @schema:refunds</span></div>
+    </div>
+  </div>
+</div></section>
+
+<!-- 19 BUILD -->
+<section class="screen" id="s-build" data-title="Build a table" data-board="Build a table · the type palette, without its rules panel" data-addr="http://127.0.0.1:7410/#/refunds/table/new"
+ data-do="Drag or click a type from the palette|Rename in place, × takes a column away|Null: a toggle|Key: none, primary, unique, or references a table's column (a foreign key)|Indexes: + Index, pick its columns|Make the table: one turn, undoable" data-not="the rules checks (rules are a separate design)">
+<div class="app">
+  <div class="bar"><div class="row" style="gap:14px"><span class="brand" style="font-size:17px">SchemaForge</span><span class="muted">/</span><span class="col" style="gap:0"><span class="kicker">schema</span><span class="sname">refunds ▾</span></span><span class="tag eng">MySQL 8.0</span></div>
+    <div class="tabs"><span>Tables</span><span>Categories</span><span class="on">Table</span><span>Map</span></div><span class="muted small">building a new table</span></div>
+  <div style="display:flex;flex:1">
+    <div class="side"><span class="btn out sm" style="border-style:dashed;border-color:var(--accent)">+ New table</span><span class="nsh">refunds</span><span class="it">orders</span><span class="it on">refunds <span style="color:var(--log)">· new</span></span></div>
+    <div class="main" style="gap:14px;position:relative">
+      <div class="row" style="align-items:baseline"><span class="input" style="font:700 28px var(--head);width:320px">refunds</span><span class="muted">3 columns · InnoDB</span></div>
+      <div class="list">
+        <div class="li head" style="grid-template-columns:1.3fr 1.3fr 90px 1.6fr 1.4fr 30px"><span>Column</span><span>Type</span><span>Null</span><span>Key</span><span>Description</span><span></span></div>
+        <div class="li" style="grid-template-columns:1.3fr 1.3fr 90px 1.6fr 1.4fr 30px"><span class="input" style="padding:4px 8px">id</span><span class="mono" style="color:var(--accent)">bigint unsigned</span><span class="tag">not null</span><span><span class="tag log">primary ▾</span></span><span class="small muted">the refund</span><span class="muted">×</span></div>
+        <div class="li" style="grid-template-columns:1.3fr 1.3fr 90px 1.6fr 1.4fr 30px;position:relative"><span class="input" style="padding:4px 8px">order_id</span><span class="mono" style="color:var(--accent)">bigint</span><span class="tag">not null</span><span><span class="tag eng">→ orders.id ▾</span></span><span class="small muted">the order refunded</span><span class="muted">×</span>
+          <div class="menu" style="left:52%;top:40px;min-width:240px"><span class="kicker" style="padding:4px 12px">key</span><span>none</span><span>primary</span><span>unique</span><hr><span class="kicker" style="padding:4px 12px">references</span><span class="hl mono">orders.id</span><span class="mono muted">find a table…</span></div></div>
+        <div class="li" style="grid-template-columns:1.3fr 1.3fr 90px 1.6fr 1.4fr 30px"><span class="input" style="padding:4px 8px">amount</span><span class="mono" style="color:var(--accent)">decimal(14,2)</span><span class="tag">not null</span><span class="muted small">none ▾</span><span class="small muted">money, never float</span><span class="muted">×</span></div>
+        <div class="li" style="grid-template-columns:1fr;border:2px dashed var(--line);margin:8px;border-radius:10px;text-align:center;color:var(--muted)">Drop a type here, or click one in the palette</div>
+      </div>
+      <div class="grid3">
+        <div class="card col small"><span class="kicker">Indexes</span><span class="mono">ix_order (order_id)</span><span class="muted">made for the foreign key</span><span class="btn out sm" style="align-self:start">+ Index</span></div>
+        <div class="card col small"><span class="kicker">Engine options</span>InnoDB · utf8mb4 · utf8mb4_0900_ai_ci</div>
+        <div class="card col small"><span class="kicker">Partitioned by</span><span class="muted">nothing · add by range, list, hash or key</span></div></div>
+      <div class="row"><span class="btn">Make the table</span><span class="btn out">Discard</span><span class="muted small">one turn, undoable</span></div>
+    </div>
+    <div class="side" style="width:300px;border-right:0;border-left:1px solid var(--line);gap:10px;padding:16px 14px">
+      <span style="font:700 20px var(--head)">Type palette</span><span class="muted small">MySQL 8.0 types, by what you store</span><span class="input" style="font-size:13px;font-family:var(--sans)">money, json, time…</span>
+      <span class="kicker">Whole numbers</span><span class="row small mono"><span class="tag">int</span><span class="tag">bigint</span><span class="tag">smallint</span><span class="tag">tinyint</span></span>
+      <span class="kicker">Money and exact numbers</span><span class="row small mono"><span class="tag">decimal(14,2)</span></span>
+      <span class="kicker">Text</span><span class="row small mono"><span class="tag">varchar(255)</span><span class="tag">text</span><span class="tag">char</span><span class="tag">enum</span></span>
+      <span class="kicker">Time</span><span class="row small mono"><span class="tag">datetime</span><span class="tag">timestamp</span><span class="tag">date</span></span>
+      <span class="kicker">Structured</span><span class="row small mono"><span class="tag">json</span><span class="tag">set</span></span>
+      <span class="kicker">Place</span><span class="row small mono"><span class="tag">point</span><span class="tag">geometry</span></span>
+      <span class="kicker">Bytes</span><span class="row small mono"><span class="tag">binary(16)</span><span class="tag">blob</span></span>
+    </div>
+  </div>
+</div></section>
+
+<!-- EDIT -->
+<section class="screen" id="s-edit" data-title="Edit a table" data-board="Build a table, the same editor on an existing table" data-addr="http://127.0.0.1:7410/#/refunds/table/refunds/edit"
+ data-do="Edit beside a table's title opens it|The same editor as a new table: add, rename, retype or remove columns, keys, references, indexes|Save changes: one turn|Delete the table: in the editor's foot, asks once|After each change: a toast says what changed, with Undo (Cmd+Z)">
+<div class="app" style="position:relative">
+  <div class="bar"><div class="row" style="gap:14px"><span class="brand" style="font-size:17px">SchemaForge</span><span class="muted">/</span><span class="col" style="gap:0"><span class="kicker">schema</span><span class="sname">refunds ▾</span></span><span class="tag eng">MySQL 8.0</span></div>
+    <div class="tabs"><span>Tables</span><span>Categories</span><span class="on">Table</span><span>Map</span></div><span class="muted small">2 tables · 7 columns</span></div>
+  <div style="display:flex;flex:1">
+    <div class="side"><span class="btn out sm" style="border-style:dashed;border-color:var(--accent)">+ New table</span><span class="nsh">refunds</span><span class="it">orders</span><span class="it on">refunds <span class="muted">· editing</span></span></div>
+    <div class="main" style="gap:14px">
+      <div class="row" style="justify-content:space-between"><div class="row" style="align-items:baseline"><span class="input" style="font:700 28px var(--head);width:320px">refunds</span><span class="muted">editing · 1 unsaved change</span></div><span class="row"><span class="btn">Save changes</span><span class="btn out">Cancel</span></span></div>
+      <div class="list">
+        <div class="li head" style="grid-template-columns:1.3fr 1.3fr 90px 1.6fr 1.4fr 30px"><span>Column</span><span>Type</span><span>Null</span><span>Key</span><span>Description</span><span></span></div>
+        <div class="li" style="grid-template-columns:1.3fr 1.3fr 90px 1.6fr 1.4fr 30px"><span class="input" style="padding:4px 8px">id</span><span class="mono" style="color:var(--accent)">bigint unsigned</span><span class="tag">not null</span><span><span class="tag log">primary ▾</span></span><span class="small muted">the refund</span><span class="muted">×</span></div>
+        <div class="li" style="grid-template-columns:1.3fr 1.3fr 90px 1.6fr 1.4fr 30px"><span class="input" style="padding:4px 8px">order_id</span><span class="mono" style="color:var(--accent)">bigint</span><span class="tag">not null</span><span><span class="tag eng">→ orders.id ▾</span></span><span class="small muted">the order refunded</span><span class="muted">×</span></div>
+        <div class="li" style="grid-template-columns:1.3fr 1.3fr 90px 1.6fr 1.4fr 30px"><span class="input" style="padding:4px 8px">amount</span><span class="mono" style="color:var(--accent)">decimal(14,2)</span><span class="tag">not null</span><span class="muted small">none ▾</span><span class="small muted">money, never float</span><span class="muted">×</span></div>
+        <div class="li" style="grid-template-columns:1.3fr 1.3fr 90px 1.6fr 1.4fr 30px;background:var(--log-soft)"><span class="input" style="padding:4px 8px">refunded_at</span><span class="mono" style="color:var(--accent)">datetime</span><span class="tag">not null</span><span class="muted small">none ▾</span><span class="small" style="color:var(--log)">new, not saved</span><span class="muted">×</span></div>
+      </div>
+      <div class="row small muted">The type palette opens on the right while you edit, as in Build a table.</div>
+      <div class="row" style="justify-content:space-between;border-top:1px solid var(--line);padding-top:14px"><span class="muted small">Indexes: ix_order (order_id) · + Index</span><span class="btn out sm danger" style="border-color:var(--crit)">Delete the table refunds…</span></div>
+    </div>
+  </div>
+  <div class="toast">Made table <b class="mono">refunds</b> · 3 columns, 1 reference<span class="btn sm">Undo</span><span style="opacity:.7;font:12px var(--mono)">⌘Z</span></div>
+</div></section>
+
+<!-- LIVE -->
+<section class="screen" id="s-live" data-title="Changed elsewhere" data-board="none: the canvas, live" data-addr="http://127.0.0.1:7410/#/sample-mysql-8.0/table/orders"
+ data-do="Another session changed this schema: the screen is already current, a quiet toast says what|Show me: highlights what changed for a few seconds|Deleted elsewhere: the screen says so and offers Home; nothing that is gone stays drawn">
+<div class="app" style="position:relative">
+  <div class="bar"><div class="row" style="gap:14px"><span class="brand" style="font-size:17px">SchemaForge</span><span class="muted">/</span><span class="col" style="gap:0"><span class="kicker">schema</span><span class="sname">sample-mysql-8.0 ▾</span></span><span class="tag eng">MySQL 8.0</span></div>
+    <div class="tabs"><span>Tables</span><span>Categories</span><span class="on">Table</span><span>Map</span></div><span class="muted small">18 tables · 58 columns</span></div>
+  <div class="main">
+    <div class="row" style="align-items:baseline"><span style="font:700 32px var(--head)">orders</span><span class="muted">5 columns · InnoDB · 2 triggers</span></div>
+    <div class="list">
+      <div class="li head" style="grid-template-columns:1.4fr 1.4fr .8fr 2fr"><span>Column</span><span>Type</span><span>Null</span><span>Description</span></div>
+      <div class="li" style="grid-template-columns:1.4fr 1.4fr .8fr 2fr"><span class="mono">id</span><span class="mono" style="color:var(--accent)">bigint auto_increment</span><span class="small muted">not null</span><span class="small muted">primary key</span></div>
+      <div class="li" style="grid-template-columns:1.4fr 1.4fr .8fr 2fr"><span class="mono">customer_id</span><span class="mono" style="color:var(--accent)">int unsigned</span><span class="small muted">not null</span><span class="small muted">fk_orders_customer → customers.id</span></div>
+      <div class="li" style="grid-template-columns:1.4fr 1.4fr .8fr 2fr"><span class="mono">placed_at</span><span class="mono" style="color:var(--accent)">datetime</span><span class="small muted">not null</span><span></span></div>
+      <div class="li" style="grid-template-columns:1.4fr 1.4fr .8fr 2fr"><span class="mono">total</span><span class="mono" style="color:var(--accent)">decimal(14,2)</span><span class="small muted">not null</span><span></span></div>
+      <div class="li" style="grid-template-columns:1.4fr 1.4fr .8fr 2fr;background:var(--engine-soft);box-shadow:inset 3px 0 0 var(--engine)"><span class="mono">currency</span><span class="mono" style="color:var(--accent)">char(3)</span><span class="small muted">not null</span><span class="small" style="color:var(--engine)">just added, in another session</span></div>
+    </div>
+    <div class="card row" style="justify-content:space-between;border-style:dashed"><span class="col" style="gap:2px"><span class="kicker">if it were deleted elsewhere instead</span><span><b class="mono">sample-mysql-8.0</b> was deleted in another session. Nothing of it is shown any more.</span></span><span class="btn">Home</span></div>
+  </div>
+  <div class="toast">Another session added <b class="mono">orders.currency</b><span class="btn sm">Show me</span></div>
+</div></section>
+
+  </div>
+</main>
+</div>
+
+<script>
+{
+const order=[...document.querySelectorAll('.grp a')].map(a=>a.getAttribute('href').slice(1));
+const css=n=>getComputedStyle(document.body).getPropertyValue(n).trim()||'#888';
+const esc=t=>t.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+function show(){
+  let id=location.hash.slice(1);if(!order.includes(id))id='home';
+  document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('on',s.id==='s-'+id));
+  document.querySelectorAll('.grp a').forEach(a=>{if(a.getAttribute('href')==='#'+id)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
+  const s=document.getElementById('s-'+id),d=s.dataset,i=order.indexOf(id);
+  document.getElementById('cap-title').textContent=String(i+1).padStart(2,'0')+' · '+d.title;
+  document.getElementById('cap-meta').textContent='Board: '+d.board;
+  document.getElementById('addr').textContent=d.addr;
+  const doList=(d.do||'').split('|').filter(Boolean).map(x=>'<li>'+esc(x)+'</li>').join('');
+  const notList=(d.not||'').split('|').filter(Boolean).map(x=>'<li>'+esc(x)+'</li>').join('');
+  document.getElementById('cap-notes').innerHTML='<div><h3>What you can do'+(d.pending?' <span class="pending">pending your yes</span>':'')+'</h3><ul>'+doList+'</ul></div>'+(notList?'<div><h3>Not here</h3><ul>'+notList+'</ul></div>':'');
+  document.getElementById('prev').disabled=i===0;document.getElementById('next').disabled=i===order.length-1;
+}
+document.getElementById('prev').onclick=()=>{const i=order.indexOf(location.hash.slice(1)||'home');if(i>0)location.hash=order[i-1]};
+document.getElementById('next').onclick=()=>{let i=order.indexOf(location.hash.slice(1));if(i<0)i=0;if(i<order.length-1)location.hash=order[i+1]};
+addEventListener('hashchange',show);show();
+
+function gear(cx,cy,r,teeth){let p='';const n=teeth*2;for(let k=0;k<n;k++){const a0=k/n*2*Math.PI,a1=(k+1)/n*2*Math.PI,rr=k%2?r:r+9;p+=(k?'L':'M')+(cx+rr*Math.cos(a0)).toFixed(1)+' '+(cy+rr*Math.sin(a0)).toFixed(1)+'L'+(cx+rr*Math.cos(a1)).toFixed(1)+' '+(cy+rr*Math.sin(a1)).toFixed(1)}return p+'Z'}
+const g=document.getElementById('gears');
+if(g){const steps=['The version','What it offers','The inventory','The definitions','Into the schema'];let h='';
+  steps.forEach((t,k)=>{const cx=70+k*125,cy=k%2?150:110,r=k===3?46:38,st=k<3?'done':k===3?'now':'wait';
+    const fill=st==='done'?css('--engine-soft'):st==='now'?css('--accent-soft'):css('--raised');const line=st==='done'?css('--engine'):st==='now'?css('--accent'):css('--line');
+    h+='<g'+(st==='now'?' class="spin"':'')+'><path d="'+gear(cx,cy,r,10)+'" fill="'+fill+'" stroke="'+line+'" stroke-width="2"/><circle cx="'+cx+'" cy="'+cy+'" r="'+(r*.35)+'" fill="'+css('--surface')+'" stroke="'+line+'" stroke-width="2"/></g>';
+    h+='<text x="'+cx+'" y="'+(cy+r+30)+'" text-anchor="middle" font-size="13" font-weight="600" fill="'+css('--ink')+'">'+(k+1)+' '+t+'</text>';
+    h+='<text x="'+cx+'" y="'+(cy+r+47)+'" text-anchor="middle" font-size="12" fill="'+(st==='now'?css('--accent'):css('--muted'))+'">'+(st==='done'?'done':st==='now'?'turning':'waiting')+'</text>'});
+  g.innerHTML=h}
+
+function card(x,y,w,title,sub,col,dash){return '<rect x="'+x+'" y="'+y+'" width="'+w+'" height="46" rx="10" fill="'+css('--surface')+'" stroke="'+col+'" stroke-width="'+(dash?1.5:1.5)+'"'+(dash?' stroke-dasharray="5 4"':'')+'/><text x="'+(x+12)+'" y="'+(y+20)+'" font-size="13" font-weight="600" font-family="JetBrains Mono,monospace" fill="'+css('--ink')+'">'+title+'</text><text x="'+(x+12)+'" y="'+(y+37)+'" font-size="11" fill="'+css('--muted')+'">'+sub+'</text>'}
+function curve(x1,y1,x2,y2,col,w,op){const m=(x1+x2)/2;return '<path d="M'+x1+' '+y1+' C'+m+' '+y1+' '+m+' '+y2+' '+x2+' '+y2+'" fill="none" stroke="'+col+'" stroke-width="'+(w||1.8)+'" opacity="'+(op||.85)+'"/>'}
+
+const L=document.getElementById('links');
+if(L){const a=css('--accent'),gold=css('--log'),ln=css('--line');let h='';
+  const left=[['order_lines','.order_id → fk_lines_order'],['customer_totals','view · reads it'],['place_order','procedure · writes it'],['customer_spent','function · reads it']];
+  left.forEach((c,k)=>{const y=14+k*60;h+=curve(250,y+23,330,70+(k===0?66:0),k===0?gold:a,1.8,.8)});
+  h+=curve(560,136,640,113,gold,2.2,.95);
+  left.forEach((c,k)=>{h+=card(30,14+k*60,220,c[0],c[1],ln)});
+  h+='<rect x="330" y="20" width="230" height="210" rx="12" fill="'+css('--accent-soft')+'" stroke="'+a+'" stroke-width="2"/><text x="346" y="42" font-size="11" fill="'+css('--muted')+'">TABLE</text><text x="346" y="64" font-size="16" font-weight="700" font-family="JetBrains Mono,monospace" fill="'+css('--ink')+'">orders</text>';
+  [['id','bigint · key',0],['customer_id','int unsigned · joins',1],['placed_at','datetime',0],['total','decimal(14,2)',0]].forEach((r,k)=>{const y=96+k*34;h+='<text x="346" y="'+y+'" font-size="13" font-family="JetBrains Mono,monospace" fill="'+(r[2]?gold:css('--ink'))+'">'+r[0]+'</text><text x="544" y="'+y+'" font-size="11" text-anchor="end" fill="'+css('--muted')+'">'+r[1]+'</text>'});
+  h+=card(640,90,200,'customers','by orders.customer_id',ln);
+  L.innerHTML=h}
+
+const I=document.getElementById('impact');
+if(I){const a=css('--accent'),ln=css('--line'),gold=css('--log'),mu=css('--muted');let h='';
+  const mid=[430,147];
+  const n1=[[230,30,'orders','fk_orders_customer'],[230,100,'active_customers','view · reads it'],[230,170,'customer_totals','view · reads it'],[630,147,'customers_after_update','trigger on it']];
+  const n2=[[30,10,'place_order','writes orders'],[30,75,'customer_spent','reads orders'],[30,140,'order_lines','fk to orders'],[30,205,'orders_before_insert','trigger on orders'],[830,147,'audit_trail','written by the trigger']];
+  n1.forEach(n=>{const x=n[0]<430?n[0]+150:n[0];h+=curve(x,n[1]+23,n[0]<430?mid[0]:mid[0]+140,mid[1]+23,n[2]==='orders'?gold:a,n[2]==='orders'?2.6:1.6,n[2]==='orders'?1:.35)});
+  n2.forEach((n,k)=>{if(n[0]<400)h+=curve(n[0]+150,n[1]+23,230,53,k<2?gold:a,k<2?2.6:1.6,k<2?1:.3);else h+=curve(780,170,n[0],n[1]+23,a,1.6,.35)});
+  h+='<rect x="430" y="140" width="140" height="60" rx="12" fill="'+css('--accent-soft')+'" stroke="'+a+'" stroke-width="2"/><text x="500" y="166" text-anchor="middle" font-size="15" font-weight="700" font-family="JetBrains Mono,monospace" fill="'+css('--ink')+'">customers</text><text x="500" y="186" text-anchor="middle" font-size="11" fill="'+mu+'">the change starts here</text>';
+  n1.forEach(n=>{h+=card(n[0],n[1],150,n[2],n[3],n[2]==='orders'?gold:ln)});
+  n2.forEach((n,k)=>{h+=card(n[0],n[1],150,n[2],n[3],k<2?gold:ln)});
+  h+='<rect x="830" y="230" width="150" height="46" rx="23" fill="none" stroke="'+mu+'" stroke-dasharray="5 4"/><text x="905" y="250" text-anchor="middle" font-size="12" font-family="JetBrains Mono,monospace" fill="'+css('--ink')+'">reporting.daily</text><text x="905" y="266" text-anchor="middle" font-size="10" fill="'+mu+'">example: not in the schema</text>';
+  h+='<rect x="236" y="250" width="380" height="72" rx="10" fill="'+css('--surface')+'" stroke="'+gold+'"/><text x="250" y="272" font-size="11" fill="'+mu+'">HOVERED · place_order → orders → customers</text><text x="250" y="294" font-size="12" font-family="JetBrains Mono,monospace" fill="'+css('--ink')+'">INSERT INTO orders (customer_id, placed_at, total)</text><text x="250" y="312" font-size="11" fill="'+mu+'">the statement in place_order that links them</text>';
+  h+='<rect x="850" y="14" width="130" height="80" rx="8" fill="'+css('--raised')+'" stroke="'+ln+'"/><rect x="890" y="38" width="40" height="30" rx="3" fill="none" stroke="'+a+'" stroke-width="1.5"/><text x="915" y="88" text-anchor="middle" font-size="10" fill="'+mu+'">minimap</text>';
+  I.innerHTML=h}
+
+const M=document.getElementById('map');
+if(M){const a=css('--accent'),ln=css('--line'),gold=css('--log');let h='';
+  h+='<text x="30" y="30" font-size="11" fill="'+css('--muted')+'">FAMILY SHOP · ITS LINK DIAGRAM</text>';
+  const L1=[['order_lines',70],['archive_all',150]],C=[['orders',70],['customers',150]],R=[['archive_2019',190],['archive_2020',240]];
+  h+=curve(230,93,390,93,gold,2.2,.95)+curve(590,93,710,173,gold,2.2,.95)+curve(230,173,710,213,a,1.6,.6)+curve(230,173,710,263,a,1.6,.6);
+  h+='<rect x="660" y="84" width="34" height="20" rx="10" fill="'+css('--surface')+'" stroke="'+gold+'"/><text x="677" y="98" text-anchor="middle" font-size="11" fill="'+css('--ink')+'">1</text>';
+  L1.forEach(c=>{h+=card(30,c[1],200,c[0],c[0]==='order_lines'?'refers to orders':'merges its copies',ln)});
+  h+=card(390,70,200,'orders','refers to customers',a);
+  h+=card(710,150,220,'customers','4 refer to it',a);
+  R.forEach(c=>{h+=card(710,c[1],220,c[0],'copy · stacked under archive_all',ln,1)});
+  M.innerHTML=h}
+}
+</script>

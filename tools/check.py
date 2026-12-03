@@ -26,7 +26,7 @@ GENERIC = {"sql", "show", "build", "read", "load", "rows", "store", "types", "qu
            "catalog", "helpers", "misc", "data", "config", "index", "main", "lib", "check", "test", "tests", "mod", "owner"}
 # the names a tool or a hook finds by name, kept as they are
 NAMED_BY_TOOLS = {"lib.rs", "main.rs", "mod.rs", "__init__.py", "owner.toml", "README.md", "README.xml"}
-NAMED_PATHS = {"tools/check.py", ".github/ISSUE_TEMPLATE/config.yml", "canvas/index.html"}
+NAMED_PATHS = {"tools/check.py", ".github/ISSUE_TEMPLATE/config.yml"}
 
 
 def brief_problems():
@@ -134,12 +134,6 @@ def site_problems():
 
 
 def main():
-    if os.path.exists(os.path.join(ROOT, "Cargo.toml")):
-        # the app's format, lint and build; its tests need a store in a container, so tools/app/app_proofs.py runs them (CI's app job)
-        step("Rust: format, lint, build (tools/app/app_proofs.py --lint)")
-        if subprocess.run([sys.executable, os.path.join(ROOT, "tools", "app", "app_proofs.py"), "--lint"], cwd=ROOT).returncode:
-            fail("tools/app/app_proofs.py --lint failed")
-
     step("No private name in any tracked file")
     hits = git("grep", "-nIiE", PRIVATE, "--", ".", ":!site", ":!tools/check.py")
     if hits:

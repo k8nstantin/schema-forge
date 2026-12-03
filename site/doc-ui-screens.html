@@ -1,0 +1,179 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="alternate" type="application/xml" title="For coding agents: the brief, agents.xml" href="https://k8nstantin.github.io/schema-forge/agents.xml">
+<title>The UI&#x27;s first cut: every screen and action</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap">
+<style>
+:root{
+  --bg:#F8F4FB;--surface:#FFFFFF;--raised:#FBF8FD;--ink:#1F062A;--ink2:#3B2447;--muted:#6B5A74;--line:#E3D9EA;
+  --accent:#9500BF;--accent-soft:#F3E3FA;--engine:#0E7C86;--engine-soft:#DDF2F3;--log:#8A5A00;--log-soft:#FBF0DA;
+  --crit:#B42318;--crit-soft:#FDECEA;
+  --head:"Space Grotesk",system-ui,-apple-system,"Segoe UI",sans-serif;--sans:system-ui,-apple-system,"Segoe UI",Arial,sans-serif;
+  --mono:"JetBrains Mono","Fira Code",ui-monospace,SFMono-Regular,Menlo,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;
+  --bg:#1F062A;--surface:#2A0F38;--raised:#331545;--ink:#FFFFFF;--ink2:#E3D6EC;--muted:#ADACAC;--line:#45285A;
+  --accent:#CC66FF;--accent-soft:#3C1452;--engine:#4FD1C5;--engine-soft:#123B3B;--log:#E8B04A;--log-soft:#33270F;--crit:#F97066;--crit-soft:#3A1A18}}
+:root[data-theme="dark"]{color-scheme:dark;
+  --bg:#1F062A;--surface:#2A0F38;--raised:#331545;--ink:#FFFFFF;--ink2:#E3D6EC;--muted:#ADACAC;--line:#45285A;
+  --accent:#CC66FF;--accent-soft:#3C1452;--engine:#4FD1C5;--engine-soft:#123B3B;--log:#E8B04A;--log-soft:#33270F;--crit:#F97066;--crit-soft:#3A1A18}
+*{box-sizing:border-box}
+.hero{background:linear-gradient(160deg,#1F062A 0%,#2A0838 55%,#3A0A4D 100%);color:#FFFFFF;border-radius:18px;padding:56px 28px 48px;margin:0 0 8px;position:relative;overflow:hidden}
+.hero::after{content:"";position:absolute;right:-120px;top:-120px;width:420px;height:420px;border-radius:50%;background:radial-gradient(closest-side,rgba(204,102,255,.35),transparent);pointer-events:none}
+.hero .eyebrow{font:500 12px/1.4 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:#CC66FF;margin:0 0 14px}
+.hero h1{color:#FFFFFF;font-size:52px;margin:0 0 16px;max-width:22ch}
+.hero p{color:#E3D6EC;font-size:18px;max-width:62ch;margin:0 0 24px}
+.btns{display:flex;flex-wrap:wrap;gap:10px;position:relative;z-index:1}
+.btn{display:inline-block;font:600 15px/1 var(--sans);padding:13px 20px;border-radius:10px;text-decoration:none;border:1.5px solid transparent}
+.btn-primary{background:#9500BF;color:#FFFFFF;border-color:#9500BF}.btn-primary:hover{background:#B500BA;border-color:#B500BA;color:#FFFFFF}
+.btn-secondary{background:transparent;color:#FFFFFF;border-color:rgba(255,255,255,.35)}.btn-secondary:hover{border-color:#CC66FF;color:#CC66FF}
+.note{display:inline-block;margin-top:22px;font:500 12.5px var(--mono);color:#ADACAC;position:relative;z-index:1}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px;margin-top:18px}
+.cards.two{grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr))}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:18px 18px 16px;min-width:0}
+.card h3{margin:0 0 6px;font-size:18px}.card p{margin:0;color:var(--ink2);font-size:14.5px}
+a.card{display:block;text-decoration:none;color:var(--ink)}a.card:hover{border-color:var(--accent)}a.card .go{display:block;margin-top:10px;color:var(--accent);font:600 13px var(--mono)}
+.kicker{font:500 12px/1.4 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--accent);margin:0 0 6px}
+.cta{background:var(--accent-soft);border:1px solid var(--line);border-radius:18px;padding:28px 24px}
+.foot{margin-top:56px;padding-top:18px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:8px 18px;font-size:13px;color:var(--muted)}
+@media (max-width:640px){.nav{position:static}.nav .sub{display:none}.hero{padding:40px 18px 36px}.hero h1{font-size:36px}.hero p{font-size:16px}}
+html{scroll-padding-top:calc(env(safe-area-inset-top,0px) + 120px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 var(--sans);-webkit-font-smoothing:antialiased}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:70;background:var(--bg)}
+.wrap{max-width:1120px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:20px 80px}
+.nav{position:sticky;top:env(safe-area-inset-top,0px);z-index:60;display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:0 0 14px;padding:8px 10px;background:var(--surface);border:1px solid var(--line);border-radius:10px}
+.nav .brand{font:600 15px/1 var(--head);color:var(--ink);border:0;padding:5px 8px 5px 2px}.nav .brand::before{content:"";display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--accent);margin-right:8px;vertical-align:0}
+.nav .l{font:500 10.5px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 4px 0 2px}
+.nav a{color:var(--ink);text-decoration:none;border:1px solid var(--line);border-radius:999px;padding:5px 12px;font-size:13px;white-space:nowrap}
+.nav a:hover{border-color:var(--accent);color:var(--accent)}
+.nav a[aria-current="page"]{background:var(--accent);border-color:var(--accent);color:var(--surface)}
+.nav .sub{flex-basis:100%;display:flex;flex-wrap:wrap;gap:4px 10px;padding-top:6px;border-top:1px solid var(--line);font-size:13px}
+.nav .sub a{border:0;padding:0;color:var(--accent);border-radius:0}
+.agents{margin-top:56px;border:1px dashed var(--accent);border-radius:14px;padding:18px 20px;background:var(--surface)}.agents p{margin:0 0 12px;max-width:80ch;color:var(--ink2)}.agents .kicker{margin-bottom:6px}
+.btn-outline{background:transparent;color:var(--accent);border-color:var(--accent)}.btn-outline:hover{background:var(--accent);color:#FFFFFF}
+.tb{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));border:1.5px solid var(--ink);background:var(--surface)}
+.tb div{padding:8px 12px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);min-width:0}
+.tb span{display:block;font:500 10.5px/1.2 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.tb b{font:500 14px/1.4 var(--mono);overflow-wrap:anywhere}.tb a{color:var(--accent)}
+h1{font:600 44px/1.08 var(--head);letter-spacing:-.01em;margin:22px 0 8px;text-wrap:balance}
+h2{font:600 28px/1.15 var(--head);letter-spacing:-.01em;margin:0 0 8px;text-wrap:balance;display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px}
+h3{font:600 21px/1.2 var(--head);margin:22px 0 6px;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}
+h4{margin:0 0 6px;font-size:15px}
+.draft{font:600 12px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--log);background:var(--log-soft);border:1px solid var(--log);border-radius:999px;padding:2px 10px;vertical-align:middle}
+.path{font:400 12.5px var(--mono);color:var(--muted)}
+.lede{color:var(--ink2);max-width:78ch;margin:0 0 14px}
+p{max-width:82ch}
+.small{font-size:13px;color:var(--muted)}
+code{font:13px var(--mono);background:var(--raised);border:1px solid var(--line);border-radius:4px;padding:0 4px;overflow-wrap:anywhere}
+a{color:var(--accent)}a:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+section{margin:52px 0 0}
+figure{margin:14px 0 0;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px;overflow-x:auto}
+figure svg{display:block;width:100%;height:auto;min-width:680px}
+figcaption{font-size:13.5px;color:var(--muted);margin-top:10px;max-width:86ch}
+.d text{fill:var(--ink);font:12.5px var(--sans)}.d .m{font-family:var(--mono);font-size:12px}.d .b6{font-weight:600}
+.d .lb{font-size:11px;fill:var(--muted)}.d .cap{font:600 11px var(--mono);letter-spacing:.06em;text-transform:uppercase;fill:var(--muted)}
+.d .halo{paint-order:stroke;stroke:var(--surface);stroke-width:4px;stroke-linejoin:round}
+.d .box{fill:var(--surface);stroke:var(--ink2);stroke-width:1.2}
+.d .pri{fill:var(--accent-soft);stroke:var(--accent);stroke-width:1.6}
+.d .eng{fill:var(--engine-soft);stroke:var(--engine);stroke-width:1.4}
+.d .lg{fill:var(--log-soft);stroke:var(--log);stroke-width:1.4}
+.d .file{fill:var(--raised);stroke:var(--ink);stroke-width:1.5}
+.d .band{fill:none;stroke:var(--line);stroke-width:1.2;stroke-dasharray:5 4}
+.d .ea{stroke:var(--accent);stroke-width:1.4;fill:none}.d .es{stroke:var(--muted);stroke-width:1.1;fill:none;stroke-dasharray:4 3}
+.d .mkf{fill:var(--accent)}.d .mkm{fill:var(--muted)}
+.d a:hover rect{stroke-width:2.4}
+table.t{border-collapse:collapse;width:100%;font-size:14px;background:var(--surface);border:1px solid var(--line)}
+table.t th{text-align:left;font:500 11px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding:8px 10px;border-bottom:1px solid var(--line);background:var(--raised)}
+table.t td{padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top;color:var(--ink2)}
+.scroll{overflow-x:auto}
+.pill{display:inline-block;font:500 11.5px var(--mono);border-radius:999px;padding:1px 9px;white-space:nowrap;border:1px solid var(--line);color:var(--ink2);background:var(--raised)}
+.pill.ok{color:var(--accent);background:var(--accent-soft);border-color:transparent}
+.pill.open{color:var(--log);background:var(--log-soft);border-color:transparent}
+.pill.eng{color:var(--engine);background:var(--engine-soft);border-color:transparent}
+.lab{font:500 10.5px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-right:6px}
+details{border-top:1px solid var(--line);padding:8px 0}summary{cursor:pointer;font-weight:600}
+pre{margin:8px 0 0;background:var(--raised);border:1px solid var(--line);border-radius:8px;padding:12px 14px;font:12.5px/1.55 var(--mono);color:var(--ink2);overflow:auto;white-space:pre}
+@media (max-width:640px){h1{font-size:34px}}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+.doc{max-width:860px}.doc h2{margin-top:36px}.doc h3{margin-top:24px}.doc ul,.doc ol{padding-left:22px}
+.doc li{margin:6px 0}.doc pre{overflow-x:auto}.doc .src{margin:4px 0 22px}</style>
+<div class="wrap"><span id="top"></span><nav class="nav" aria-label="SchemaForge"><a class="brand" href="index.html">SchemaForge</a><a href="start.html">Start here</a><a href="architecture.html">Architecture</a><a href="engines.html">Engines</a><a href="database.html">Database</a><a href="template.html">Owner Template</a><a href="build-spec.html">Build Spec</a><a href="contribute.html">Contribute</a><a href="https://github.com/k8nstantin/schema-forge" target="_blank" rel="noopener">GitHub</a></nav><header class="doc"><h1>The UI&#x27;s first cut: every screen and action</h1><p class="small src">The source, for people and agents alike: <a href="https://github.com/k8nstantin/schema-forge/blob/main/docs/ui_screens.xml"><code>docs/ui_screens.xml</code></a></p></header><article class="doc"><p>Every screen and action of the UI&#x27;s first cut, as agreed with the owner on 2026-12-02. Each screen takes its layout
+    from its approved board in the Design artifact &quot;Schema Forge screens&quot;, or, where no board exists, is drawn in the
+    same layout language. It takes its colours from the site. The cut holds no rules, no agent screens and no dump
+    files: rules are a separate design. The screens are drawn whole in docs/prototypes/ui_first_cut_screens.html, the
+    approved mockup of every screen of this cut, and the code is built to match it: each screen&#x27;s layout, words, colours
+    and actions. A change to a screen is made there first and agreed with the owner, and each built screen is shown
+    beside its mockup before any merge. This file lists the screens; docs/canvas_perspectives.xml says what each
+    perspective is for.</p><h2 id="the-full-design-held-for-internal-testing">The full design, held for internal testing</h2><p>On 2026-12-02 the owner agreed the UI&#x27;s full design: nineteen screens, drawn on the owner&#x27;s large private schema.
+      The page and the data it reads are kept outside this repository, in the owner&#x27;s private lab folder
+      (tools/ui/design_snapshot.py keeps a dated copy there and refuses a folder inside the repository), and are used for
+      internal testing until release. What the app ships is the public sample; the owner imports a real schema with the
+      tool itself. This section says what the design holds, in words, with no name from the private schema.</p><ul><li><strong>The screens:</strong> 1 Home · 2 New from a source · 3 Extracting · 4 Overview · 5 Map · 6 Walk · 7 Table · 8
+        Procedure · 9 Peek · 10 Find · 11 Categories · 12 Source · 13 Build · 14 Not pulled · 15 Impact by column · 16 Edit
+        any object · 17 Super mode · 18 Impact by dimension · 19 Runtime parameters.</li><li><strong>Every processing shows the engine:</strong> a meshing gear train above, no labels, the turning gear lit, and a
+        black terminal with green text below, typing each actual statement as it is sent (real MySQL to a source, the
+        store&#x27;s real SQL to the store, full object definitions), a check after each. The terminal keeps the whole round
+        trip and scrolls (a run that loops while it waits keeps its last 400 lines). Nothing says &quot;cannot say yet&quot;: either the answer, or the engine at work.</li><li><strong>A failure breaks the gears:</strong> the failing statement is shown with a cross, the train jams, the gear
+        bursts (teeth flung off, split along a crack, the halves falling), the train stops, and the server&#x27;s own error
+        types out in red under the statement. How many gears break follows how bad it is: one statement refused (for
+        example ERROR 1142) breaks one; a run that cannot go on (ERROR 1045 at sign-in, ERROR 1370 on a DROP) breaks
+        three; the server gone (ERROR 2013) breaks the whole train. Reduced motion shows the broken gear still.</li><li><strong>18 · Impact, by dimension:</strong> one question read as a sentence (&quot;What happens to this if that?&quot;), built in
+        three steps: what (an object, a collection, everything), if (change an object, upgrade or downgrade across 5.7,
+        8.0, 8.4 and 9.7 both ways, a server setting, an account, another server), how (the move). The answer comes first,
+        as large counts and one proportional bar; then rings by database and kind; then what catches them, each finding
+        with how it is known. What is still being worked out is drawn striped, with the engine running below it. A change
+        waiting in the design shows its impact graph, and its counts agree with the graph. Load, and another flavour or
+        engine (soft rules), come later.</li><li><strong>19 · Runtime parameters:</strong> every system variable of each version, harvested from that version&#x27;s own
+        server (tools/mysql/variables_harvest.py: 5.7.44, 8.0.46, 8.4.13, 9.7.4), grouped by what it governs (the grouping
+        is ours, by name). Each shows its default, its scope, its range, and whether it changes while the server runs,
+        proven by setting it to its own value on a throwaway server, the server&#x27;s answer kept as the proof; on 8.0 and
+        later a read-only one is also tried with SET PERSIST_ONLY (5.7 has no such statement). A value that differs between two fresh servers (its name, uuid, files
+        named after it) says so instead of posing as a default. What is new in a version, and what it dropped, is marked.
+        In super mode a value becomes editable, its impact is drawn on the schema with the same rules as screen 18, and
+        Apply runs SET GLOBAL, SET PERSIST, SET PERSIST_ONLY or the config file, as the variable allows.</li><li><strong>Super mode</strong> is a key combination only (no button), on every screen at once; it marks the screens with an
+        orange band and lets a change run live on the server, each one drawn before it runs.</li></ul><h2 id="the-module">The module</h2><ul><li><strong>One folder, ui/,</strong> holds all of it: the pages, their build, their proofs and their CI job. Removing the UI
+        means deleting ui/ and its one CI job; the server, the core, the engines and the store keep every proof passing.</li><li><strong>The server never serves or names the UI.</strong> The UI talks to the server&#x27;s API alone, the same API the agent&#x27;s
+        MCP uses.</li><li><strong>The colours are the site&#x27;s</strong> (site/index.html), light by default, dark with the system or by choice.
+        <ul><li><strong>Light:</strong> bg #F8F4FB, surface #FFFFFF, raised #FBF8FD, ink #1F062A, ink2 #3B2447, muted #6B5A74, line
+            #E3D9EA, accent #9500BF on #F3E3FA, engine #0E7C86 on #DDF2F3, log #8A5A00 on #FBF0DA, crit #B42318 on
+            #FDECEA.</li><li><strong>Dark:</strong> bg #1F062A, surface #2A0F38, raised #331545, ink #FFFFFF, ink2 #E3D6EC, muted #ADACAC, line
+            #45285A, accent #CC66FF on #3C1452, engine #4FD1C5 on #123B3B, log #E8B04A on #33270F, crit #F97066 on
+            #3A1A18.</li><li><strong>Fonts:</strong> Space Grotesk for headings, the system font for text, JetBrains Mono for names.</li><li><strong>The mark:</strong> the site&#x27;s favicon.</li></ul>
+        The boards give the layout, sizes and words. Their dark purple palette is not used.</li><li><strong>The graphics:</strong> every diagram (the link diagrams of Table and Map, and Impact) is drawn on one stage, with
+        three pillars.
+        <ul><li>The camera and the pointer live outside React, moved by requestAnimationFrame; geometry is worked out only
+            when the layout changes.</li><li>Edges, glows, hulls, flow particles and the macro level of detail are drawn on a HiDPI canvas underlay,
+            with an HTML/SVG overlay for the readable cards only. There are three zoom levels: macro, mid and detail.</li><li>Impact shares the stage. Hovering a node traces its whole path, a floating card shows the SQL evidence,
+            and a corner minimap flashes the tables that turns touch.</li></ul>
+        No graph library is used. The target is 60 to 120 fps on 2,600 objects.</li></ul><h2 id="preloaded-two-schemas-to-test-with">Preloaded: two schemas to test with</h2><ul><li><strong>The repository&#x27;s sample:</strong> the MySQL 8.0 every-object sample (tools/mysql/samples), in every store.</li><li><strong>The owner&#x27;s schema:</strong> about 2,608 objects, in the owner&#x27;s store alone and never committed.</li><li>Both are on Home from the first start. Either opens in the canvas with no connection.</li><li>Open, for the design session: how their rows are made. With no engine in the repository today, they are either
+        extracted once by the rebuilt engine or written by a generator; this file does not decide which.</li></ul><h2 id="1-home-">1. Home (#/)</h2><p>Board: 1 · Home, without its Rules card and without the agent band&#x27;s rule steps.</p><div class="scroll"><table class="t"><tr><th>Action</th><th>What happens</th></tr><tr><td>Open a schema</td><td>Every schema: the two preloaded and any made since. Each shows its name, engine,
+        version, flavour, what it holds, when it was last touched and where it came from. Clicking its row opens it in the
+        canvas.</td></tr><tr><td>Find a schema</td><td>Search by name and filter by engine, on the list itself.</td></tr><tr><td>Watch an extract</td><td>An extract still running shows on its row (for example &quot;Extracting · step 4 of 5&quot;),
+        with Watch, so leaving the read screen loses nothing.</td></tr><tr><td>⋯ on a row</td><td>Copy the schema&#x27;s SQL; Delete.</td></tr><tr><td>New schema</td><td>Asks whether to build it from scratch or extract it from a source, then goes to the
+        matching flow (2 or 3).</td></tr><tr><td>Extract again</td><td>A failed extract stays on the list, saying where and why. This button runs the same
+        choice again into that schema, which holds nothing.</td></tr><tr><td>Delete a schema</td><td>From a row&#x27;s ⋯, or the schema menu in the canvas. After its name is typed, the
+        schema, its history and its extract record go; the connection stays. It is the one change that cannot be undone,
+        so it asks for the name.</td></tr><tr><td>Copy the schema&#x27;s SQL</td><td>From a row&#x27;s ⋯, or the schema menu: a panel with the whole schema as its engine
+        writes it (every database and object, in order) and Copy all.</td></tr><tr><td>Connections</td><td>Goes to the Connections page (4).</td></tr></table></div><h2 id="2-new-schema-from-scratch-new">2. New schema, from scratch (#/new)</h2><p>Board: 2 · New schema, its wizard cut to these steps; it has no Rules step and no agent step.</p><ol><li><strong>Name:</strong> a mono input with its hint; a name already taken is refused there.</li><li><strong>Type:</strong> pick cards. The engine is chosen first (MySQL), then its version and flavour from what the store
+        declares (for example 8.0 on Percona Server or RDS). They are chosen here, since no server is read.</li><li><strong>Create:</strong> the canvas opens on the empty schema, at the Table perspective, ready for &quot;+ New table&quot; (6).</li></ol><h2 id="3-new-schema-from-a-source-new">3. New schema, from a source (#/new)</h2><ol><li><strong>Name.</strong></li><li><strong>Engine:</strong> MySQL. This decides only which connection form is shown; the version and flavour are read from
+        the server.</li><li><strong>Connection:</strong> pick a saved one, or add one there with the form of 4.</li><li><strong>What to extract</strong> (no board; in the boards&#x27; layout):
+        <ul><li>everything, or choose;</li><li>choosing lists the kinds, all ticked, and the objects, by database then by object, searchable or by a
+            pattern;</li><li>what each chosen object needs is listed with why (&quot;orders: its foreign key fk_orders_customers refers to
+            customers&quot;), each with a tick, all ticked to start;</li><li>one left out says what that means: it is kept by its name, not in the schema;</li><li>how many connections run at once (4);</li><li>Extract.</li></ul></li><li><strong>Extracting</strong> (#/read/&lt;read&gt;; &quot;Reading the Source&quot;, docs/prototypes/read-screen.html):
+        <ul><li>the gear train, one gear per step, the current one lit;</li><li>beside it, what is being gathered now and why, the last statement sent and the counts;</li><li>under it, step n of m, the statements sent, the limits and the time;</li><li>at the end, Open the schema, or where and why with Extract again.</li></ul>
+        An extract is not cancelled once started; it ends stored or failed.</li><li><strong>Refused:</strong> a second extract from a connection while one runs is refused. One line above Extract names
+        the running one and where it goes, with &quot;Watch it&quot;; the choice stays as made.</li><li><strong>Open:</strong> the canvas opens on the extracted schema.</li></ol><h2 id="4-connections-connections">4. Connections (#/connections)</h2><p>No board; drawn in the boards&#x27; layout.</p><div class="scroll"><table class="t"><tr><th>Action</th><th>What happens</th></tr><tr><td>List</td><td>Each connection shows its name, engine, where it points (user@host:port or user@socket),
+        and when it was last tested and how it went. A secret is never shown.</td></tr><tr><td>Add</td><td>Pick the engine, then fill its form, which is built from the engine&#x27;s fields alone. For MySQL:
+        <ul><li>host and port, or a socket;</li><li>the user;</li><li>the password, kept in the keychain or in a named environment variable;</li><li>TLS off, required, or verified, with an optional CA file.</li></ul></td></tr><tr><td>Edit</td><td>The same form, with the saved values.</td></tr><tr><td>Test</td><td>The five steps as they come (reach, secure, sign in, version, rights), each with what it
+        said. A failed step skips the rest and says why.</td></tr><tr><td>Remove</td><td>The connection and its keychain entry go. It is refused while an extract from it runs.</td></tr><tr><td>Extract a schema</td><td>Goes to 3 with this connection picked.</td></tr></table></div><h2 id="5-the-canvas-a-schema-open">5. The canvas: a schema open</h2><p>The bar, as on the Perspective boards:</p><ul><li>&quot;Schema Forge&quot;, leading home;</li><li>the &quot;schema&quot; caption and the name, large, with its engine and version. The name opens the schema menu: switch
+        to another schema, Copy the schema&#x27;s SQL, Delete;</li><li>the perspectives as centred tabs, keys 1 to 4 (there is no Rules tab);</li><li>what the open perspective counts;</li><li>what you point at, with Copy (C copies it, Shift+C copies it with what it is).</li></ul><p>The address is #/&lt;schema&gt;/&lt;perspective&gt;/&lt;table or family&gt;.</p><div class="scroll"><table class="t"><tr><th>Perspective</th><th>Board</th><th>What it shows</th></tr><tr><td>Tables</td><td>Perspective · Tables</td><td>A find input and namespace chips. A table with sortable
+        heads, virtualised: the name and its about, the family, columns, nested, partitioned and links.</td></tr><tr><td>Categories</td><td>Perspective · Categories</td><td>Namespaces, then families as cards listing their
+        tables, and where each family links.</td></tr><tr><td>Table</td><td>Perspective · Table</td><td>
+        <ul><li>The picker, by namespace.</li><li>The crumbs and the title.</li><li>The link diagram on the stage; a name outside the schema is drawn as a dashed pill.</li><li>The tabs Columns, Definition (its SQL) and Impact (its blast radius on the stage).</li></ul></td></tr><tr><td>Map</td><td>Perspective · Map</td><td>Families in columns, by who refers to whom. Each line carries
+        its count. A family drills into its link diagram.</td></tr></table></div><p><strong>Live:</strong> when another session changes the open schema, the screen is already current and a quiet toast says
+      what changed, with &quot;Show me&quot;. When it is deleted elsewhere, the screen says so and offers Home, drawing nothing
+      that is gone.</p><h2 id="6-building-and-changing-a-table-in-any-schema">6. Building and changing a table (in any schema)</h2><p>Board: Build a table · the type palette, without its rules panel. One editor serves a new table (&quot;+ New table&quot; in
+      the picker) and an existing one (&quot;Edit&quot; beside its title). The owner took this part of editing (o8) into the cut on
+      2026-12-02, so a schema made from scratch can be filled and linked.</p><ul><li>The name at 30px.</li><li>A columns grid: Column, Type, Null, Key and Description. Columns are added by dragging or clicking a type from
+        the palette, renamed and retyped in place, and taken away with ×.</li><li>Key, per column: none, primary, unique, or references a table&#x27;s column (a foreign key, picked from the
+        schema&#x27;s tables).</li><li>Indexes: &quot;+ Index&quot;, picking its columns. An index made for a foreign key is shown as such.</li><li>The engine&#x27;s type palette, by what each type stores, searchable.</li><li>The table&#x27;s engine options and partitioning, where the engine has them.</li><li>Make the table, or Save changes: one turn each. Delete the table: in the editor&#x27;s foot, asking once.</li><li><strong>Undo:</strong> after each change a toast says what changed, with Undo (and Cmd+Z). Every change is an operation
+        of a turn, so undo puts every row back exactly.</li></ul><h2 id="not-in-this-cut">Not in this cut</h2><ul><li>Rules, everywhere: the Rules card, the Rules step and the Rules tab.</li><li>The agent&#x27;s screens: Working on a schema, and the agent&#x27;s turns drawn as they land.</li><li>Dump files.</li><li>Comparing an extract with what a schema holds.</li><li>Editing beyond building and changing a table: views, routines, triggers, events and accounts.</li><li>Undo of a deleted schema.</li></ul><h2 id="the-order-they-are-built-in">The order they are built in</h2><ol><li>The UI module and the stage: the site&#x27;s colours, the bar and the graphics pillars, proved on the preloaded
+        schemas.</li><li>Home and the canvas&#x27;s perspectives, on the preloaded schemas.</li><li>Connections, the extract flow and its read screen.</li><li>New schema from scratch and Build a table.</li></ol><p>Each screen is shown beside its board, in the site&#x27;s colours, before it is offered for merge.</p></article><aside class="agents" aria-label="For coding agents"><p class="kicker">For coding agents</p><p>Everything a coding agent needs to work on SchemaForge is in one place: the brief, https://k8nstantin.github.io/schema-forge/agents.xml. It explains what SchemaForge is and how it is built, lists every contribution open now, and leads to the spec, the rules and the task files, in the order to read them. Read it before you act on this page, and let your human choose what to do.</p><a class="btn btn-outline" href="https://k8nstantin.github.io/schema-forge/agents.xml">The brief: agents.xml</a></aside><p class="foot"><span>SchemaForge · MIT or Apache-2.0</span><a href="https://github.com/k8nstantin/schema-forge">GitHub</a><a href="https://github.com/k8nstantin/schema-forge/discussions">Discussions</a><a href="https://k8nstantin.github.io/schema-forge/agents.xml">For coding agents: the brief, agents.xml</a><span>Generated by docs/pages/build_site_pages.py from the repository: the files are the authority.</span></p></div>

@@ -1,0 +1,251 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<doc id="ui-screens" title="The UI's first cut: every screen and action">
+  <p>Every screen and action of the UI's first cut, as agreed with the owner on 2026-12-02. Each screen takes its layout
+    from its approved board in the Design artifact "Schema Forge screens", or, where no board exists, is drawn in the
+    same layout language. It takes its colours from the site. The cut holds no rules, no agent screens and no dump
+    files: rules are a separate design. The screens are drawn whole in docs/prototypes/ui_first_cut_screens.html, the
+    approved mockup of every screen of this cut, and the code is built to match it: each screen's layout, words, colours
+    and actions. A change to a screen is made there first and agreed with the owner, and each built screen is shown
+    beside its mockup before any merge. This file lists the screens; docs/canvas_perspectives.xml says what each
+    perspective is for.</p>
+
+  <section title="The full design, held for internal testing">
+    <p>On 2026-12-02 the owner agreed the UI's full design: nineteen screens, drawn on the owner's large private schema.
+      The page and the data it reads are kept outside this repository, in the owner's private lab folder
+      (tools/ui/design_snapshot.py keeps a dated copy there and refuses a folder inside the repository), and are used for
+      internal testing until release. What the app ships is the public sample; the owner imports a real schema with the
+      tool itself. This section says what the design holds, in words, with no name from the private schema.</p>
+    <list>
+      <item><b>The screens:</b> 1 Home · 2 New from a source · 3 Extracting · 4 Overview · 5 Map · 6 Walk · 7 Table · 8
+        Procedure · 9 Peek · 10 Find · 11 Categories · 12 Source · 13 Build · 14 Not pulled · 15 Impact by column · 16 Edit
+        any object · 17 Super mode · 18 Impact by dimension · 19 Runtime parameters.</item>
+      <item><b>Every processing shows the engine:</b> a meshing gear train above, no labels, the turning gear lit, and a
+        black terminal with green text below, typing each actual statement as it is sent (real MySQL to a source, the
+        store's real SQL to the store, full object definitions), a check after each. The terminal keeps the whole round
+        trip and scrolls (a run that loops while it waits keeps its last 400 lines). Nothing says "cannot say yet": either the answer, or the engine at work.</item>
+      <item><b>A failure breaks the gears:</b> the failing statement is shown with a cross, the train jams, the gear
+        bursts (teeth flung off, split along a crack, the halves falling), the train stops, and the server's own error
+        types out in red under the statement. How many gears break follows how bad it is: one statement refused (for
+        example ERROR 1142) breaks one; a run that cannot go on (ERROR 1045 at sign-in, ERROR 1370 on a DROP) breaks
+        three; the server gone (ERROR 2013) breaks the whole train. Reduced motion shows the broken gear still.</item>
+      <item><b>18 · Impact, by dimension:</b> one question read as a sentence ("What happens to this if that?"), built in
+        three steps: what (an object, a collection, everything), if (change an object, upgrade or downgrade across 5.7,
+        8.0, 8.4 and 9.7 both ways, a server setting, an account, another server), how (the move). The answer comes first,
+        as large counts and one proportional bar; then rings by database and kind; then what catches them, each finding
+        with how it is known. What is still being worked out is drawn striped, with the engine running below it. A change
+        waiting in the design shows its impact graph, and its counts agree with the graph. Load, and another flavour or
+        engine (soft rules), come later.</item>
+      <item><b>19 · Runtime parameters:</b> every system variable of each version, harvested from that version's own
+        server (tools/mysql/variables_harvest.py: 5.7.44, 8.0.46, 8.4.13, 9.7.4), grouped by what it governs (the grouping
+        is ours, by name). Each shows its default, its scope, its range, and whether it changes while the server runs,
+        proven by setting it to its own value on a throwaway server, the server's answer kept as the proof; on 8.0 and
+        later a read-only one is also tried with SET PERSIST_ONLY (5.7 has no such statement). A value that differs between two fresh servers (its name, uuid, files
+        named after it) says so instead of posing as a default. What is new in a version, and what it dropped, is marked.
+        In super mode a value becomes editable, its impact is drawn on the schema with the same rules as screen 18, and
+        Apply runs SET GLOBAL, SET PERSIST, SET PERSIST_ONLY or the config file, as the variable allows.</item>
+      <item><b>Super mode</b> is a key combination only (no button), on every screen at once; it marks the screens with an
+        orange band and lets a change run live on the server, each one drawn before it runs.</item>
+    </list>
+  </section>
+
+  <section title="The module">
+    <list>
+      <item><b>One folder, ui/,</b> holds all of it: the pages, their build, their proofs and their CI job. Removing the UI
+        means deleting ui/ and its one CI job; the server, the core, the engines and the store keep every proof passing.</item>
+      <item><b>The server never serves or names the UI.</b> The UI talks to the server's API alone, the same API the agent's
+        MCP uses.</item>
+      <item><b>The colours are the site's</b> (site/index.html), light by default, dark with the system or by choice.
+        <list>
+          <item><b>Light:</b> bg #F8F4FB, surface #FFFFFF, raised #FBF8FD, ink #1F062A, ink2 #3B2447, muted #6B5A74, line
+            #E3D9EA, accent #9500BF on #F3E3FA, engine #0E7C86 on #DDF2F3, log #8A5A00 on #FBF0DA, crit #B42318 on
+            #FDECEA.</item>
+          <item><b>Dark:</b> bg #1F062A, surface #2A0F38, raised #331545, ink #FFFFFF, ink2 #E3D6EC, muted #ADACAC, line
+            #45285A, accent #CC66FF on #3C1452, engine #4FD1C5 on #123B3B, log #E8B04A on #33270F, crit #F97066 on
+            #3A1A18.</item>
+          <item><b>Fonts:</b> Space Grotesk for headings, the system font for text, JetBrains Mono for names.</item>
+          <item><b>The mark:</b> the site's favicon.</item>
+        </list>
+        The boards give the layout, sizes and words. Their dark purple palette is not used.</item>
+      <item><b>The graphics:</b> every diagram (the link diagrams of Table and Map, and Impact) is drawn on one stage, with
+        three pillars.
+        <list>
+          <item>The camera and the pointer live outside React, moved by requestAnimationFrame; geometry is worked out only
+            when the layout changes.</item>
+          <item>Edges, glows, hulls, flow particles and the macro level of detail are drawn on a HiDPI canvas underlay,
+            with an HTML/SVG overlay for the readable cards only. There are three zoom levels: macro, mid and detail.</item>
+          <item>Impact shares the stage. Hovering a node traces its whole path, a floating card shows the SQL evidence,
+            and a corner minimap flashes the tables that turns touch.</item>
+        </list>
+        No graph library is used. The target is 60 to 120 fps on 2,600 objects.</item>
+    </list>
+  </section>
+
+  <section title="Preloaded: two schemas to test with">
+    <list>
+      <item><b>The repository's sample:</b> the MySQL 8.0 every-object sample (tools/mysql/samples), in every store.</item>
+      <item><b>The owner's schema:</b> about 2,608 objects, in the owner's store alone and never committed.</item>
+      <item>Both are on Home from the first start. Either opens in the canvas with no connection.</item>
+      <item>Open, for the design session: how their rows are made. With no engine in the repository today, they are either
+        extracted once by the rebuilt engine or written by a generator; this file does not decide which.</item>
+    </list>
+  </section>
+
+  <section title="1. Home (#/)">
+    <p>Board: 1 · Home, without its Rules card and without the agent band's rule steps.</p>
+    <table>
+      <head><cell>Action</cell><cell>What happens</cell></head>
+      <row><cell>Open a schema</cell><cell>Every schema: the two preloaded and any made since. Each shows its name, engine,
+        version, flavour, what it holds, when it was last touched and where it came from. Clicking its row opens it in the
+        canvas.</cell></row>
+      <row><cell>Find a schema</cell><cell>Search by name and filter by engine, on the list itself.</cell></row>
+      <row><cell>Watch an extract</cell><cell>An extract still running shows on its row (for example "Extracting · step 4 of 5"),
+        with Watch, so leaving the read screen loses nothing.</cell></row>
+      <row><cell>⋯ on a row</cell><cell>Copy the schema's SQL; Delete.</cell></row>
+      <row><cell>New schema</cell><cell>Asks whether to build it from scratch or extract it from a source, then goes to the
+        matching flow (2 or 3).</cell></row>
+      <row><cell>Extract again</cell><cell>A failed extract stays on the list, saying where and why. This button runs the same
+        choice again into that schema, which holds nothing.</cell></row>
+      <row><cell>Delete a schema</cell><cell>From a row's ⋯, or the schema menu in the canvas. After its name is typed, the
+        schema, its history and its extract record go; the connection stays. It is the one change that cannot be undone,
+        so it asks for the name.</cell></row>
+      <row><cell>Copy the schema's SQL</cell><cell>From a row's ⋯, or the schema menu: a panel with the whole schema as its engine
+        writes it (every database and object, in order) and Copy all.</cell></row>
+      <row><cell>Connections</cell><cell>Goes to the Connections page (4).</cell></row>
+    </table>
+  </section>
+
+  <section title="2. New schema, from scratch (#/new)">
+    <p>Board: 2 · New schema, its wizard cut to these steps; it has no Rules step and no agent step.</p>
+    <steps>
+      <item><b>Name:</b> a mono input with its hint; a name already taken is refused there.</item>
+      <item><b>Type:</b> pick cards. The engine is chosen first (MySQL), then its version and flavour from what the store
+        declares (for example 8.0 on Percona Server or RDS). They are chosen here, since no server is read.</item>
+      <item><b>Create:</b> the canvas opens on the empty schema, at the Table perspective, ready for "+ New table" (6).</item>
+    </steps>
+  </section>
+
+  <section title="3. New schema, from a source (#/new)">
+    <steps>
+      <item><b>Name.</b></item>
+      <item><b>Engine:</b> MySQL. This decides only which connection form is shown; the version and flavour are read from
+        the server.</item>
+      <item><b>Connection:</b> pick a saved one, or add one there with the form of 4.</item>
+      <item><b>What to extract</b> (no board; in the boards' layout):
+        <list>
+          <item>everything, or choose;</item>
+          <item>choosing lists the kinds, all ticked, and the objects, by database then by object, searchable or by a
+            pattern;</item>
+          <item>what each chosen object needs is listed with why ("orders: its foreign key fk_orders_customers refers to
+            customers"), each with a tick, all ticked to start;</item>
+          <item>one left out says what that means: it is kept by its name, not in the schema;</item>
+          <item>how many connections run at once (4);</item>
+          <item>Extract.</item>
+        </list></item>
+      <item><b>Extracting</b> (#/read/&lt;read&gt;; "Reading the Source", docs/prototypes/read-screen.html):
+        <list>
+          <item>the gear train, one gear per step, the current one lit;</item>
+          <item>beside it, what is being gathered now and why, the last statement sent and the counts;</item>
+          <item>under it, step n of m, the statements sent, the limits and the time;</item>
+          <item>at the end, Open the schema, or where and why with Extract again.</item>
+        </list>
+        An extract is not cancelled once started; it ends stored or failed.</item>
+      <item><b>Refused:</b> a second extract from a connection while one runs is refused. One line above Extract names
+        the running one and where it goes, with "Watch it"; the choice stays as made.</item>
+      <item><b>Open:</b> the canvas opens on the extracted schema.</item>
+    </steps>
+  </section>
+
+  <section title="4. Connections (#/connections)">
+    <p>No board; drawn in the boards' layout.</p>
+    <table>
+      <head><cell>Action</cell><cell>What happens</cell></head>
+      <row><cell>List</cell><cell>Each connection shows its name, engine, where it points (user@host:port or user@socket),
+        and when it was last tested and how it went. A secret is never shown.</cell></row>
+      <row><cell>Add</cell><cell>Pick the engine, then fill its form, which is built from the engine's fields alone. For MySQL:
+        <list>
+          <item>host and port, or a socket;</item>
+          <item>the user;</item>
+          <item>the password, kept in the keychain or in a named environment variable;</item>
+          <item>TLS off, required, or verified, with an optional CA file.</item>
+        </list></cell></row>
+      <row><cell>Edit</cell><cell>The same form, with the saved values.</cell></row>
+      <row><cell>Test</cell><cell>The five steps as they come (reach, secure, sign in, version, rights), each with what it
+        said. A failed step skips the rest and says why.</cell></row>
+      <row><cell>Remove</cell><cell>The connection and its keychain entry go. It is refused while an extract from it runs.</cell></row>
+      <row><cell>Extract a schema</cell><cell>Goes to 3 with this connection picked.</cell></row>
+    </table>
+  </section>
+
+  <section title="5. The canvas: a schema open">
+    <p>The bar, as on the Perspective boards:</p>
+    <list>
+      <item>"Schema Forge", leading home;</item>
+      <item>the "schema" caption and the name, large, with its engine and version. The name opens the schema menu: switch
+        to another schema, Copy the schema's SQL, Delete;</item>
+      <item>the perspectives as centred tabs, keys 1 to 4 (there is no Rules tab);</item>
+      <item>what the open perspective counts;</item>
+      <item>what you point at, with Copy (C copies it, Shift+C copies it with what it is).</item>
+    </list>
+    <p>The address is #/&lt;schema&gt;/&lt;perspective&gt;/&lt;table or family&gt;.</p>
+    <table>
+      <head><cell>Perspective</cell><cell>Board</cell><cell>What it shows</cell></head>
+      <row><cell>Tables</cell><cell>Perspective · Tables</cell><cell>A find input and namespace chips. A table with sortable
+        heads, virtualised: the name and its about, the family, columns, nested, partitioned and links.</cell></row>
+      <row><cell>Categories</cell><cell>Perspective · Categories</cell><cell>Namespaces, then families as cards listing their
+        tables, and where each family links.</cell></row>
+      <row><cell>Table</cell><cell>Perspective · Table</cell><cell>
+        <list>
+          <item>The picker, by namespace.</item>
+          <item>The crumbs and the title.</item>
+          <item>The link diagram on the stage; a name outside the schema is drawn as a dashed pill.</item>
+          <item>The tabs Columns, Definition (its SQL) and Impact (its blast radius on the stage).</item>
+        </list></cell></row>
+      <row><cell>Map</cell><cell>Perspective · Map</cell><cell>Families in columns, by who refers to whom. Each line carries
+        its count. A family drills into its link diagram.</cell></row>
+    </table>
+    <p><b>Live:</b> when another session changes the open schema, the screen is already current and a quiet toast says
+      what changed, with "Show me". When it is deleted elsewhere, the screen says so and offers Home, drawing nothing
+      that is gone.</p>
+  </section>
+
+  <section title="6. Building and changing a table (in any schema)">
+    <p>Board: Build a table · the type palette, without its rules panel. One editor serves a new table ("+ New table" in
+      the picker) and an existing one ("Edit" beside its title). The owner took this part of editing (o8) into the cut on
+      2026-12-02, so a schema made from scratch can be filled and linked.</p>
+    <list>
+      <item>The name at 30px.</item>
+      <item>A columns grid: Column, Type, Null, Key and Description. Columns are added by dragging or clicking a type from
+        the palette, renamed and retyped in place, and taken away with ×.</item>
+      <item>Key, per column: none, primary, unique, or references a table's column (a foreign key, picked from the
+        schema's tables).</item>
+      <item>Indexes: "+ Index", picking its columns. An index made for a foreign key is shown as such.</item>
+      <item>The engine's type palette, by what each type stores, searchable.</item>
+      <item>The table's engine options and partitioning, where the engine has them.</item>
+      <item>Make the table, or Save changes: one turn each. Delete the table: in the editor's foot, asking once.</item>
+      <item><b>Undo:</b> after each change a toast says what changed, with Undo (and Cmd+Z). Every change is an operation
+        of a turn, so undo puts every row back exactly.</item>
+    </list>
+  </section>
+
+  <section title="Not in this cut">
+    <list>
+      <item>Rules, everywhere: the Rules card, the Rules step and the Rules tab.</item>
+      <item>The agent's screens: Working on a schema, and the agent's turns drawn as they land.</item>
+      <item>Dump files.</item>
+      <item>Comparing an extract with what a schema holds.</item>
+      <item>Editing beyond building and changing a table: views, routines, triggers, events and accounts.</item>
+      <item>Undo of a deleted schema.</item>
+    </list>
+  </section>
+
+  <section title="The order they are built in">
+    <steps>
+      <item>The UI module and the stage: the site's colours, the bar and the graphics pillars, proved on the preloaded
+        schemas.</item>
+      <item>Home and the canvas's perspectives, on the preloaded schemas.</item>
+      <item>Connections, the extract flow and its read screen.</item>
+      <item>New schema from scratch and Build a table.</item>
+    </steps>
+    <p>Each screen is shown beside its board, in the site's colours, before it is offered for merge.</p>
+  </section>
+</doc>
