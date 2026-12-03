@@ -19,6 +19,13 @@ kinds = [
   { key = "error",           name = "Error",            dimension = "server.sql_behaviour", facts = "engine_mysql.k_errors_at" },
   { key = "function",        name = "Function",         dimension = "server.language",      facts = "engine_mysql.k_functions_at" },
   { key = "data_type",       name = "Data type",        dimension = "server.language",      facts = "engine_mysql.k_types_at" },
+  { key = "component",       name = "Component",        dimension = "server.features",      facts = "engine_mysql.k_components_at" },
+  { key = "status_variable", name = "Status variable",  dimension = "server.features",      facts = "engine_mysql.k_status_variables_at" },
+  { key = "account",         name = "Built-in account", dimension = "server.access",        facts = "engine_mysql.k_accounts_at" },
+  { key = "time_zone",       name = "Named time zone",  dimension = "server.time",          facts = "engine_mysql.k_time_zones_at" },
+  { key = "limit",           name = "Limit",            dimension = "server.limits",        facts = "engine_mysql.k_limits_at" },
+  { key = "syntax",          name = "Statement or clause", dimension = "server.sql_behaviour", facts = "engine_mysql.k_syntax_at" },
+  { key = "catalog_column",  name = "Catalog column",   dimension = "server.features",      facts = "engine_mysql.k_catalog_columns_at" },
 ]
 
 # a design column a rule may test, each a real column of engine_mysql's design tables
@@ -65,3 +72,11 @@ aspect = "persistable"
 statements = "SET PERSIST_ONLY {subject} = @@GLOBAL.{subject};"
 accepted_means = "a read-only variable that may be set for the next start (8.0 and later)"
 refused_means = "it cannot be persisted: a non persistent read only variable, or its value is NULL; the server's message says which"
+
+[[probes]]
+key = "variable.deprecation"
+kind = "system_variable"
+aspect = "deprecated"
+statements = "SET SESSION {subject} = @@SESSION.{subject}; SHOW WARNINGS;"
+accepted_means = "set without warning 1287: not deprecated on the build"
+refused_means = "warning 1287 (deprecated), or refused for another reason; the server's own words say which"

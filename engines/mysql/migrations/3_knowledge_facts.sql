@@ -31,10 +31,13 @@ CREATE TABLE engine_mysql.k_variables_at (
   set_global_run   UUID REFERENCES knowledge.probe_runs (id),
   set_session_run  UUID REFERENCES knowledge.probe_runs (id),
   persist_only_run UUID REFERENCES knowledge.probe_runs (id),
+  deprecated       BOOLEAN,
+  deprecation_run  UUID REFERENCES knowledge.probe_runs (id),
   CHECK (state <> 'documented' OR passage IS NOT NULL),
   CHECK (state NOT IN ('proven', 'absent') OR harvest IS NOT NULL),
   CHECK (state <> 'contradicted' OR (passage IS NOT NULL AND harvest IS NOT NULL)),
-  CHECK (state <> 'absent' OR num_nonnulls(default_global, default_session, scope, set_global_run, set_session_run, persist_only_run) = 0),
+  CHECK (state <> 'absent' OR num_nonnulls(default_global, default_session, scope, set_global_run, set_session_run, persist_only_run, deprecated, deprecation_run) = 0),
+  CHECK (deprecation_run IS NULL OR deprecated IS NOT NULL),
   CHECK (state = 'absent' OR scope IS NOT NULL),
   CHECK (superseded_by IS DISTINCT FROM id)
 );
@@ -55,6 +58,8 @@ COMMENT ON COLUMN engine_mysql.k_variables_at.max_value IS 'its maximum, likewis
 COMMENT ON COLUMN engine_mysql.k_variables_at.value_source IS 'where its value came from on the fresh server (COMPILED, GLOBAL, COMMAND_LINE...), from performance_schema.variables_info; NULL on 5.7';
 COMMENT ON COLUMN engine_mysql.k_variables_at.set_global_run IS 'the probe run of SET GLOBAL to its own value: accepted means it changes while the server runs';
 COMMENT ON COLUMN engine_mysql.k_variables_at.set_session_run IS 'the probe run of SET SESSION to its own value';
+COMMENT ON COLUMN engine_mysql.k_variables_at.deprecated IS 'true when setting it makes the build warn it is deprecated (warning 1287); NULL until probed';
+COMMENT ON COLUMN engine_mysql.k_variables_at.deprecation_run IS 'the probe run that set it and read the warnings back';
 COMMENT ON COLUMN engine_mysql.k_variables_at.persist_only_run IS 'for a read-only variable on 8.0 and later, the probe run of SET PERSIST_ONLY to its own value: accepted means it may be set for the next start';
 CREATE UNIQUE INDEX k_variables_at_in_force ON engine_mysql.k_variables_at (subject, build) WHERE superseded_by IS NULL;
 SELECT cortex.register_global_table('mysql', 'k_variables_at', 'a system variable as of one build: defaults, scope, range, and whether it changes while the server runs, proven by probe');
@@ -71,14 +76,16 @@ CREATE TABLE engine_mysql.k_privileges_at (
   superseded_by  UUID REFERENCES engine_mysql.k_privileges_at (id) DEFERRABLE INITIALLY DEFERRED,
   context        TEXT,
   description    TEXT,
+  dynamic        BOOLEAN,
   CHECK (state <> 'documented' OR passage IS NOT NULL),
   CHECK (state NOT IN ('proven', 'absent') OR harvest IS NOT NULL),
   CHECK (state <> 'contradicted' OR (passage IS NOT NULL AND harvest IS NOT NULL)),
-  CHECK (state <> 'absent' OR num_nonnulls(context, description) = 0),
+  CHECK (state <> 'absent' OR num_nonnulls(context, description, dynamic) = 0),
   CHECK (superseded_by IS DISTINCT FROM id)
 );
 COMMENT ON COLUMN engine_mysql.k_privileges_at.context IS 'where it applies, as SHOW PRIVILEGES gives it (Server Admin, Tables, Databases,Tables...)';
 COMMENT ON COLUMN engine_mysql.k_privileges_at.description IS 'what it allows, as SHOW PRIVILEGES words it';
+COMMENT ON COLUMN engine_mysql.k_privileges_at.dynamic IS 'true for a dynamic privilege (granted in mysql.global_grants, 8.0 and later), false for a static one (a column of mysql.user); NULL until read';
 CREATE UNIQUE INDEX k_privileges_at_in_force ON engine_mysql.k_privileges_at (subject, build) WHERE superseded_by IS NULL;
 SELECT cortex.register_global_table('mysql', 'k_privileges_at', 'a privilege as of one build, as SHOW PRIVILEGES lists it');
 
@@ -317,6 +324,171 @@ COMMENT ON COLUMN engine_mysql.k_types_at.probe_run IS 'the probe run that made 
 CREATE UNIQUE INDEX k_types_at_in_force ON engine_mysql.k_types_at (subject, build) WHERE superseded_by IS NULL;
 SELECT cortex.register_global_table('mysql', 'k_types_at', 'a data type as of one build');
 
+-- engine_mysql.k_components_at: a server component as of one build (8.0 and later), as mysql.component lists it on a fresh server.
+CREATE TABLE engine_mysql.k_components_at (
+  id             UUID NOT NULL PRIMARY KEY DEFAULT uuidv7() CHECK (uuid_extract_version(id) = 7),
+  subject        UUID NOT NULL REFERENCES knowledge.subjects (id),
+  build          UUID NOT NULL REFERENCES knowledge.builds (id),
+  state          TEXT NOT NULL CHECK (state IN ('proven', 'documented', 'contradicted', 'absent')),
+  written_by     UUID NOT NULL REFERENCES knowledge.stage_runs (id),
+  harvest        UUID REFERENCES knowledge.harvests (id),
+  passage        UUID REFERENCES knowledge.passages (id),
+  superseded_by  UUID REFERENCES engine_mysql.k_components_at (id) DEFERRABLE INITIALLY DEFERRED,
+  installed      BOOLEAN,
+  CHECK (state <> 'documented' OR passage IS NOT NULL),
+  CHECK (state NOT IN ('proven', 'absent') OR harvest IS NOT NULL),
+  CHECK (state <> 'contradicted' OR (passage IS NOT NULL AND harvest IS NOT NULL)),
+  CHECK ((state = 'absent') = (installed IS NULL)),
+  CHECK (superseded_by IS DISTINCT FROM id)
+);
+COMMENT ON COLUMN engine_mysql.k_components_at.installed IS 'true when a fresh server of the build has it installed (in mysql.component); false when it ships but is not installed';
+CREATE UNIQUE INDEX k_components_at_in_force ON engine_mysql.k_components_at (subject, build) WHERE superseded_by IS NULL;
+SELECT cortex.register_global_table('mysql', 'k_components_at', 'a server component as of one build');
+
+-- engine_mysql.k_status_variables_at: a status variable as of one build: there or not, global or session, as SHOW STATUS lists it.
+CREATE TABLE engine_mysql.k_status_variables_at (
+  id             UUID NOT NULL PRIMARY KEY DEFAULT uuidv7() CHECK (uuid_extract_version(id) = 7),
+  subject        UUID NOT NULL REFERENCES knowledge.subjects (id),
+  build          UUID NOT NULL REFERENCES knowledge.builds (id),
+  state          TEXT NOT NULL CHECK (state IN ('proven', 'documented', 'contradicted', 'absent')),
+  written_by     UUID NOT NULL REFERENCES knowledge.stage_runs (id),
+  harvest        UUID REFERENCES knowledge.harvests (id),
+  passage        UUID REFERENCES knowledge.passages (id),
+  superseded_by  UUID REFERENCES engine_mysql.k_status_variables_at (id) DEFERRABLE INITIALLY DEFERRED,
+  scope          TEXT CHECK (scope IN ('global', 'session', 'both')),
+  CHECK (state <> 'documented' OR passage IS NOT NULL),
+  CHECK (state NOT IN ('proven', 'absent') OR harvest IS NOT NULL),
+  CHECK (state <> 'contradicted' OR (passage IS NOT NULL AND harvest IS NOT NULL)),
+  CHECK ((state = 'absent') = (scope IS NULL)),
+  CHECK (superseded_by IS DISTINCT FROM id)
+);
+COMMENT ON COLUMN engine_mysql.k_status_variables_at.scope IS 'global, session or both, as SHOW GLOBAL STATUS and SHOW SESSION STATUS list it';
+CREATE UNIQUE INDEX k_status_variables_at_in_force ON engine_mysql.k_status_variables_at (subject, build) WHERE superseded_by IS NULL;
+SELECT cortex.register_global_table('mysql', 'k_status_variables_at', 'a status variable as of one build');
+
+-- engine_mysql.k_accounts_at: an account a fresh server of one build ships with (root, mysql.sys, mysql.session, mysql.infoschema), with its plugin and whether it is locked.
+CREATE TABLE engine_mysql.k_accounts_at (
+  id             UUID NOT NULL PRIMARY KEY DEFAULT uuidv7() CHECK (uuid_extract_version(id) = 7),
+  subject        UUID NOT NULL REFERENCES knowledge.subjects (id),
+  build          UUID NOT NULL REFERENCES knowledge.builds (id),
+  state          TEXT NOT NULL CHECK (state IN ('proven', 'documented', 'contradicted', 'absent')),
+  written_by     UUID NOT NULL REFERENCES knowledge.stage_runs (id),
+  harvest        UUID REFERENCES knowledge.harvests (id),
+  passage        UUID REFERENCES knowledge.passages (id),
+  superseded_by  UUID REFERENCES engine_mysql.k_accounts_at (id) DEFERRABLE INITIALLY DEFERRED,
+  plugin         TEXT,
+  locked         BOOLEAN,
+  CHECK (state <> 'documented' OR passage IS NOT NULL),
+  CHECK (state NOT IN ('proven', 'absent') OR harvest IS NOT NULL),
+  CHECK (state <> 'contradicted' OR (passage IS NOT NULL AND harvest IS NOT NULL)),
+  CHECK ((state = 'absent') = (plugin IS NULL)),
+  CHECK (superseded_by IS DISTINCT FROM id)
+);
+COMMENT ON COLUMN engine_mysql.k_accounts_at.plugin IS 'its authentication plugin on a fresh server of the build';
+COMMENT ON COLUMN engine_mysql.k_accounts_at.locked IS 'true when it is locked on a fresh server';
+CREATE UNIQUE INDEX k_accounts_at_in_force ON engine_mysql.k_accounts_at (subject, build) WHERE superseded_by IS NULL;
+SELECT cortex.register_global_table('mysql', 'k_accounts_at', 'an account a fresh server of one build ships with');
+
+-- engine_mysql.k_time_zones_at: a named time zone as of one build: loaded on a fresh server or not (mysql.time_zone_name).
+CREATE TABLE engine_mysql.k_time_zones_at (
+  id             UUID NOT NULL PRIMARY KEY DEFAULT uuidv7() CHECK (uuid_extract_version(id) = 7),
+  subject        UUID NOT NULL REFERENCES knowledge.subjects (id),
+  build          UUID NOT NULL REFERENCES knowledge.builds (id),
+  state          TEXT NOT NULL CHECK (state IN ('proven', 'documented', 'contradicted', 'absent')),
+  written_by     UUID NOT NULL REFERENCES knowledge.stage_runs (id),
+  harvest        UUID REFERENCES knowledge.harvests (id),
+  passage        UUID REFERENCES knowledge.passages (id),
+  superseded_by  UUID REFERENCES engine_mysql.k_time_zones_at (id) DEFERRABLE INITIALLY DEFERRED,
+  uses_leap_seconds BOOLEAN,
+  CHECK (state <> 'documented' OR passage IS NOT NULL),
+  CHECK (state NOT IN ('proven', 'absent') OR harvest IS NOT NULL),
+  CHECK (state <> 'contradicted' OR (passage IS NOT NULL AND harvest IS NOT NULL)),
+  CHECK (state <> 'absent' OR uses_leap_seconds IS NULL),
+  CHECK (superseded_by IS DISTINCT FROM id)
+);
+COMMENT ON COLUMN engine_mysql.k_time_zones_at.uses_leap_seconds IS 'its Use_leap_seconds in mysql.time_zone on a fresh server; NULL where not read';
+CREATE UNIQUE INDEX k_time_zones_at_in_force ON engine_mysql.k_time_zones_at (subject, build) WHERE superseded_by IS NULL;
+SELECT cortex.register_global_table('mysql', 'k_time_zones_at', 'a named time zone as of one build, loaded or not');
+
+-- engine_mysql.k_limits_at: a hard limit as of one build (the longest name of a table, columns in a table, bytes in an index key, a row's size), with its value and unit, proven by a probe at the limit and one past it, or documented.
+CREATE TABLE engine_mysql.k_limits_at (
+  id             UUID NOT NULL PRIMARY KEY DEFAULT uuidv7() CHECK (uuid_extract_version(id) = 7),
+  subject        UUID NOT NULL REFERENCES knowledge.subjects (id),
+  build          UUID NOT NULL REFERENCES knowledge.builds (id),
+  state          TEXT NOT NULL CHECK (state IN ('proven', 'documented', 'contradicted', 'absent')),
+  written_by     UUID NOT NULL REFERENCES knowledge.stage_runs (id),
+  harvest        UUID REFERENCES knowledge.harvests (id),
+  passage        UUID REFERENCES knowledge.passages (id),
+  superseded_by  UUID REFERENCES engine_mysql.k_limits_at (id) DEFERRABLE INITIALLY DEFERRED,
+  value          BIGINT CHECK (value >= 0),
+  unit           TEXT CHECK (unit IN ('characters', 'bytes', 'columns', 'indexes', 'parts', 'levels', 'items')),
+  at_limit_run   UUID REFERENCES knowledge.probe_runs (id),
+  past_limit_run UUID REFERENCES knowledge.probe_runs (id),
+  CHECK (state <> 'documented' OR passage IS NOT NULL),
+  CHECK (state <> 'proven' OR (at_limit_run IS NOT NULL AND past_limit_run IS NOT NULL)),
+  CHECK (state <> 'absent' OR harvest IS NOT NULL),
+  CHECK (state <> 'contradicted' OR (passage IS NOT NULL AND at_limit_run IS NOT NULL)),
+  CHECK ((state = 'absent') = (value IS NULL)),
+  CHECK ((value IS NULL) = (unit IS NULL)),
+  CHECK (superseded_by IS DISTINCT FROM id)
+);
+COMMENT ON COLUMN engine_mysql.k_limits_at.value IS 'the limit''s value on the build';
+COMMENT ON COLUMN engine_mysql.k_limits_at.unit IS 'what it counts';
+COMMENT ON COLUMN engine_mysql.k_limits_at.at_limit_run IS 'the probe run at the limit, which the server accepts';
+COMMENT ON COLUMN engine_mysql.k_limits_at.past_limit_run IS 'the probe run one past it, which the server refuses: together the proof of the limit';
+CREATE UNIQUE INDEX k_limits_at_in_force ON engine_mysql.k_limits_at (subject, build) WHERE superseded_by IS NULL;
+SELECT cortex.register_global_table('mysql', 'k_limits_at', 'a hard limit as of one build, proven at and past it');
+
+-- engine_mysql.k_syntax_at: a statement or clause as of one build (a CHECK constraint, an invisible column, a functional index, JSON_TABLE, a common table expression, a window function), accepted or refused by the build's own server, and whether it is enforced or read back as written.
+CREATE TABLE engine_mysql.k_syntax_at (
+  id             UUID NOT NULL PRIMARY KEY DEFAULT uuidv7() CHECK (uuid_extract_version(id) = 7),
+  subject        UUID NOT NULL REFERENCES knowledge.subjects (id),
+  build          UUID NOT NULL REFERENCES knowledge.builds (id),
+  state          TEXT NOT NULL CHECK (state IN ('proven', 'documented', 'contradicted', 'absent')),
+  written_by     UUID NOT NULL REFERENCES knowledge.stage_runs (id),
+  harvest        UUID REFERENCES knowledge.harvests (id),
+  passage        UUID REFERENCES knowledge.passages (id),
+  superseded_by  UUID REFERENCES engine_mysql.k_syntax_at (id) DEFERRABLE INITIALLY DEFERRED,
+  accepted       BOOLEAN,
+  effect         TEXT CHECK (effect IN ('enforced', 'parsed_ignored', 'read_back_changed', 'as_written')),
+  probe_run      UUID REFERENCES knowledge.probe_runs (id),
+  CHECK (state <> 'documented' OR passage IS NOT NULL),
+  CHECK (state <> 'proven' OR probe_run IS NOT NULL),
+  CHECK (state <> 'contradicted' OR (passage IS NOT NULL AND probe_run IS NOT NULL)),
+  CHECK (state <> 'absent'),
+  CHECK (accepted IS NOT NULL),
+  CHECK (effect IS NULL OR accepted),
+  CHECK (superseded_by IS DISTINCT FROM id)
+);
+COMMENT ON COLUMN engine_mysql.k_syntax_at.accepted IS 'true when the build''s server accepts it; false when it refuses it (a refusal is a fact too, so syntax is never absent)';
+COMMENT ON COLUMN engine_mysql.k_syntax_at.effect IS 'for one accepted: enforced; parsed and ignored (a CHECK constraint before 8.0.16); read back changed; read back as written';
+COMMENT ON COLUMN engine_mysql.k_syntax_at.probe_run IS 'the probe run that sent it and read the result back';
+CREATE UNIQUE INDEX k_syntax_at_in_force ON engine_mysql.k_syntax_at (subject, build) WHERE superseded_by IS NULL;
+SELECT cortex.register_global_table('mysql', 'k_syntax_at', 'a statement or clause as of one build, accepted or refused, and its effect');
+
+-- engine_mysql.k_catalog_columns_at: a column of the server's own catalog as of one build (INFORMATION_SCHEMA, performance_schema, mysql: ROUTINES.ROUTINE_BODY), so a reader asks each version only what it has.
+CREATE TABLE engine_mysql.k_catalog_columns_at (
+  id             UUID NOT NULL PRIMARY KEY DEFAULT uuidv7() CHECK (uuid_extract_version(id) = 7),
+  subject        UUID NOT NULL REFERENCES knowledge.subjects (id),
+  build          UUID NOT NULL REFERENCES knowledge.builds (id),
+  state          TEXT NOT NULL CHECK (state IN ('proven', 'documented', 'contradicted', 'absent')),
+  written_by     UUID NOT NULL REFERENCES knowledge.stage_runs (id),
+  harvest        UUID REFERENCES knowledge.harvests (id),
+  passage        UUID REFERENCES knowledge.passages (id),
+  superseded_by  UUID REFERENCES engine_mysql.k_catalog_columns_at (id) DEFERRABLE INITIALLY DEFERRED,
+  column_type    TEXT,
+  position       INTEGER CHECK (position >= 1),
+  CHECK (state <> 'documented' OR passage IS NOT NULL),
+  CHECK (state NOT IN ('proven', 'absent') OR harvest IS NOT NULL),
+  CHECK (state <> 'contradicted' OR (passage IS NOT NULL AND harvest IS NOT NULL)),
+  CHECK ((state = 'absent') = (column_type IS NULL)),
+  CHECK (superseded_by IS DISTINCT FROM id)
+);
+COMMENT ON COLUMN engine_mysql.k_catalog_columns_at.column_type IS 'its type as INFORMATION_SCHEMA.COLUMNS gives it on the build';
+COMMENT ON COLUMN engine_mysql.k_catalog_columns_at.position IS 'its place in its table on the build';
+CREATE UNIQUE INDEX k_catalog_columns_at_in_force ON engine_mysql.k_catalog_columns_at (subject, build) WHERE superseded_by IS NULL;
+SELECT cortex.register_global_table('mysql', 'k_catalog_columns_at', 'a column of the server''s own catalog as of one build');
+
 -- each table's comment, and the comments of the columns every fact table shares
 COMMENT ON TABLE engine_mysql.k_variables_at IS 'a system variable as of one build: its defaults, scope, range, where its value comes from, and the probe runs that proved whether it changes while the server runs';
 COMMENT ON TABLE engine_mysql.k_privileges_at IS 'a privilege as of one build, as SHOW PRIVILEGES lists it';
@@ -329,12 +501,21 @@ COMMENT ON TABLE engine_mysql.k_sql_mode_flags_at IS 'a sql_mode flag as of one 
 COMMENT ON TABLE engine_mysql.k_errors_at IS 'a server error as of one build: its number, SQLSTATE and message as the server words it';
 COMMENT ON TABLE engine_mysql.k_functions_at IS 'a function as of one build: there or not, deprecated or not';
 COMMENT ON TABLE engine_mysql.k_types_at IS 'a data type as of one build: there or not, deprecated or not, and what it is read back as';
+COMMENT ON TABLE engine_mysql.k_components_at IS 'a server component as of one build (8.0 and later), as mysql.component lists it on a fresh server';
+COMMENT ON TABLE engine_mysql.k_status_variables_at IS 'a status variable as of one build: there or not, global or session, as SHOW STATUS lists it';
+COMMENT ON TABLE engine_mysql.k_accounts_at IS 'an account a fresh server of one build ships with, with its plugin and whether it is locked';
+COMMENT ON TABLE engine_mysql.k_time_zones_at IS 'a named time zone as of one build: loaded on a fresh server or not';
+COMMENT ON TABLE engine_mysql.k_limits_at IS 'a hard limit as of one build, with its value and unit, proven by a probe at it and one past it, or documented';
+COMMENT ON TABLE engine_mysql.k_syntax_at IS 'a statement or clause as of one build, accepted or refused by the build''s own server, and its effect';
+COMMENT ON TABLE engine_mysql.k_catalog_columns_at IS 'a column of the server''s own catalog as of one build, so a reader asks each version only what it has';
 DO $$
 DECLARE
   t text;
 BEGIN
   FOREACH t IN ARRAY ARRAY['k_privileges_at', 'k_keywords_at', 'k_charsets_at', 'k_collations_at', 'k_storage_engines_at',
-                           'k_plugins_at', 'k_sql_mode_flags_at', 'k_errors_at', 'k_functions_at', 'k_types_at'] LOOP
+                           'k_plugins_at', 'k_sql_mode_flags_at', 'k_errors_at', 'k_functions_at', 'k_types_at',
+                           'k_components_at', 'k_status_variables_at', 'k_accounts_at', 'k_time_zones_at', 'k_limits_at',
+                           'k_syntax_at', 'k_catalog_columns_at'] LOOP
     EXECUTE format('COMMENT ON COLUMN engine_mysql.%I.id IS %L', t, 'a UUIDv7 made with its row');
     EXECUTE format('COMMENT ON COLUMN engine_mysql.%I.subject IS %L', t, 'the subject it is a fact of (knowledge.subjects)');
     EXECUTE format('COMMENT ON COLUMN engine_mysql.%I.build IS %L', t, 'the build it is a fact of');
