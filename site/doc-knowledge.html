@@ -126,7 +126,9 @@ pre{margin:8px 0 0;background:var(--raised);border:1px solid var(--line);border-
         checker&#x27;s report; each passage with its text, its hash and an optional embedding</td></tr><tr><td><code>probes</code>, <code>probe_runs</code></td><td>a test (its statements, its subject, what each outcome means) and every
         run of it on a build: accepted, refused (errno, SQLSTATE and the server&#x27;s message), changed on read-back, or the
         connection lost; who ran it and with which tool version</td></tr><tr><td><code>harvests</code></td><td>one tool&#x27;s sweep of one kind on one build, its row count, and whether it was
-        complete: a complete harvest that does not list a subject is what makes &quot;not on this build&quot; a fact</td></tr><tr><td><code>facts</code>, <code>fact_evidence</code></td><td>the spine: a fact&#x27;s subject, aspect, build and state; its evidence,
+        complete: a complete harvest that does not list a subject is what makes &quot;not on this build&quot; a fact</td></tr><tr><td><code>refreshes</code>, <code>stage_runs</code>, <code>verifications</code></td><td>the refresher&#x27;s own log: each run of the
+        process, each stage within it, and each self-check with its result, so every fact traces to the run and the
+        check that let it in</td></tr><tr><td><code>facts</code>, <code>fact_evidence</code></td><td>the spine: a fact&#x27;s subject, aspect, build and state; its evidence,
         each a probe run, a harvest or a passage</td></tr><tr><td><code>traits</code></td><td>the design columns a rule may test, registered by each engine (for example the
         collation of a table, the sql_mode a routine was made under, an event&#x27;s time zone)</td></tr><tr><td><code>rules</code>, <code>rule_fact_conditions</code>, <code>rule_trait_conditions</code>, <code>rule_move_conditions</code></td><td>a
         rule (its engine, dimension, move, verdict of breaks, changes, clear or working it out, hard or soft, its sentence,
@@ -176,7 +178,21 @@ pre{margin:8px 0 0;background:var(--raised);border:1px solid var(--line);border-
         the pack holds exactly the pack; rebuilding the pack from scratch with the same tools and builds gives the same
         pack</td></tr><tr><td>9 · Roll forward</td><td>on a schedule, runs stages 1 to 8 for what is new, and proposes the differences
         for review as one change</td><td>a new pack version, never an edit of an old one</td><td>a fact is superseded,
-        never changed; every refresh is recorded with its tools&#x27; versions</td></tr></table></div><p>The tools are tested as the schema is: tools/knowledge/knowledge_proofs.py runs each stage on the servers of every
+        never changed; every refresh is recorded with its tools&#x27; versions</td></tr></table></div><h3 id="one-process-runs-it-all-verifies-itself-and-logs-every-run">One process runs it all, verifies itself and logs every run</h3><p>The stages are not run by hand. One process, the refresher (tools/knowledge/knowledge_refresh.py), owns the whole
+        pipeline: a new release found by stage 1 starts it, or a schedule, or a person asking for one build again. It calls
+        each harvester and every other stage in order, verifies each stage&#x27;s output before the next starts, and writes the
+        schema itself, as knowledge_service and engine_mysql_service. Nothing else writes knowledge.</p><ul><li><strong>Its own log, in the schema:</strong> <code>knowledge.refreshes</code> (one row per run of the process: what started
+          it, the build or builds, the tools&#x27; versions, when it began and ended, and its outcome), <code>knowledge.stage_runs</code>
+          (one row per stage in a refresh: its tool, its counts, its outcome, the server&#x27;s own error when one stopped it),
+          and <code>knowledge.verifications</code> (one row per self-check: which check, on which stage, passed or failed, and
+          what it found). A harvest row names the stage run that made it, so every fact traces back to the refresh, the
+          tool and the check that let it in.</li><li><strong>Self-verification gates every write:</strong> a stage&#x27;s rows are written in one transaction with its checks
+          (two runs agree, the counts match the server&#x27;s, the probe script reached its end, the source matches the
+          harvest). A failed check writes nothing from that stage, marks the refresh failed with what was found, and
+          leaves the knowledge exactly as it was before the refresh began.</li><li><strong>A run that dies part way</strong> (the process killed, a container lost) is found by the next refresh by its
+          open row, closed as failed, and started again from the first stage that did not finish; nothing it half wrote
+          is kept.</li><li><strong>What it proposes</strong> (new facts, changed defaults, proposed rules) is listed for review as one change per
+          refresh; the knowledge pack&#x27;s new version is cut only once it is accepted.</li></ul><p>The tools are tested as the schema is: tools/knowledge/knowledge_proofs.py runs each stage on the servers of every
       version in containers, on fixtures that must fail (a probe script cut short, a harvest that stops halfway, a digest
       that changed, a document that contradicts the server), and in CI, beside the schema&#x27;s proofs.</p><h3 id="gather">Gather</h3><ul><li><strong>Harvest</strong> each kind from a fresh server of every build, in a container: system variables (built:
           tools/mysql/variables_harvest.py, for 5.7.44, 8.0.46, 8.4.13 and 9.7.4), privileges (SHOW PRIVILEGES), words

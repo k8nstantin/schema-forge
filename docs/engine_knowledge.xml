@@ -55,6 +55,9 @@
         connection lost; who ran it and with which tool version</cell></row>
       <row><cell><c>harvests</c></cell><cell>one tool's sweep of one kind on one build, its row count, and whether it was
         complete: a complete harvest that does not list a subject is what makes "not on this build" a fact</cell></row>
+      <row><cell><c>refreshes</c>, <c>stage_runs</c>, <c>verifications</c></cell><cell>the refresher's own log: each run of the
+        process, each stage within it, and each self-check with its result, so every fact traces to the run and the
+        check that let it in</cell></row>
       <row><cell><c>facts</c>, <c>fact_evidence</c></cell><cell>the spine: a fact's subject, aspect, build and state; its evidence,
         each a probe run, a harvest or a passage</cell></row>
       <row><cell><c>traits</c></cell><cell>the design columns a rule may test, registered by each engine (for example the
@@ -157,6 +160,29 @@
         for review as one change</cell><cell>a new pack version, never an edit of an old one</cell><cell>a fact is superseded,
         never changed; every refresh is recorded with its tools' versions</cell></row>
     </table>
+    <part title="One process runs it all, verifies itself and logs every run">
+      <p>The stages are not run by hand. One process, the refresher (tools/knowledge/knowledge_refresh.py), owns the whole
+        pipeline: a new release found by stage 1 starts it, or a schedule, or a person asking for one build again. It calls
+        each harvester and every other stage in order, verifies each stage's output before the next starts, and writes the
+        schema itself, as knowledge_service and engine_mysql_service. Nothing else writes knowledge.</p>
+      <list>
+        <item><b>Its own log, in the schema:</b> <c>knowledge.refreshes</c> (one row per run of the process: what started
+          it, the build or builds, the tools' versions, when it began and ended, and its outcome), <c>knowledge.stage_runs</c>
+          (one row per stage in a refresh: its tool, its counts, its outcome, the server's own error when one stopped it),
+          and <c>knowledge.verifications</c> (one row per self-check: which check, on which stage, passed or failed, and
+          what it found). A harvest row names the stage run that made it, so every fact traces back to the refresh, the
+          tool and the check that let it in.</item>
+        <item><b>Self-verification gates every write:</b> a stage's rows are written in one transaction with its checks
+          (two runs agree, the counts match the server's, the probe script reached its end, the source matches the
+          harvest). A failed check writes nothing from that stage, marks the refresh failed with what was found, and
+          leaves the knowledge exactly as it was before the refresh began.</item>
+        <item><b>A run that dies part way</b> (the process killed, a container lost) is found by the next refresh by its
+          open row, closed as failed, and started again from the first stage that did not finish; nothing it half wrote
+          is kept.</item>
+        <item><b>What it proposes</b> (new facts, changed defaults, proposed rules) is listed for review as one change per
+          refresh; the knowledge pack's new version is cut only once it is accepted.</item>
+      </list>
+    </part>
     <p>The tools are tested as the schema is: tools/knowledge/knowledge_proofs.py runs each stage on the servers of every
       version in containers, on fixtures that must fail (a probe script cut short, a harvest that stops halfway, a digest
       that changed, a document that contradicts the server), and in CI, beside the schema's proofs.</p>
