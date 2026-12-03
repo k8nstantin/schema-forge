@@ -265,7 +265,10 @@ def compare(a, b, a_name, b_name, fresh=False):
             named.append(f"time   rows {name}: the same rows but for when they were written (their timestamp columns)")
         elif section == "rows" and fresh and x and y and (x.split()[0], x.split()[3]) == (y.split()[0], y.split()[3]):
             named.append(f"ids    rows {name}: the same rows but for the ids and times each install makes (compared by name in the object list)")
-        elif section == "database" and x and y and locale_only(x, y) and a.get(("sorts", "text")) == b.get(("sorts", "text")):
+        # a locale's name may differ only between two systems (the owner's macOS and the image's Linux) that sort alike;
+        # two copies on one system are made with the same locale, or they differ
+        elif (section == "database" and x and y and locale_only(x, y) and a.get(("sorts", "text")) == b.get(("sorts", "text"))
+              and a.get(("platform", "version()")) != b.get(("platform", "version()"))):
             named.append(f"locale database {name}: {a_name} {locale_of(x)}, {b_name} {locale_of(y)}: the same sorting, proved on the same strings "
                          "(a libc locale's name sorts by other rules on Linux than on macOS)")
         elif section == "database-acl":
@@ -327,10 +330,11 @@ def initdb_candidates(fp):
     itself, then C; the copy keeps the first whose server sorts the probe exactly as the store does."""
     t = dict(kv.split("=", 1) for kv in fp[("database", "template1")].split(" "))
     enc = f"--encoding={t['encoding']}"
+    # a builtin or ICU store (a copy is one) keeps its own collate and ctype: a copy of a copy is made as the copy was
     if t["provider"] == "b":
-        return [f"{enc} --locale-provider=builtin --builtin-locale={t['locale']} --locale=C"]
+        return [f"{enc} --locale-provider=builtin --builtin-locale={t['locale']} --locale={t['collate']}"]
     if t["provider"] == "i":
-        return [f"{enc} --locale-provider=icu --icu-locale={t['locale']} --locale=C"]
+        return [f"{enc} --locale-provider=icu --icu-locale={t['locale']} --locale={t['collate']}"]
     if t["collate"] in ("C", "POSIX"):
         return [f"{enc} --locale=C"]
     language = t["collate"].split(".")[0].replace("_", "-")
@@ -582,14 +586,20 @@ def verify_bare(server):
         raise SystemExit(f"FAIL  {server['name']} is not bare after the erase: nothing installed")
 
 
+def confirm_drop(ask=getpass.getpass):
+    """The owner's go for the erase: read without echo, so a password typed here by mistake is never shown; drop
+    alone goes on."""
+    return ask("type drop to go on (not shown): ").strip().upper() == "DROP"
+
+
 def apply(server, confirm):
     """The deployment on a store, step by step, each logged: the seed dumped; everything erased and the server verified
     bare; the source installed whole; the seed loaded; the store checked against the repository."""
     say(f"== deploying the source to {server['name']}: the seed kept, everything else erased and made afresh")
     if not confirm:
         say(f"  everything on {server['name']} but its own superuser and dba is erased, schema_forge with it (the seed is dumped first)")
-        if input("type drop to go on: ").strip().upper() != "DROP":
-            raise SystemExit("nothing dropped")
+        if not confirm_drop():
+            raise SystemExit("nothing dropped: the answer was not drop")
     seed = os.path.join(STATE_DIR, f"seed-{secrets.token_hex(4)}.sql")
     had_store = psql(server, "SELECT count(*) FROM pg_database WHERE datname = 'schema_forge';", db="postgres").strip() == "1"
     counts = seed_dump(server, seed) if had_store else {}

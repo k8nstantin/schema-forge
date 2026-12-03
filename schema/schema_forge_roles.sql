@@ -1,4 +1,4 @@
--- every role the install makes, in the order it makes them (tools/local/schema_baseline.py)
+-- every role the install makes, in the order it makes them (read by tools/sf/source_loader.py)
 CREATE ROLE cortex_agent;
 ALTER ROLE cortex_agent WITH NOSUPERUSER INHERIT NOCREATEROLE NOCREATEDB LOGIN NOREPLICATION NOBYPASSRLS;
 CREATE ROLE cortex_owner;

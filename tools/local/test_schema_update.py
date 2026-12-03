@@ -14,16 +14,17 @@ changed from its default, an extension the image does not package, as the owner'
   4. --test, then the local store changed by hand: the owner's run names it and deploys nothing
   5. --copy: the store copied into before afresh; --test and the owner's run pass on it
   6. a log for every run, in the state's logs/ folder
-Every container and worktree it made is dropped after.
+Every run of the deployment prints its whole output to the screen, step by step, as it ran. Its state, its logs and the
+proof's own log are kept in ~/schema-forge-lab-private/schema-update/proofs/<time>/ (mode 700). The worktree goes
+after; the containers go too, unless --keep: then they stay, named with their ports, to read and compare.
 
-  python3 tools/local/test_schema_update.py [--installed-by 94f8517] [--circles 3]
+  python3 tools/local/test_schema_update.py [--installed-by 94f8517] [--circles 3] [--keep]
 """
 import os
 import secrets
 import socket
 import subprocess
 import sys
-import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -46,14 +47,24 @@ def free_port():
 
 
 def main():
-    installed_by, circles = arg("--installed-by", "94f8517"), int(arg("--circles", "3"))
+    installed_by, circles, keep = arg("--installed-by", "94f8517"), int(arg("--circles", "3")), "--keep" in sys.argv[1:]
     name, port, boot_pw, dba_pw = f"{PREFIX}local", free_port(), secrets.token_urlsafe(24), secrets.token_urlsafe(24)
     bad, trees = [], []
+    # the proof's folder, kept: the deployment's state and every run's log, and this proof's own log
+    tmp = os.path.expanduser(f"~/schema-forge-lab-private/schema-update/proofs/{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}")
+    os.makedirs(tmp, mode=0o700)
+    proof_log = open(os.path.join(tmp, "proof.log"), "w", encoding="utf-8")
+    os.chmod(proof_log.name, 0o600)
+
+    def say(text):
+        print(text, flush=True)
+        proof_log.write(text + "\n")
+        proof_log.flush()
 
     def check(ok, what, out=""):
-        print(f"  {'pass' if ok else 'FAIL'}  {what}", flush=True)
+        say(f"  {'pass' if ok else 'FAIL'}  {what}")
         if not ok:
-            print("    " + out.strip()[-3000:].replace("\n", "\n    "))
+            say("    " + out.strip()[-3000:].replace("\n", "\n    "))
             bad.append(what)
 
     def local_sql(sql, user="dba", db="schema_forge"):
@@ -64,7 +75,8 @@ def main():
                "-e", "POSTGRES_DB=postgres", "-e", "POSTGRES_INITDB_ARGS=--locale=en_US.UTF-8 --encoding=UTF8", IMAGE)
     if r.returncode:
         raise SystemExit(f"docker run: {r.stderr.strip()}")
-    with tempfile.TemporaryDirectory() as tmp:
+    say(f"== the proof's folder: {tmp}")
+    with proof_log:  # the proof's log closed even when the proof stops part way
         try:
             for _ in range(480):
                 if docker("exec", name, "psql", "-U", "calexander", "-d", "postgres", "-Atc", "SELECT 1").stdout.strip() == "1":
@@ -113,8 +125,13 @@ def main():
             owner_env = dict({k: v for k, v in env.items() if k != "SF_ROOT_PASSWORD"}, SF_LOCAL_PASSWORD=dba_pw, SF_CONFIRM="DROP")
 
             def step(extra=()):
+                """One run of the deployment, as the owner or Claude runs it; its whole output printed as it ran."""
+                say(f"\n== run: schema_update.py {' '.join(extra) or '(the owner, no flag)'}")
                 out = subprocess.run(tool + list(extra), capture_output=True, text=True, env=owner_env)
-                return out, out.stdout + out.stderr
+                said = out.stdout + out.stderr
+                say("    " + said.rstrip().replace("\n", "\n    "))
+                say(f"== exit {out.returncode}")
+                return out, said
 
             out, said = step()
             check(out.returncode == 0 and "pass  before:" in said and f"pass  {PREFIX}before is identical to" in said
@@ -152,13 +169,17 @@ def main():
         finally:
             for n in docker("ps", "-a", "--format", "{{.Names}}").stdout.split():
                 if n.startswith(PREFIX):
-                    docker("rm", "-f", "-v", n)
+                    if keep:
+                        say(f"  kept  {n}: {docker('port', n).stdout.strip()}")
+                    else:
+                        docker("rm", "-f", "-v", n)
             for t in trees:
                 subprocess.run(["git", "worktree", "remove", "--force", t], cwd=ROOT, capture_output=True)
             subprocess.run(["git", "worktree", "prune"], cwd=ROOT, capture_output=True)
-    left = [n for n in docker("ps", "-a", "--format", "{{.Names}}").stdout.split() if n.startswith(PREFIX)]
-    check(not left, f"no container left behind ({left or 'none'})")
-    print(f"{'pass' if not bad else 'FAIL'}  schema update: {len(bad)} findings")
+        if not keep:
+            left = [n for n in docker("ps", "-a", "--format", "{{.Names}}").stdout.split() if n.startswith(PREFIX)]
+            check(not left, f"no container left behind ({left or 'none'})")
+        say(f"{'pass' if not bad else 'FAIL'}  schema update: {len(bad)} findings; every run's log in {tmp}")
     return 1 if bad else 0
 
 

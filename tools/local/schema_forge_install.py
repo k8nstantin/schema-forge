@@ -99,9 +99,10 @@ def main():
                          f"({', '.join(roles) or 'none'}): run with --fresh to drop them first: nothing changed")
     if "--fresh" in ARGS and (roles or there):
         print(f"--fresh drops {'the database schema_forge' if there else 'no database'} and {len(roles)} roles ({', '.join(roles) or 'none'}).")
-        # drop, DROP or Drop: any case; anything else drops nothing
-        if os.environ.get("SF_CONFIRM", "").upper() != "DROP" and input("type drop to go on: ").strip().upper() != "DROP":
-            raise SystemExit("nothing dropped")
+        # drop, DROP or Drop: any case; anything else drops nothing. Read without echo, as schema_update.py's confirm_drop:
+        # a password typed here by mistake is never shown
+        if os.environ.get("SF_CONFIRM", "").upper() != "DROP" and getpass.getpass("type drop to go on (not shown): ").strip().upper() != "DROP":
+            raise SystemExit("nothing dropped: the answer was not drop")
         db.sql("DROP DATABASE IF EXISTS schema_forge WITH (FORCE);", db="postgres")
         for r in roles:
             # what a role still owns or was granted elsewhere on the server (the default databases' grants) goes with it
