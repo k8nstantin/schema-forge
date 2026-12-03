@@ -111,7 +111,7 @@ pre{margin:8px 0 0;background:var(--raised);border:1px solid var(--line);border-
         any object · 17 Super mode · 18 Impact by dimension · 19 Runtime parameters.</li><li><strong>Every processing shows the engine:</strong> a meshing gear train above, no labels, the turning gear lit, and a
         black terminal with green text below, typing each actual statement as it is sent (real MySQL to a source, the
         store&#x27;s real SQL to the store, full object definitions), a check after each. The terminal keeps the whole round
-        trip and scrolls. Nothing says &quot;cannot say yet&quot;: either the answer, or the engine at work.</li><li><strong>A failure breaks the gears:</strong> the failing statement is shown with a cross, the train jams, the gear
+        trip and scrolls (a run that loops while it waits keeps its last 400 lines). Nothing says &quot;cannot say yet&quot;: either the answer, or the engine at work.</li><li><strong>A failure breaks the gears:</strong> the failing statement is shown with a cross, the train jams, the gear
         bursts (teeth flung off, split along a crack, the halves falling), the train stops, and the server&#x27;s own error
         types out in red under the statement. How many gears break follows how bad it is: one statement refused (for
         example ERROR 1142) breaks one; a run that cannot go on (ERROR 1045 at sign-in, ERROR 1370 on a DROP) breaks
@@ -124,8 +124,8 @@ pre{margin:8px 0 0;background:var(--raised);border:1px solid var(--line);border-
         engine (soft rules), come later.</li><li><strong>19 · Runtime parameters:</strong> every system variable of each version, harvested from that version&#x27;s own
         server (tools/mysql/variables_harvest.py: 5.7.44, 8.0.46, 8.4.13, 9.7.4), grouped by what it governs (the grouping
         is ours, by name). Each shows its default, its scope, its range, and whether it changes while the server runs,
-        proven by setting it to its own value on a throwaway server, the server&#x27;s answer kept as the proof; a read-only
-        one is also tried with SET PERSIST_ONLY. A value that differs between two fresh servers (its name, uuid, files
+        proven by setting it to its own value on a throwaway server, the server&#x27;s answer kept as the proof; on 8.0 and
+        later a read-only one is also tried with SET PERSIST_ONLY (5.7 has no such statement). A value that differs between two fresh servers (its name, uuid, files
         named after it) says so instead of posing as a default. What is new in a version, and what it dropped, is marked.
         In super mode a value becomes editable, its impact is drawn on the schema with the same rules as screen 18, and
         Apply runs SET GLOBAL, SET PERSIST, SET PERSIST_ONLY or the config file, as the variable allows.</li><li><strong>Super mode</strong> is a key combination only (no button), on every screen at once; it marks the screens with an
