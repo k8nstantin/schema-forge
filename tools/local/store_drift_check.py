@@ -16,8 +16,9 @@ per kind. The terminal shows the counts and every object that is not the same.
   python3 tools/local/store_drift_check.py [--host H] [--port P] [--user U] [--db schema_forge] [--log FILE]
 
 With --host it signs in over TCP (the password from PGPASSWORD or a prompt); without, over the local socket
-(--socket, /tmp by default). With --accounts-file FILE and --user a service account (cortex_reader, read only), it
-signs in as that account with its password from the file, never as a superuser and never through the socket's trust:
+(--socket, /tmp by default). With --accounts-file FILE it signs in over TCP as the account --user names, with that
+account's password from the file; name a service account (cortex_reader, read only) to read the owner's store as the
+schema's own accounts do, not as a superuser:
 
   python3 tools/local/store_drift_check.py --host 127.0.0.1 --user cortex_reader --accounts-file ~/schema-forge-lab-private/local-accounts.env
 
