@@ -73,7 +73,7 @@
     <tool cmd="python3 tools/mysql/show_server_output.py">a server's exact output for a statement, for a fixture (lesson catalog-is-not-sql)</tool>
     <tool cmd="python3 tools/ui/canvas_build.py [--types] [--api-check] [--check] [--test] [--build]">the canvas's build, its API types and their gate</tool>
     <tool cmd="python3 tools/ui/canvas_proofs.py [--private FILE] [--keep]">the browser proofs; step 8 adds the way in, driven through the UI only</tool>
-    <tool cmd="python3 tools/local/docker_containers.py, python3 tools/local/container_cleanup.py, python3 tools/check.py">the containers on the machine, the cleanup, and the one check every change passes</tool>
+    <tool cmd="python3 tools/local/docker_containers.py, python3 tools/local/container_cleanup.py, python3 tools/repository_rules_check.py">the containers on the machine, the cleanup, and the one check every change passes</tool>
   </tools>
 
   <crates>
@@ -240,7 +240,7 @@
 
   <gates>
     <note>Every gate runs from the repository root, each a tool; each one's output and exit code, read on its own, are in its PR.</note>
-    <gate id="check" kind="local" proves="the repository's one check"><cmd>python3 tools/check.py</cmd><expect>exit 0</expect></gate>
+    <gate id="check" kind="local" proves="the repository's one check"><cmd>python3 tools/repository_rules_check.py</cmd><expect>exit 0</expect></gate>
     <gate id="readers" kind="local" proves="rule no-unread-reader"><cmd>the search of each step's reader map, run on the PR's head and shown in its body</cmd><expect>every reader changed or named as needing none</expect></gate>
     <gate id="cortex" kind="docker" proves="step 1, its grants and checks"><cmd>python3 tools/cortex/cortex_proofs.py</cmd><expect>every tool passes, the new tables' grants among least_privilege_proof.py's cases, and no function executable by PUBLIC</expect></gate>
     <gate id="upgrade" kind="docker" proves="step 1, the upgrade"><cmd>python3 tools/local/test_install.py</cmd><expect>0 findings: a store installed by main's commit, upgraded, equal to a fresh install (engine_mysql's version 2 applied and recorded with its checksum in both), every design unchanged, its turns undone after the upgrade</expect></gate>

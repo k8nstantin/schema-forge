@@ -47,7 +47,7 @@
     <tool cmd="python3 tools/local/docker_containers.py [--all]">the containers on the machine with their images and ports: a server already running to point a tool at</tool>
     <tool cmd="python3 tools/local/container_cleanup.py">removes every container a tool left (named sf-*)</tool>
     <tool cmd="python3 tools/app/mysql_round_trip.py ...">step 13 builds it: the round trip, the proof, and the speed</tool>
-    <tool cmd="python3 tools/cortex/cortex_proofs.py, python3 tools/mysql/mysql_proofs.py, python3 tools/check.py">the cortex's proofs, the prototype's (unchanged by this task), and the one check every change passes</tool>
+    <tool cmd="python3 tools/cortex/cortex_proofs.py, python3 tools/mysql/mysql_proofs.py, python3 tools/repository_rules_check.py">the cortex's proofs, the prototype's (unchanged by this task), and the one check every change passes</tool>
   </tools>
 
   <crates>
@@ -272,7 +272,7 @@
       <expect>`pass  cortex: 9 of 9 tools`</expect>
     </gate>
     <gate id="repo" kind="local" proves="the spec, the site and the checks">
-      <cmd>python3 tools/check.py</cmd>
+      <cmd>python3 tools/repository_rules_check.py</cmd>
       <expect>`== All checks passed`</expect>
     </gate>
     <gate id="ci" kind="github" proves="all of the above on GitHub">

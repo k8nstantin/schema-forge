@@ -88,7 +88,7 @@
   </lesson>
 
   <lesson id="exit-code-hidden" date="2026-11-28">
-    <found>A commit was made and pushed while tools/check.py had failed: the command piped the check into tail, whose success hid the check's exit code.</found>
+    <found>A commit was made and pushed while tools/repository_rules_check.py had failed: the command piped the check into tail, whose success hid the check's exit code.</found>
     <seen>PR #169, commit d4909e0 (the check passed again on the committed tree, but the commit was not proven when it was made).</seen>
     <does>A gate's exit code is read on its own, never through a pipe, before anything is committed; the PR carries each gate's exit.</does>
   </lesson>
@@ -125,7 +125,7 @@
   <lesson id="upgrade-tested-against-itself" date="2026-11-28">
     <found>The owner's desktop store was installed before PR #179 and then upgraded with PR #181's --upgrade. The upgrade added cortex version 2 and ui, but the store kept the old, unsafe cortex.undo. PR #179 had changed undo.sql, a version-1 file, in place, and an upgrade applies only migrations. Nothing caught it before the owner's own run. The rule against editing a version-1 file came after the edit, with no check behind it. The upgrade's proof built its "earlier" store from today's files, so it could not fail. The lock printed 14 lines of its diff. Decision schema-dump, the live store compared with the repository, was never built. And each review passed the change on a green CI.</found>
     <seen>PRs #179, #180 and #181; the owner's run of --upgrade on 2026-11-28.</seen>
-    <does>Version 1 is frozen (tools/sf/version_1_freeze.py, checked by tools/check.py), and the safe undo is migration 3. The upgrade's proof installs each earlier store with that release's own commit. tools/local/store_drift_check.py compares a live store with the repository, whole. Rule container-before-prod applies to every change of a real store. A rule lands with the check that enforces it.</does>
+    <does>Version 1 is frozen (tools/sf/version_1_freeze.py, checked by tools/repository_rules_check.py), and the safe undo is migration 3. The upgrade's proof installs each earlier store with that release's own commit. tools/local/store_drift_check.py compares a live store with the repository, whole. Rule container-before-prod applies to every change of a real store. A rule lands with the check that enforces it.</does>
   </lesson>
   <lesson id="known-gaps-sold-as-next" date="2026-11-29">
     <found>Two gaps found while fixing the incident were left out of PR #182 and offered afterwards as "phase 3", as though they were new work: the live store was never compared with the repository (decision schema-dump), and specs/schema_lock.xml was stale and checked by nothing. The owner called it out: they were leftovers of the fix. Building the object-by-object check then found a third gap that pg_dump had hidden. Every container proof built its database open to PUBLIC, while the installer closes it, so the proofs never ran on the database as installed.</found>

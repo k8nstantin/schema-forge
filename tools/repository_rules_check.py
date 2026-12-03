@@ -3,7 +3,7 @@
 one-check). Each part runs when what it checks exists, so a part an objective adds joins on its own. The container
 proofs of each objective are their own tool (tools/cortex/cortex_proofs.py), run by CI beside this one.
 
-  python3 tools/check.py
+  python3 tools/repository_rules_check.py
 """
 import glob
 import os
@@ -26,7 +26,7 @@ GENERIC = {"sql", "show", "build", "read", "load", "rows", "store", "types", "qu
            "catalog", "helpers", "misc", "data", "config", "index", "main", "lib", "check", "test", "tests", "mod", "owner"}
 # the names a tool or a hook finds by name, kept as they are
 NAMED_BY_TOOLS = {"lib.rs", "main.rs", "mod.rs", "__init__.py", "owner.toml", "README.md", "README.xml"}
-NAMED_PATHS = {"tools/check.py", ".github/ISSUE_TEMPLATE/config.yml"}
+NAMED_PATHS = {"tools/repository_rules_check.py", ".github/ISSUE_TEMPLATE/config.yml"}
 
 
 def brief_problems():
@@ -70,7 +70,7 @@ def decision_paths():
 
 def generic_names(files):
     """Tracked files named with a bare generic word. Kept: the names tools find (Cargo, Python, the installer's
-    owner.toml, README), tools/check.py (the operator's hooks run it by path), GitHub's issue template config, the
+    owner.toml, README), tools/repository_rules_check.py (the operator's hooks run it by path), GitHub's issue template config, the
     generated site, and a schema folder's table files, each named exactly as the table it makes."""
     out = []
     for f in files:
@@ -95,7 +95,7 @@ def step(name):
 
 def fail(msg):
     print(msg)
-    print("\nFAIL  tools/check.py")
+    print("\nFAIL  tools/repository_rules_check.py")
     sys.exit(1)
 
 
@@ -135,7 +135,7 @@ def site_problems():
 
 def main():
     step("No private name in any tracked file")
-    hits = git("grep", "-nIiE", PRIVATE, "--", ".", ":!site", ":!tools/check.py")
+    hits = git("grep", "-nIiE", PRIVATE, "--", ".", ":!site", ":!tools/repository_rules_check.py")
     if hits:
         fail(hits + "a private name is in a tracked file")
     print("none")

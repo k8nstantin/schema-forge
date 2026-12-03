@@ -49,7 +49,7 @@
     <tool cmd="python3 tools/local/test_install.py">the installer's proof; step 2 adds the upgrade's cases: a version-1 store with a design, upgraded, proven equal to a fresh install</tool>
     <tool cmd="python3 tools/ui/canvas_proofs.py [--private FILE] [--keep]">step 8 writes it: a store, a MySQL server with the samples imported, a generated 2,608-object design, schema-forge serve, the canvas built, and every Playwright test in a browser against it; --private runs the speed on the owner's private schema, counts only</tool>
     <tool cmd="python3 tools/app/mysql_round_trip.py --server S">the round trip: unchanged by this task, run again after step 5</tool>
-    <tool cmd="python3 tools/local/docker_containers.py, python3 tools/local/container_cleanup.py, python3 tools/check.py">the containers on the machine, the cleanup, and the one check every change passes</tool>
+    <tool cmd="python3 tools/local/docker_containers.py, python3 tools/local/container_cleanup.py, python3 tools/repository_rules_check.py">the containers on the machine, the cleanup, and the one check every change passes</tool>
   </tools>
 
   <crates>
@@ -187,7 +187,7 @@
   <gates>
     <note>Every gate runs from the repository root, each a tool; each one's output and exit code, read on its own, are in the PR.</note>
     <gate id="check" kind="local" proves="the repository's one check">
-      <cmd>python3 tools/check.py</cmd>
+      <cmd>python3 tools/repository_rules_check.py</cmd>
       <expect>exit 0</expect>
     </gate>
     <gate id="cortex" kind="docker" proves="step 1">

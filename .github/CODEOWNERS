@@ -5,6 +5,6 @@
 /engines/*/owner.toml @k8nstantin
 /docs/owner-template/ @k8nstantin
 /.github/ @k8nstantin
-/tools/check.py @k8nstantin
+/tools/repository_rules_check.py @k8nstantin
 /tools/sf/ @k8nstantin
 /tools/cortex/ @k8nstantin

@@ -18,7 +18,7 @@ parts = [("cortex", 40, 50, "schema/cortex", "21 tables, the plugs", "pri"), ("m
          ("tc", 560, 40, "tools/cortex", "load, ids, dump, history", "lg"), ("tm", 560, 110, "tools/mysql", "round trip, flavors", "lg"),
          ("tsf", 560, 180, "tools/sf", "store, servers, plug-in", "lg"),
          ("specs", 40, 300, "specs", "root, rules, brief", "box"), ("docs", 300, 300, "docs", "designs and this site", "box"),
-         ("ci", 560, 300, ".github/workflows", "CI runs every tool", "box"), ("check", 800, 300, "tools/check.py", "the repo check", "box")]
+         ("ci", 560, 300, ".github/workflows", "CI runs every tool", "box"), ("check", 800, 300, "tools/repository_rules_check.py", "the repo check", "box")]
 for k, x, y, t, s, c in parts:
     g.box(k, x, y, 220, 56, t, s, cls=c, href=f"{TREE}/{t}")
 g.arrow("tc", "cortex", "proves")
