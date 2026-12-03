@@ -147,6 +147,15 @@ def main():
             last = (out.stdout.strip().splitlines() or ["(nothing)"])[-1]
             check(out.returncode == 0 and last.startswith("pass") and "pass  locked in" in out.stdout,
                   f"a store whose extensions schema is owned by the superuser who ran it: --upgrade brings it to the locked one: {last}", out.stdout + out.stderr)
+            # a role changed in place (as a password change does) moves its row in the role catalog, and pg_dump lists a
+            # policy's roles in that row order: the store is the same, and --upgrade must say so
+            psql("ALTER ROLE cortex_owner CONNECTION LIMIT -1; ALTER ROLE cortex_service CONNECTION LIMIT -1;")
+            order = psql("\\c schema_forge\nSELECT array_to_string(ARRAY(SELECT rolname FROM pg_roles WHERE oid = ANY (polroles)), ',') FROM pg_policy "
+                         "WHERE polname = 'everyone' AND polrelid = 'cortex.designs'::regclass;").stdout.strip().splitlines()[-1]
+            out = install("--upgrade", user="dba", pw="dba-test-1")
+            last = (out.stdout.strip().splitlines() or ["(nothing)"])[-1]
+            check(out.returncode == 0 and last.startswith("pass") and "pass  locked in" in out.stdout,
+                  f"roles changed in place (a policy's roles now read {order}): --upgrade finds the store the locked one: {last}", out.stdout + out.stderr)
             out = install("--fresh", answer="drop\n")
             mode = oct(os.stat(accounts).st_mode & 0o777)
             names = re.findall(r"^([A-Z_]+)_PASSWORD=", open(accounts).read(), re.M)
