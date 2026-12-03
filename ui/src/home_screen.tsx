@@ -38,7 +38,7 @@ function MakeUp({ d, engines, height }: { d: Design; engines: Engine[]; height: 
   );
 }
 
-// a schema opens with one click: each card is a link to its place
+// each card is a link to its schema's place (#/schema/<id>); the screens there come in later steps
 const href = (d: Design) => `#/schema/${d.id}`;
 
 function MainCard({ d, engines }: { d: Design; engines: Engine[] }) {

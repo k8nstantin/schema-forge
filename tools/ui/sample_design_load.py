@@ -124,7 +124,7 @@ def main():
     # the writes are SET ROLE cortex_service in the script itself; the checks and the read back sign in as it
     account = AsService(store) if "--container" in ARGS else store
     try:
-        load(account, "sample-mysql-8.0", "the repository's MySQL 8.0 sample: every kind of object MySQL 5.7 and 8.0 can hold", read_sample(), bad)
+        load(account, "sample-mysql-8.0", "the repository's MySQL 8.0 sample (tools/mysql/samples): its tables and views", read_sample(), bad)
         if os.path.exists(os.path.join(PRIVATE, "mysql-baseline.sql")):
             load(account, "mysql-baseline", "the owner's private MySQL schema, read from a MySQL 8.0 server", read_private(), bad)
         else:
