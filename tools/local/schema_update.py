@@ -34,6 +34,9 @@ seed or a deployment writes.
   python3 tools/local/schema_update.py --copy     the owner: the local store copied into before afresh (reads the
                                                   store only, applies nothing); tested and after dropped
   python3 tools/local/schema_update.py --status   the containers, their ports and what each was made from
+  python3 tools/local/schema_update.py --verify   the owner, any time: a fresh dump of the local store into after,
+                                                  compared with before in every way, then after's schema QA and
+                                                  the spec; deploys nothing, keeps both containers
 
 For its proof only (tools/local/test_schema_update.py): --local-host H --local-port P (another store as the local
 one, its dba password from SF_LOCAL_PASSWORD, SF_CONFIRM=DROP for its install), --state DIR, --prefix NAME,
@@ -720,6 +723,25 @@ def main():
     head = on_main_clean()
     local = local_store()
     before = container(state, "before")
+    if "--verify" in ARGS:
+        # the owner's check, any time, deploying nothing: a fresh dump of the local store into after, compared with
+        # before in every way, then after read by the same deep QA and against the spec; both containers kept
+        if not before:
+            raise SystemExit("FAIL  no before container to compare with: the owner's first run of python3 tools/local/schema_update.py makes it")
+        drop(state, "after")
+        after = copy(local, "after", state)
+        b, f = fingerprint(before), fingerprint(after)
+        differ, named = compare(b, f, before["name"], after["name"])
+        same = report(differ, named, before["name"], after["name"])
+        qa_ok = schema_qa(after["name"], ["--host", "127.0.0.1", "--port", str(after["port"]), "--accounts-file", after["accounts"]])
+        say("== the spec against the schema (tools/spec_schema_check.py)")
+        spec_ok = program([sys.executable, os.path.join(os.path.dirname(HERE), "spec_schema_check.py")], dict(os.environ)) == 0
+        save_state(state)
+        ok = same and qa_ok and spec_ok
+        say(f"{'pass' if ok else 'FAIL'}  verify: {after['name']} is a fresh dump of the local store; "
+            f"{'identical to' if same else 'NOT identical to'} {before['name']}; schema QA and the spec {'pass' if qa_ok and spec_ok else 'FAIL'}; "
+            f"both containers kept ({before['name']} 127.0.0.1:{before['port']}, {after['name']} 127.0.0.1:{after['port']})")
+        return 0 if ok else 1
     if not before or "--copy" in ARGS:
         if "--local-port" not in ARGS:
             # the owner's own server: the image can be made it in every way that can be set, checked before anything is
@@ -750,6 +772,25 @@ def main():
     differ, named = compare(t, f, tested["name"], after["name"], fresh=True)
     if not report(differ, named, tested["name"], after["name"]):
         raise SystemExit("FAIL  the local store after the change is not what was tested: every container kept to read")
+    # the owner's step: before (the store as it was, copied before the deploy) against after (a fresh dump of the store
+    # now): they differ by the change alone, so before against after must differ exactly as before against tested did:
+    # the store took the change tested took, and nothing else (none at all when the source did not change)
+    bf = fingerprint(before)
+    by_tested, _ = compare(bf, t, before["name"], tested["name"], fresh=True)
+    by_after, _ = compare(bf, f, before["name"], after["name"], fresh=True)
+
+    def plain(lines):
+        return sorted(l.replace(tested["name"], "<the copy>").replace(after["name"], "<the copy>") for l in lines)
+
+    say(f"== {before['name']}, the store before, against {after['name']}, the store after: {len(by_after)} differences "
+        f"(against {tested['name']}, the tested change: {len(by_tested)})")
+    for l in by_after:
+        say(f"  {l}")
+    if plain(by_tested) != plain(by_after):
+        for l in sorted(set(plain(by_after)) ^ set(plain(by_tested))):
+            say(f"  FAIL  {l}")
+        raise SystemExit(f"FAIL  {before['name']} against {after['name']} is not the change tested: every container kept to read")
+    say(f"pass  {before['name']} against {after['name']}: exactly the change tested, nothing else")
     # the same deep QA on the copy taken after local, before it becomes before for the next change
     if not schema_qa(after["name"], ["--host", "127.0.0.1", "--port", str(after["port"]), "--accounts-file", after["accounts"]]):
         raise SystemExit(f"FAIL  {after['name']} has schema QA findings open: it is not made before; every container kept to read")
