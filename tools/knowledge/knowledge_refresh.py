@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 """The refresher: the one process that writes the engine's knowledge (docs/engine_knowledge.xml), run on demand only,
 since harvesting starts servers of every build and is costly. It opens a refresh (knowledge.refreshes; one runs at a
-time), writes the dimensions and the engine's declaration, then for each build asked for runs the system-variable
-harvest twice on two fresh servers (tools/mysql/variables_harvest.py), verifies itself (the two runs agree on every
-probe result; every probe script reached its end), and only then writes the evidence as knowledge_service (the build
-and its image digest, the subjects, the harvest, every probe run with the server's own words) and the facts as
-engine_mysql_service (engine_mysql.k_variables_at: proven where the build's own server listed a variable, absent
-where a complete harvest of the build does not). Every stage and check is logged (knowledge.stage_runs,
+time), writes the dimensions and the engine's declaration, then for each build asked for runs the one harvester twice
+on two fresh servers (tools/mysql/mysql_harvest.py: every sweep engines/mysql/knowledge_declaration.toml declares, the
+system variables last), verifies itself (the two runs agree on every kind, every subject, every value and every probe
+result; every probe script reached its end; every declared sweep for the build's version ran), and only then writes
+the evidence as knowledge_service (the build and its image digest, the subjects, one harvest per kind, every probe run
+with the server's own words) and the facts as engine_mysql_service, into each kind's facts table the declaration
+names: proven where the build's own server listed the subject or accepted its probe; absent where a complete harvest
+of the build does not list it, or the server refused its probe as not there. A kind is never named here: its table's
+own columns, read from the store, are what is written, and a harvested column the table lacks stops the refresh (the
+declaration and the schema disagree). Every stage and check is logged (knowledge.stage_runs,
 knowledge.verifications); a failed check writes no fact and ends the refresh failed, saying why. A fact already in
 force with the same values is left as it is; one that changed is superseded by a new row, never edited.
 
@@ -29,9 +33,11 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "mysql"))
 from sf.store_container import docker  # noqa: E402
-import variables_harvest  # noqa: E402
+import mysql_harvest  # noqa: E402
 
 TOOL = "tools/knowledge/knowledge_refresh.py"
+DECLARATION = os.path.join(ROOT, "engines", "mysql", "knowledge_declaration.toml")
+COMMON = {"id", "subject", "build", "state", "written_by", "harvest", "passage", "superseded_by"}
 
 
 def arg(name, default=None):
@@ -83,6 +89,12 @@ class Target:
             raise RuntimeError(err.strip()[:600])
         return out.strip().splitlines()[-1] if out.strip() else ""
 
+    def lines(self, role, sql):
+        rc, out, err = self.run(role, sql)
+        if rc:
+            raise RuntimeError(err.strip()[:600])
+        return [x for x in out.split("\n") if x]
+
 
 def digest_of(image):
     r = docker("image", "inspect", image, "--format", "{{json .RepoDigests}}")
@@ -127,26 +139,65 @@ def compare(a, b):
     return probes, names, per_server
 
 
-def evidence_sql(refresh, stage, image, digest, h, per_server, kind_id):
-    """The build, the subjects, the harvest and every probe run, as knowledge_service; then the harvest's id."""
+def compare_kinds(a, b):
+    """Every declared kind of two harvests compared: which kinds ran, the subjects each listed, every value, the absent
+    candidates and every probe outcome in the server's own words; returns the differences, empty when they agree."""
+    out = []
+    for k in sorted(set(a["kinds"]) | set(b["kinds"])):
+        x, y = a["kinds"].get(k), b["kinds"].get(k)
+        if x is None or y is None:
+            out.append(f"{k}: in one run only")
+            continue
+        if (x.get("harvested"), x.get("complete")) != (y.get("harvested"), y.get("complete")):
+            out.append(f"{k}: harvested or complete differs")
+        rx, ry = x.get("rows", {}), y.get("rows", {})
+        only = sorted(set(rx) ^ set(ry))
+        changed = sorted(n for n in set(rx) & set(ry) if rx[n] != ry[n])
+        if only:
+            out.append(f"{k}: listed in one run only {only[:5]}")
+        if changed:
+            out.append(f"{k}: values differ {changed[:5]}")
+        if sorted(x.get("absent", [])) != sorted(y.get("absent", [])) or x.get("runs", {}) != y.get("runs", {}):
+            out.append(f"{k}: probe outcomes differ")
+    return out
+
+
+def probe_run_sql(stage, digest, kind_id, name, probe, r):
+    """One probe run: r is True (accepted) or the refusal {errno, sqlstate, message}, or a sweep's {outcome, ...}."""
+    if isinstance(r, dict) and "outcome" in r:
+        r = True if r["outcome"] == "accepted" else r
+    out = "'accepted', NULL, NULL, NULL" if r is True else f"'refused', {r['errno']}, {q(r['sqlstate'])}, {q(r['message'])}"
+    return ("INSERT INTO knowledge.probe_runs (stage_run, probe, subject, build, outcome, errno, sqlstate, message) VALUES "
+            f"({q(stage)}, (SELECT id FROM knowledge.probes WHERE key = {q(probe)}), (SELECT id FROM knowledge.subjects WHERE kind = {q(kind_id)} AND name = {q(name)}), "
+            f"(SELECT id FROM knowledge.builds WHERE digest = {q(digest)}), {out});")
+
+
+def evidence_sql(stage, image, digest, h, kind_ids):
+    """The build, then for every kind harvested its subjects, its harvest (complete or not) and every probe run, as
+    knowledge_service; then each kind's harvest id, one 'kind|id' line each."""
     build = h["version"][0]
     line = ".".join(build.split(".")[:2])
     pos = sum(int(x) * 1000 ** (3 - i) for i, x in enumerate(build.split(".")[:3]))
+    bid = f"(SELECT id FROM knowledge.builds WHERE digest = {q(digest)})"
     s = [f"INSERT INTO knowledge.builds (engine_version, flavor, build, image, digest, position) VALUES ('mysql/{line}', 'mysql/mysql', {q(build)}, {q(image)}, {q(digest)}, {pos}) ON CONFLICT (digest) DO NOTHING;",
-         f"UPDATE knowledge.stage_runs SET build = (SELECT id FROM knowledge.builds WHERE digest = {q(digest)}) WHERE id = {q(stage)};"]
-    for n in sorted(h["variables"]):
-        s.append(f"INSERT INTO knowledge.subjects (kind, name, first_seen) VALUES ({q(kind_id)}, {q(n)}, {q(stage)}) ON CONFLICT (kind, name) DO NOTHING;")
-    s.append(f"INSERT INTO knowledge.harvests (stage_run, build, kind, rows, complete) VALUES ({q(stage)}, (SELECT id FROM knowledge.builds WHERE digest = {q(digest)}), {q(kind_id)}, {len(h['variables'])}, true);")
-    for n, v in sorted(h["variables"].items()):
+         f"UPDATE knowledge.stage_runs SET build = {bid} WHERE id = {q(stage)};"]
+    subject = lambda kid, n: f"INSERT INTO knowledge.subjects (kind, name, first_seen) VALUES ({q(kid)}, {q(n)}, {q(stage)}) ON CONFLICT (kind, name) DO NOTHING;"
+    harvest = lambda kid, rows, complete: f"INSERT INTO knowledge.harvests (stage_run, build, kind, rows, complete) VALUES ({q(stage)}, {bid}, {q(kid)}, {rows}, {q(complete)});"
+    kid, vs = kind_ids["system_variable"], h["variables"]["variables"]
+    s += [subject(kid, n) for n in sorted(vs)]
+    s.append(harvest(kid, len(vs), True))
+    for n, v in sorted(vs.items()):
         for key, probe in (("set_global", "variable.set_global"), ("set_session", "variable.set_session"), ("persist_only", "variable.persist_only")):
-            if key not in v:
-                continue
-            r = v[key]
-            out = ("'accepted', NULL, NULL, NULL" if r is True else f"'refused', {r['errno']}, {q(r['sqlstate'])}, {q(r['message'])}")
-            s.append("INSERT INTO knowledge.probe_runs (stage_run, probe, subject, build, outcome, errno, sqlstate, message) VALUES "
-                     f"({q(stage)}, (SELECT id FROM knowledge.probes WHERE key = {q(probe)}), (SELECT id FROM knowledge.subjects WHERE kind = {q(kind_id)} AND name = {q(n)}), "
-                     f"(SELECT id FROM knowledge.builds WHERE digest = {q(digest)}), {out});")
-    s.append(f"SELECT id FROM knowledge.harvests WHERE stage_run = {q(stage)};")
+            if key in v:
+                s.append(probe_run_sql(stage, digest, kid, n, probe, v[key]))
+    for k, x in sorted(h["kinds"].items()):
+        if not x.get("harvested"):
+            continue
+        kid = kind_ids[k]
+        s += [subject(kid, n) for n in sorted(set(x["rows"]) | set(x.get("absent", [])) | set(x.get("runs", {})))]
+        s.append(harvest(kid, len(x["rows"]), x["complete"]))
+        s += [probe_run_sql(stage, digest, kid, n, r["probe"], r) for n, r in sorted(x.get("runs", {}).items())]
+    s.append(f"SELECT k.key || '|' || h.id FROM knowledge.harvests h JOIN knowledge.subject_kinds k ON k.id = h.kind WHERE h.stage_run = {q(stage)};")
     return "\n".join(s)
 
 
@@ -196,6 +247,40 @@ def facts_sql(stage, digest, harvest, h, per_server, kind_id, known):
     return "\n".join(s)
 
 
+def kind_facts_sql(stage, digest, harvest, kind, kind_id, table, columns, x, known):
+    """One kind's facts of one build, as engine_mysql_service, into its own table: proven for every subject the sweep
+    listed, its values in the table's own columns; absent for every candidate the server refused as not there, and,
+    when the sweep was complete, for every subject known of the kind (on any build) it did not list. columns is the
+    table's {column: type}, read from the store; a harvested column the table lacks raises (the declaration and the
+    schema disagree). A fact in force with the same state and values is left; one that changed is superseded."""
+    data = [c for c in columns if c not in COMMON and not c.endswith("_run")]
+    stray = sorted({c for rec in x["rows"].values() for c in rec} - set(data))
+    if stray:
+        raise RuntimeError(f"{kind}: the harvest has columns {table} lacks: {stray}")
+    build = f"(SELECT id FROM knowledge.builds WHERE digest = {q(digest)})"
+    runs = x.get("runs", {})
+    names = set(x["rows"]) | set(x.get("absent", [])) | ((known - set(x["rows"])) if x["complete"] else set())
+    lit = lambda c, v: f"{q(v)}::{columns[c]}"
+    s = []
+    for n in sorted(names):
+        subj = f"(SELECT id FROM knowledge.subjects WHERE kind = {q(kind_id)} AND name = {q(n)})"
+        rec = x["rows"].get(n)
+        vals = {"state": "proven" if rec is not None else "absent", **{c: (rec or {}).get(c) for c in data}}
+        run = "NULL"
+        if "probe_run" in columns and n in runs:
+            run = (f"(SELECT id FROM knowledge.probe_runs WHERE stage_run = {q(stage)} AND subject = {subj} "
+                   f"AND probe = (SELECT id FROM knowledge.probes WHERE key = {q(runs[n]['probe'])}))")
+        same = " AND ".join(f"{c} IS NOT DISTINCT FROM {lit(c, v)}" for c, v in vals.items())
+        new_id = uuid7()
+        in_force = f"subject = {subj} AND build = {build} AND superseded_by IS NULL"
+        extra_c, extra_v = (", probe_run", f", {run}") if "probe_run" in columns else ("", "")
+        s.append(f"UPDATE {table} SET superseded_by = {q(new_id)} WHERE {in_force} AND NOT ({same});")
+        s.append(f"INSERT INTO {table} (id, subject, build, written_by, harvest, {', '.join(vals)}{extra_c}) "
+                 f"SELECT {q(new_id)}, {subj}, {build}, {q(stage)}, {q(harvest)}, {', '.join(lit(c, v) for c, v in vals.items())}{extra_v} "
+                 f"WHERE NOT EXISTS (SELECT 1 FROM {table} WHERE {in_force});")
+    return "\n".join(s)
+
+
 def main():
     images = [i for i in (arg("--builds") or "").split(",") if i]
     asked_by, reason = arg("--asked-by"), arg("--reason")
@@ -225,40 +310,61 @@ def main():
     try:
         stage = open_stage(t, refresh, "find_builds", f"{TOOL} declarations")
         declarations(t, stage)
-        kind_id = t.value("knowledge_service", "SELECT id FROM knowledge.subject_kinds WHERE engine = 'mysql' AND key = 'system_variable';")
+        dec = tomllib.load(open(DECLARATION, "rb"))
+        tables = {k["key"]: k["facts"] for k in dec["kinds"]}
+        kind_ids = dict(r.split("|", 1) for r in t.lines("knowledge_service", "SELECT key || '|' || id FROM knowledge.subject_kinds WHERE engine = 'mysql';"))
+        columns = {}  # each facts table's own columns and their types, as the store has them
+        for r in t.lines("engine_mysql_service", "SELECT table_name || '|' || column_name || '|' || data_type FROM information_schema.columns "
+                         "WHERE table_schema = 'engine_mysql' AND table_name LIKE 'k\\_%' ORDER BY table_name, ordinal_position;"):
+            tn, cn, ty = r.split("|")
+            columns.setdefault(f"engine_mysql.{tn}", {})[cn] = ty
+        missing = sorted(tb for tb in tables.values() if tb not in columns)
+        if missing:
+            raise RuntimeError(f"the declaration names facts tables the store lacks: {missing}")
         harvested = []
         for image in images:
-            stage = open_stage(t, refresh, "harvest", "tools/mysql/variables_harvest.py system_variable")
+            stage = open_stage(t, refresh, "harvest", "tools/mysql/mysql_harvest.py")
             try:
                 digest = digest_of(image)
-                first, second = variables_harvest.harvest(image), variables_harvest.harvest(image)
+                first, second = mysql_harvest.harvest(image), mysql_harvest.harvest(image)
             except (RuntimeError, SystemExit) as e:
                 fail_stage(t, stage, f"{image}: {e}")
                 raise RuntimeError(f"{image}: the harvest stopped: {e}")
-            probes, names, per_server = compare(first, second)
-            checks = [("two_runs_agree", not probes and not names,
-                       f"probe results differ {len(probes)} {probes[:5]}; variables in one run only {names[:5]}; per-server values {len(per_server)}"),
-                      ("script_reached_end", True, "both runs' probe scripts reached their end marker (a run that did not raises and stops the harvest)"),
-                      ("server_answering", first["still_answering_after_probe"] and second["still_answering_after_probe"], "the server answered after each probe script")]
+            probes, names, per_server = compare(first["variables"], second["variables"])
+            kinds_differ = compare_kinds(first, second)
+            line = mysql_harvest.line_of(first["version"][0])
+            due = sorted({sw["kind"] for sw in dec["sweeps"] if mysql_harvest.applies(sw, line)})
+            skipped = sorted(k for k in due if not first["kinds"].get(k, {}).get("harvested"))
+            checks = [("two_runs_agree", not probes and not names and not kinds_differ,
+                       f"variables: probe results differ {len(probes)} {probes[:5]}, in one run only {names[:5]}, per-server values {len(per_server)}; "
+                       f"other kinds: {'; '.join(kinds_differ[:8]) or 'every kind, subject, value and probe outcome the same'}"),
+                      ("script_reached_end", True, "every probe script of both runs reached its end marker (a run that did not raises and stops the harvest)"),
+                      ("server_answering", first["variables"]["still_answering_after_probe"] and second["variables"]["still_answering_after_probe"], "the server answered after each probe script"),
+                      ("every_sweep_ran", not skipped, f"{len(due)} sweeps declared for {first['version'][0]}: {', '.join(due)}; skipped: {', '.join(skipped) or 'none'}")]
             t.value("knowledge_service", "\n".join(f"INSERT INTO knowledge.verifications (stage_run, check_key, passed, found) VALUES ({q(stage)}, {q(k)}, {q(ok)}, {q(found)});" for k, ok, found in checks) + "\nSELECT 1;")
             bad = [k for k, ok, _ in checks if not ok]
             if bad:
-                fail_stage(t, stage, f"{image}: checks failed: {', '.join(bad)}")
+                fail_stage(t, stage, f"{image}: checks failed: {', '.join(bad)}: {' | '.join(f for k, ok, f in checks if not ok)}")
                 raise RuntimeError(f"{image}: checks failed: {', '.join(bad)}")
-            harvest = t.value("knowledge_service", evidence_sql(refresh, stage, image, digest, first, per_server, kind_id))
-            harvested.append((image, stage, digest, harvest, first, per_server))
-            print(f"  harvested {image} {first['version'][0]}: {len(first['variables'])} variables, two runs agree, {len(per_server)} per-server values")
-        # the facts, once every build is harvested, so a variable of any build is known as absent on the others
-        known = set().union(*(set(h["variables"]) for _, _, _, _, h, _ in harvested)) | set(
-            t.value("knowledge_service", f"SELECT coalesce(string_agg(name, ' '), '') FROM knowledge.subjects WHERE kind = {q(kind_id)};").split())
-        for image, stage, digest, harvest, h, per_server in harvested:
-            rc, out, err = t.run("engine_mysql_service", facts_sql(stage, digest, harvest, h, per_server, kind_id, known))
+            harvests = dict(r.split("|", 1) for r in t.lines("knowledge_service", evidence_sql(stage, image, digest, first, kind_ids)))
+            harvested.append((image, stage, digest, harvests, first, per_server))
+            print(f"  harvested {image} {first['version'][0]}: {len(first['variables']['variables'])} variables, "
+                  + ", ".join(f"{k} {len(x['rows'])}" for k, x in sorted(first["kinds"].items()))
+                  + f"; two runs agree, {len(per_server)} per-server values")
+        # the facts, once every build is harvested, so a subject of any build is known, and absent where a complete
+        # harvest of another build does not list it
+        known = {k: set(t.lines("knowledge_service", f"SELECT name FROM knowledge.subjects WHERE kind = {q(kid)};")) for k, kid in kind_ids.items()}
+        for image, stage, digest, harvests, h, per_server in harvested:
+            sql = [facts_sql(stage, digest, harvests["system_variable"], h["variables"], per_server, kind_ids["system_variable"], known["system_variable"])]
+            sql += [kind_facts_sql(stage, digest, harvests[k], k, kind_ids[k], tables[k], columns[tables[k]], x, known[k])
+                    for k, x in sorted(h["kinds"].items()) if x.get("harvested")]
+            rc, out, err = t.run("engine_mysql_service", "\n".join(sql))
             if rc:
                 fail_stage(t, stage, f"{image}: the facts were refused: {err.strip()[:600]}")
                 raise RuntimeError(f"{image}: the facts were refused: {err.strip()[:300]}")
-            n = t.value("knowledge_service", f"SELECT count(*) FROM engine_mysql.k_variables_at WHERE written_by = {q(stage)};")
-            t.value("knowledge_service", f"UPDATE knowledge.stage_runs SET outcome = 'passed', ended_at = now(), rows = {int(n)} WHERE id = {q(stage)}; SELECT 1;")
-            print(f"  facts of {image}: {n} rows written ({len(h['variables'])} listed, the rest known and absent; facts in force unchanged are left)")
+            n = int(t.value("engine_mysql_service", "SELECT " + " + ".join(f"(SELECT count(*) FROM {tb} WHERE written_by = {q(stage)})" for tb in sorted(set(tables.values()))) + ";"))
+            t.value("knowledge_service", f"UPDATE knowledge.stage_runs SET outcome = 'passed', ended_at = now(), rows = {n} WHERE id = {q(stage)}; SELECT 1;")
+            print(f"  facts of {image}: {n} rows written across {len(h['kinds']) + 1} kinds (facts in force unchanged are left)")
     except Exception as e:  # any stop ends the refresh failed, saying why, never left running
         failed = f"{type(e).__name__}: {e}"
     t.run("knowledge_service", f"UPDATE knowledge.refreshes SET outcome = {q('failed' if failed else 'stored')}, ended_at = now() WHERE id = {q(refresh)};")
