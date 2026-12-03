@@ -47,7 +47,7 @@ function MainCard({ d, engines }: { d: Design; engines: Engine[] }) {
       <div className="row" style={{ justifyContent: "space-between" }}>
         <div className="row" style={{ gap: 8 }}>
           <h3 className="mono" style={{ fontSize: 17 }}>{d.name}</h3>
-          <span className="kindtag">{d.engine.name} {d.version.name} · {n(d.namespaces)} {d.namespaces === 1 ? "database" : "databases"}</span>
+          <span className="kindtag">{d.version.name} · {n(d.namespaces)} {d.namespaces === 1 ? "database" : "databases"}</span>
         </div>
         <span className="flag f-off">findings come with insight</span>
       </div>
@@ -74,7 +74,7 @@ function SmallCard({ d, engines }: { d: Design; engines: Engine[] }) {
     <a className="card col pick" style={{ gap: 10 }} href={href(d)}>
       <div className="row" style={{ justifyContent: "space-between" }}>
         <h3 className="mono">{d.name}</h3>
-        <span className="kindtag">{d.engine.name} {d.version.name}</span>
+        <span className="kindtag">{d.version.name}</span>
       </div>
       <MakeUp d={d} engines={engines} height={10} />
       <span className="xs muted">{d.kinds.map((k) => `${n(k.count)} ${k.name}`).join(" · ")}</span>
