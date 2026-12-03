@@ -19,8 +19,10 @@ def main():
         wide = store.value("""SELECT coalesce(string_agg(c.relname || '.' || a.attname || ' ' || format_type(a.atttypid, a.atttypmod), ', '), '')
             FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
             WHERE c.relnamespace = 'cortex'::regnamespace AND c.relkind = 'r' AND a.attnum > 0 AND NOT a.attisdropped
-              AND (a.atttypid IN ('int8'::regtype, 'int2'::regtype) OR a.attidentity <> '' OR pg_get_expr((SELECT adbin FROM pg_attrdef d WHERE d.adrelid = c.oid AND d.adnum = a.attnum), c.oid) LIKE 'nextval%')""")
-        print(f"  BIGINT, smallint, identity or serial columns: {wide or 'none'}")
+              AND ((a.atttypid IN ('int8'::regtype, 'int2'::regtype) AND (a.attname = 'id' OR a.attname LIKE '%\\_id' OR a.attname IN ('design', 'object', 'read', 'turn')))
+                   OR a.attidentity <> '' OR pg_get_expr((SELECT adbin FROM pg_attrdef d WHERE d.adrelid = c.oid AND d.adnum = a.attnum), c.oid) LIKE 'nextval%')""")
+        # a count or a size the server gives (rows, bytes, reads) is a BIGINT by nature; an id never is
+        print(f"  an id or a reference as a BIGINT or smallint, or an identity or serial column: {wide or 'none'}")
         if wide:
             bad.append(f"not UUIDv7: {wide}")
         ids = store.value("""SELECT count(*) || ' ' || count(*) FILTER (WHERE a.atttypid = 'uuid'::regtype

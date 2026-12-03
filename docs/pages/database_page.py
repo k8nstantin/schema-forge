@@ -11,8 +11,11 @@ db, edges = database()
 
 # --- the cortex at a glance: its tables in their three groups, each a link to its card -------------------------------
 CORTEX = tomllib.load(open(f"{REPO}/schema/cortex/owner.toml", "rb"))["tables"]
+ADDED = sorted(t["short"] for t in db["cortex"]["tables"] if t["short"] not in CORTEX)  # the tables its migrations added
 GROUPS = [("the plugs: what is installed and declared", CORTEX[:7]), ("designs and their history", CORTEX[7:13]), ("the model every engine shares", CORTEX[13:])]
-g = Svg(1040, 330, "The cortex: the plugs every engine fits into, designs and their history, and the model every engine shares; each box links to its table.")
+GROUPS += [("added by its migrations: connections, tests, scopes and reads", ADDED[i:i + 8]) for i in range(0, len(ADDED), 8)]
+CORTEX_TOTAL = len(db["cortex"]["tables"])
+g = Svg(1040, 18 + len(GROUPS) * 104, "The cortex: the plugs every engine fits into, designs and their history, the model every engine shares, and what its migrations added; each box links to its table.")
 for gi, (label, names) in enumerate(GROUPS):
     y0 = 12 + gi * 104
     g.band(10, y0, 1020, 96, label)
@@ -162,9 +165,9 @@ body = f"""
 <header class="hero"><p class="eyebrow">The database</p><h1>One database, <code>schema_forge</code>.</h1>
 <p class="lede">The cortex holds what every engine shares and the plugs every engine fits into; each engine is a plugin with its own
 namespace, its own owner and its own service account, the only writer of its tables. Every id is a UUIDv7. Every table below is
-read from its file; every column's comment is its comment in the database. {total} tables.</p>
+read from its file, and every table and column a migration added from the installed schema (schema/dump/schema_forge.sql); every column's comment is its comment in the database. {total} tables.</p>
 <div class="toc"><a href="#map">The cortex at a glance</a><a href="#design-rows">A design is a row</a><a href="#how">How it works</a><a href="#extends">How an engine extends it</a>{"".join(toc)}</div></header>
-<section id="map"><p class="kicker">The cortex at a glance</p><h2>21 tables in three groups. Click any.</h2>
+<section id="map"><p class="kicker">The cortex at a glance</p><h2>{CORTEX_TOTAL} tables in {len(GROUPS)} groups. Click any.</h2>
 <figure>{cortex_svg}</figure></section>
 <section id="design-rows"><p class="kicker">A design is a row</p><h2>Everything else of a design points at it.</h2>
 <figure>{rows_svg}</figure></section>

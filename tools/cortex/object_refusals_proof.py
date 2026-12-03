@@ -49,6 +49,16 @@ def main():
         check(rc != 0, "a PostgreSQL kind (function) on a MySQL design is refused")
         rc, _, err = store.sql("BEGIN; SET ROLE cortex_service; INSERT INTO cortex.designs (name, engine, engine_version, flavor) VALUES ('aurora84', 'mysql', '8.4', 'aurora'); COMMIT;", check=False)
         check(rc != 0 and "does not run mysql 8.4" in err, "an Aurora design of MySQL 8.4 is refused (its flavor runs 8.0 alone)")
+        # a change applied live (super mode, cortex version 9): the word typed and the method are the database's to require
+        conn = store.value("INSERT INTO cortex.workspace_connections (name, engine) VALUES ('live', 'mysql') RETURNING id;").splitlines()[-1]
+        live = "INSERT INTO cortex.live_changes (design, connection, object_name, what, method, typed, script) VALUES ('{d}', '{c}', 'shop.p', {w}, {m}, {t}, 'x');"
+        for what, values, good in ((f"a drop with no word typed", ("'drop'", "NULL", "NULL"), False),
+                                   (f"a setting with no method", ("'setting'", "NULL", "NULL"), False),
+                                   (f"a change with change typed, altered in place", ("'change'", "'alter'", "'change'"), True),
+                                   (f"a setting persisted", ("'setting'", "'persist'", "NULL"), True)):
+            sql = live.format(d=my80, c=conn, w=values[0], m=values[1], t=values[2])
+            rc, _, err = store.sql(f"BEGIN; SET ROLE cortex_service; {sql} ROLLBACK;", check=False)
+            check((rc == 0) == good, f"a live change: {what} is {'taken' if good else 'refused'}" + ("" if (rc == 0) == good else f" ({err.strip()[:160] or 'it was let through'})"))
     finally:
         store.__exit__(None, None, None)
     print(f"{'pass' if not bad else 'FAIL'}  cortex refusals: {len(bad)} findings")

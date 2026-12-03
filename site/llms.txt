@@ -31,6 +31,7 @@ Start with the brief for coding agents: https://k8nstantin.github.io/schema-forg
 - [docs/change_across_systems.xml](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/change_across_systems.xml)
 - [docs/design_rules.xml](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/design_rules.xml)
 - [docs/engine_knowledge.xml](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/engine_knowledge.xml)
+- [docs/engine_postgresql_readiness.xml](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/engine_postgresql_readiness.xml)
 - [docs/engine_versions.xml](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/engine_versions.xml)
 - [docs/live-mysql.xml](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/live-mysql.xml)
 - [docs/market_scan.xml](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/market_scan.xml)

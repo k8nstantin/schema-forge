@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Plugs ui (schema/ui, the canvas's own state, a feature) into a fresh store holding the cortex and two engines, and
-proves it (task SF-158, step 2):
+"""Plugs ui (schema/ui, the UI's own state, a feature) into a fresh store holding the cortex and two engines, at its
+card's version, and proves it (version 2: the locked screens' tables, ui/screen_map.toml):
 
-  what it is      every table of schema/ui/owner.toml made, a plug in cortex.plugin_tables, commented, logged, fenced;
-                  ui_owner (no login) owns it, ui_service (login) is its writer
+  what it is      every table ui holds at its version (categories, category_members) made, each a plug in
+                  cortex.plugin_tables, commented, logged, fenced; ui_owner (no login) owns it, ui_service (login) writes it
   its rights      ui_service reads and writes ui's rows for a design of either engine, reads the model, writes none of
                   it nor an engine's table
-  its rows        a subject area, a place, two pins and a note written under a turn the app opened are logged; deleting
-                  the table they belong to takes them with it (a pin whose drawing's middle table goes, among them), and
-                  undoing that turn brings every one back exactly; a table placed in an area of another namespace is
-                  refused by the database
+  its rows        a category made by a rule with two tables in it, written under a turn the app opened, is logged;
+                  the database refuses an object in a second category, a rule category with no rule, a colour that is
+                  not #rrggbb; deleting a table takes it out of its category, and undoing that turn brings every row
+                  back exactly
 
 check(store, card) is what the installer runs after every install and upgrade (tools/local/schema_forge_install.py).
 
@@ -31,12 +31,13 @@ def check(store, card):
     bad, lines = [], []
     ns = card["namespace"]
     tables = store.value(f"SELECT string_agg(relname, ' ' ORDER BY relname) FROM pg_class WHERE relnamespace = '{ns}'::regnamespace AND relkind = 'r'").split()
-    lines.append(f"tables: {len(tables)} made, {len(card['tables'])} in owner.toml")
-    if sorted(tables) != sorted(card["tables"]):
-        bad.append(f"tables differ: missing {sorted(set(card['tables']) - set(tables))}, extra {sorted(set(tables) - set(card['tables']))}")
-    plugs = store.value(f"SELECT count(*) FROM cortex.plugin_tables WHERE plugin = '{card['id']}'")
-    if plugs != str(len(card["tables"])):
-        bad.append(f"plugs: {plugs} in cortex.plugin_tables, {len(card['tables'])} tables")
+    # what ui is at its card's version: its version-1 files as its migrations leave them, every one a plug
+    plugs = store.value(f"SELECT coalesce(string_agg(name, ' ' ORDER BY name), '') FROM cortex.plugin_tables WHERE plugin = '{card['id']}'").split()
+    lines.append(f"tables: {len(tables)} made ({' '.join(tables)}), {len(plugs)} plugs in cortex.plugin_tables")
+    if sorted(tables) != sorted(plugs):
+        bad.append(f"tables and plugs differ: not plugs {sorted(set(tables) - set(plugs))}, plugs with no table {sorted(set(plugs) - set(tables))}")
+    if card.get("version", 1) >= 2 and sorted(tables) != ["categories", "category_members"]:
+        bad.append(f"ui at version {card['version']} holds the screens' tables, categories and category_members alone: {tables}")
     nocomment = store.value(f"""SELECT coalesce(string_agg(c.relname || coalesce('.' || a.attname, ''), ' '), '')
         FROM pg_class c LEFT JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
         WHERE c.relnamespace = '{ns}'::regnamespace AND c.relkind = 'r'
@@ -96,38 +97,36 @@ def main():
               SELECT '{d}', 'mysql', n.id, 'table', t.name, t.pos FROM cortex.namespaces n, (VALUES ('orders', 1), ('customers', 2)) t(name, pos)
                WHERE n.design = '{d}' AND n.name = 'shop';""", kind="import"))
         store.sql(in_turn(q, qb, f"INSERT INTO cortex.namespaces (design, name, position) VALUES ('{q}', 'public', 1);", kind="import"))
-        # the canvas's rows, written as ui_service under a turn the app opened
+        # screen 11's rows, written as ui_service under a turn the app opened: a category made by a rule, two objects in it
         rows = f"""
-            INSERT INTO ui.subject_areas (design, namespace, name, position) SELECT '{d}', id, 'sales', 1 FROM cortex.namespaces WHERE design = '{d}' AND name = 'shop';
-            INSERT INTO ui.object_places (id, design, namespace, subject_area)
-              SELECT o.id, '{d}', o.namespace, a.id FROM cortex.objects o JOIN ui.subject_areas a ON a.namespace = o.namespace WHERE o.design = '{d}' AND o.name = 'orders';
-            INSERT INTO ui.layout_pins (design, object, drawing, family, x, y) SELECT '{d}', id, 'family', 'shop', 10, 20 FROM cortex.objects WHERE design = '{d}' AND name = 'orders';
-            INSERT INTO ui.layout_pins (design, object, drawing, centre, x, y)
-              SELECT '{d}', c.id, 'table', o.id, 30, 40 FROM cortex.objects c, cortex.objects o WHERE c.design = '{d}' AND c.name = 'customers' AND o.design = '{d}' AND o.name = 'orders';
-            INSERT INTO ui.pinned_notes (design, object, body, author, position) SELECT '{d}', id, 'check the totals', 'tester', 1 FROM cortex.objects WHERE design = '{d}' AND name = 'orders';"""
+            INSERT INTO ui.categories (design, name, colour, made_by, rule, case_sensitive, position) VALUES ('{d}', 'Orders and buyers', '#0E7C86', 'rule', 'name contains o', true, 1);
+            INSERT INTO ui.category_members (design, category, object)
+              SELECT '{d}', c.id, o.id FROM ui.categories c, cortex.objects o WHERE c.design = '{d}' AND o.design = '{d}' AND o.name IN ('orders', 'customers');"""
         rc, _, err = plugin_turn(store, d, b, rows, "ui_service", op_kind="edit", check=False)
-        ok(rc == 0, "ui_service writes a subject area, a place, two pins and a note for a MySQL design, in the app's turn" + ("" if rc == 0 else f" ({err.strip()[:200]})"))
+        ok(rc == 0, "ui_service makes a category and puts two tables in it for a MySQL design, in the app's turn" + ("" if rc == 0 else f" ({err.strip()[:200]})"))
         logged = store.value(f"SELECT count(*) FROM cortex.row_changes WHERE design = '{d}' AND tab LIKE 'ui.%'")
-        ok(logged == "5", f"every one of them is logged ({logged} of 5)")
-        rc, _, err = plugin_turn(store, q, qb, f"INSERT INTO ui.subject_areas (design, namespace, name, position) SELECT '{q}', id, 'all', 1 FROM cortex.namespaces WHERE design = '{q}';",
+        ok(logged == "3", f"every one of them is logged, undoable with the design ({logged} of 3)")
+        rc, _, err = plugin_turn(store, q, qb, f"INSERT INTO ui.categories (design, name, colour, made_by, position) VALUES ('{q}', 'Picked', '#9500BF', 'lasso', 1);",
                                  "ui_service", op_kind="edit", check=False)
-        ok(rc == 0, "ui_service writes for a PostgreSQL design too" + ("" if rc == 0 else f" ({err.strip()[:200]})"))
+        ok(rc == 0, "ui_service makes a category for a PostgreSQL design too" + ("" if rc == 0 else f" ({err.strip()[:200]})"))
         for what, sql in (("a cortex table", f"INSERT INTO cortex.namespaces (design, name, position) VALUES ('{d}', 'by_ui', 9);"),
                           ("an engine's table", f"INSERT INTO engine_mysql.tables (id, design, note) SELECT id, '{d}', 'x' FROM cortex.objects WHERE design = '{d}' LIMIT 1;")):
             rc, _, _ = plugin_turn(store, d, b, sql, "ui_service", op_kind="edit", check=False)
             ok(rc != 0, f"ui_service may not write {what}")
-        rc, _, err = plugin_turn(store, d, b, f"""
-            INSERT INTO ui.subject_areas (design, namespace, name, position) SELECT '{d}', id, 'elsewhere', 1 FROM cortex.namespaces WHERE design = '{d}' AND name = 'other';
-            UPDATE ui.object_places p SET namespace = a.namespace, subject_area = a.id FROM ui.subject_areas a WHERE a.design = '{d}' AND a.name = 'elsewhere' AND p.design = '{d}';""",
-                                 "ui_service", op_kind="edit", check=False)
-        ok(rc != 0, "a table placed in an area of another namespace is refused by the database")
+        for what, sql in (
+                ("an object in a second category", f"""INSERT INTO ui.categories (design, name, colour, made_by, position) VALUES ('{d}', 'Second', '#B45309', 'lasso', 2);
+                    INSERT INTO ui.category_members (design, category, object) SELECT '{d}', c.id, o.id FROM ui.categories c, cortex.objects o
+                     WHERE c.design = '{d}' AND c.name = 'Second' AND o.design = '{d}' AND o.name = 'orders';"""),
+                ("a category made by a rule with no rule", f"INSERT INTO ui.categories (design, name, colour, made_by, position) VALUES ('{d}', 'No rule', '#1D4ED8', 'rule', 3);"),
+                ("a colour that is not #rrggbb", f"INSERT INTO ui.categories (design, name, colour, made_by, position) VALUES ('{d}', 'Red', 'red', 'lasso', 4);")):
+            rc, _, _ = plugin_turn(store, d, b, sql, "ui_service", op_kind="edit", check=False)
+            ok(rc != 0, f"refused by the database: {what}")
         ui = " || ".join(f"coalesce((SELECT jsonb_agg(to_jsonb(r) ORDER BY r.id) FROM ui.{t} r WHERE r.design = '{d}'), '[]')::text"
-                         for t in ("subject_areas", "object_places", "layout_pins", "pinned_notes"))
+                         for t in ("categories", "category_members"))
         held = store.value(f"SELECT {ui}")
         gone = turn_id(store.sql(in_turn(d, b, f"DELETE FROM cortex.objects WHERE design = '{d}' AND name = 'orders';"))[1])
-        left = store.value(f"SELECT (SELECT count(*) FROM ui.object_places WHERE design = '{d}') || ' ' || (SELECT count(*) FROM ui.layout_pins WHERE design = '{d}') "
-                           f"|| ' ' || (SELECT count(*) FROM ui.pinned_notes WHERE design = '{d}') || ' ' || (SELECT count(*) FROM ui.subject_areas WHERE design = '{d}')")
-        ok(left == "0 0 0 1", f"deleting the table takes its place, its pin, its note and the pin of the drawing it was the middle of; the area stays ({left})")
+        left = store.value(f"SELECT (SELECT count(*) FROM ui.category_members WHERE design = '{d}') || ' ' || (SELECT count(*) FROM ui.categories WHERE design = '{d}')")
+        ok(left == "1 1", f"deleting a table takes it out of its category; the category and its other member stay ({left})")
         store.sql(in_turn(d, b, f"SELECT cortex.undo('{gone}');", kind="undo", parent=gone))
         ok(store.value(f"SELECT {ui}") == held, "undoing that turn brings every ui row back exactly")
     finally:

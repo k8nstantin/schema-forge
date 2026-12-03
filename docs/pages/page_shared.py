@@ -12,7 +12,7 @@ OWNERS = [("cortex", "schema/cortex")] + FEATURES + [
     ("engine_" + os.path.basename(os.path.dirname(d)), os.path.relpath(d, REPO))
     for d in sorted(glob.glob(f"{REPO}/engines/*/schema"))] + [
     (os.path.basename(os.path.dirname(d)), os.path.relpath(d, REPO)) for d in sorted(glob.glob(f"{REPO}/features/*/schema"))]
-TYPES = "TEXT|INTEGER|BIGINT|NUMERIC|BOOLEAN|UUID|TIMESTAMPTZ|JSONB"
+TYPES = r"TEXT|INTEGER|BIGINT|NUMERIC|BOOLEAN|UUID|TIMESTAMPTZ|JSONB|REAL|[a-z_]+\.[a-z_]+"
 COLDEF = re.compile(r'^\s+("?[a-z_][a-z0-9_]*"?)\s+(' + TYPES + r')\b(.*?)(?:--\s*(.*))?$')
 
 
@@ -89,9 +89,90 @@ def rules(folder):
     return q
 
 
+PG_TYPES = {"uuid": "UUID", "text": "TEXT", "integer": "INTEGER", "bigint": "BIGINT", "boolean": "BOOLEAN", "jsonb": "JSONB",
+            "timestamp with time zone": "TIMESTAMPTZ", "real": "REAL", "real[]": "REAL[]", "text[]": "TEXT[]", "numeric": "NUMERIC"}
+
+
+def installed():
+    """The installed schema whole, from the committed dump of a fresh install (schema/dump/schema_forge.sql, written by
+    tools/local/installed_schema_lock.py): every table, its columns in order with their types, defaults and comments, its
+    checks, keys and references, as the database has them, migrations included."""
+    text = open(f"{REPO}/schema/dump/schema_forge.sql", encoding="utf-8").read()
+    unq = lambda s: s.replace("''", "'")
+    out = {}
+    for m in re.finditer(r"^CREATE TABLE ([\w.]+) \(\n(.*?)\n\);", text, re.M | re.S):
+        cols, checks, entries, cur = [], [], [], ""
+        for raw in m.group(2).splitlines():  # an entry (a column, a constraint) may span lines: joined until its parentheses close
+            cur = f"{cur} {raw.strip()}" if cur else raw.strip()
+            if cur.count("(") == cur.count(")"):
+                entries.append(cur)
+                cur = ""
+        for l in entries:
+            l = l.strip().rstrip(",")
+            if l.startswith("CONSTRAINT "):
+                checks.append(l.split(" ", 2)[2])
+                continue
+            c = re.match(r'("?\w+"?) (.+?)(?: DEFAULT (.+?))?( NOT NULL)?$', l)
+            if c is None:
+                raise SystemExit(f"schema/dump/schema_forge.sql: {m.group(1)}: a line read as neither a column nor a constraint: {l!r}")
+            typ = c.group(2)
+            cols.append({"name": c.group(1).strip('"'), "type": PG_TYPES.get(typ, typ), "pk": False, "not_null": bool(c.group(4)),
+                         "unique": False, "default": c.group(3), "ref": None, "ref_col": None, "on_delete": None, "check": None, "comment": ""})
+        out[m.group(1)] = {"columns": cols, "checks": checks, "about": "", "keys": []}
+    for m in re.finditer(r"^COMMENT ON TABLE ([\w.]+) IS '((?:[^']|'')*)';", text, re.M):
+        if m.group(1) in out:
+            out[m.group(1)]["about"] = unq(m.group(2))
+    for m in re.finditer(r'^COMMENT ON COLUMN ([\w]+\.[\w]+)\.("?\w+"?) IS \'((?:[^\']|\'\')*)\';', text, re.M):
+        for c in out.get(m.group(1), {}).get("columns", []):
+            if c["name"] == m.group(2).strip('"'):
+                c["comment"] = unq(m.group(3))
+    for m in re.finditer(r"^ALTER TABLE ONLY ([\w.]+)\n    ADD CONSTRAINT \w+ (.+?);$", text, re.M):
+        t, k = out.get(m.group(1)), m.group(2)
+        if t is None:
+            continue
+        t["keys"].append(k)
+        cols = {c["name"]: c for c in t["columns"]}
+        pk = re.match(r'PRIMARY KEY \("?(\w+)"?\)$', k)
+        un = re.match(r'UNIQUE \("?(\w+)"?\)$', k)
+        fk = re.match(r'FOREIGN KEY \((?:design, )?"?(\w+)"?\) REFERENCES ([\w.]+)\((?:design, )?(\w+)\)(?: ON DELETE (CASCADE|SET NULL|RESTRICT))?', k)
+        if pk:
+            cols[pk.group(1)]["pk"] = True
+        elif un:
+            cols[un.group(1)]["unique"] = True
+        elif fk:
+            cols[fk.group(1)].update({"ref": fk.group(2), "ref_col": fk.group(3), "on_delete": fk.group(4)})
+    return out
+
+
+def migration_table(name):
+    """(file, text) of the migration that creates a table: its CREATE TABLE statement, as written."""
+    ns = name.split(".")[0]
+    folder = "schema/cortex" if ns == "cortex" else (f"engines/{ns[len('engine_'):]}" if ns.startswith("engine_") else f"schema/{ns}")
+    for f in sorted(glob.glob(f"{REPO}/{folder}/migrations/*.sql")):
+        m = re.search(r"^CREATE TABLE " + re.escape(name) + r" \(.*?^\);", open(f, encoding="utf-8").read(), re.M | re.S)
+        if m:
+            return os.path.relpath(f, REPO), m.group(0)
+    return None, ""
+
+
 def database():
-    """Every owner's tables and rules, and every reference between tables, by full name."""
+    """Every owner's tables and rules, and every reference between tables, by full name: each version-1 table read
+    from its file, then every column and every table a migration added, as the installed schema has them."""
     db = {o: {"folder": f, "tables": table_files(f), "rules": rules(f)} for o, f in OWNERS}
+    live = installed()
+    for o, d in db.items():
+        have = {t["name"]: t for t in d["tables"]}
+        for name, t in live.items():
+            if name.split(".")[0] != o:
+                continue
+            if name in have:  # a version-1 table: the columns a migration added to it
+                known = {c["name"] for c in have[name]["columns"]}
+                have[name]["columns"] += [c for c in t["columns"] if c["name"] not in known]
+                continue
+            f, body = migration_table(name)
+            d["tables"].append({"name": name, "short": short(name), "about": t["about"], "notes": [], "columns": t["columns"],
+                                "constraints": t["checks"] + [k for k in t["keys"] if not k.startswith("PRIMARY KEY")],
+                                "indexes": [], "text": body, "file": f or "schema/dump/schema_forge.sql"})
     edges = []
     for o, d in db.items():
         for t in d["tables"]:

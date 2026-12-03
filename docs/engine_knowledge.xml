@@ -20,10 +20,11 @@
         build and whether it was complete; every passage of a document, with an optional embedding. Appended, never
         changed.</cell><cell>knowledge</cell></row>
       <row><cell>3 · Facts</cell><cell>one typed row per subject per build (a system variable as of 8.0.46: its default, scope,
-        range and whether it changes while the server runs), each extending a row of the shared spine, knowledge.facts,
-        and linked to its evidence</cell><cell>knowledge (the spine), engine_mysql (the typed rows)</cell></row>
+        range and whether it changes while the server runs), each naming its subject, its build, the stage run that wrote it
+        and its evidence (a harvest, a probe run, a passage); engine_mysql is MySQL's knowledge base</cell><cell>engine_mysql
+        (its k_ tables)</cell></row>
       <row><cell>4 · Rules</cell><cell>rows, never code: a rule's dimension, move, verdict and sentence; its conditions as typed
-        rows over facts, design columns and the move's parameters; the facts it rests on; the rules it leads into; the
+        rows over facts, design columns and the move's parameters; the evidence it rests on; the rules it leads into; the
         hops between builds with how each is made and whether it is supported</cell><cell>knowledge</cell></row>
       <row><cell>5 · Answers</cell><cell>a rule applied to a design's objects for one question, worked out when asked; the UI
         draws it, the agent reads the same rows through the MCP</cell><cell>computed, not stored</cell></row>
@@ -58,42 +59,87 @@
       <row><cell><c>refreshes</c>, <c>stage_runs</c>, <c>verifications</c></cell><cell>the refresher's own log: each run of the
         process, each stage within it, and each self-check with its result, so every fact traces to the run and the
         check that let it in</cell></row>
-      <row><cell><c>facts</c>, <c>fact_evidence</c></cell><cell>the spine: a fact's subject, aspect, build and state; its evidence,
-        each a probe run, a harvest or a passage</cell></row>
       <row><cell><c>traits</c></cell><cell>the design columns a rule may test, registered by each engine (for example the
-        collation of a table, the sql_mode a routine was made under, an event's time zone)</cell></row>
+        collation of a table, the sql_mode a routine was made under, an event's time zone, a privilege an account holds, a
+        setting of the instance), each with how its table reaches what is judged (joins_by: id, object, grantee, or design
+        for the whole instance), so the evaluator joins every trait the same way</cell></row>
       <row><cell><c>rules</c>, <c>rule_fact_conditions</c>, <c>rule_trait_conditions</c>, <c>rule_move_conditions</c></cell><cell>a
         rule (its engine, dimension, move, verdict of breaks, changes, clear or working it out, hard or soft, its sentence,
-        its state) and its conditions as typed rows: a fact that differs across the move, a design column compared with a
-        value, a parameter of the move. Conditions in one group all hold; any group holding fires the rule.</cell></row>
-      <row><cell><c>rule_basis</c>, <c>rule_crossings</c></cell><cell>the facts a rule rests on; a rule that leads into another
+        its state) and its conditions as typed rows: a fact of one subject, or of every subject a design trait's value names
+        (one rule for every setting, privilege or collation a design uses, not one per subject), that differs across the
+        move or, on the design's own build, is or is not a value; a design column compared with a value (equals, starts
+        with, holds an item of a comma list such as a sql_mode flag, matches a pattern); a parameter of the move (equals,
+        in, not in). Conditions in one group all hold; any group holding fires the rule.</cell></row>
+      <row><cell><c>rule_evidence</c>, <c>rule_crossings</c></cell><cell>what a rule rests on, each a probe run, a passage or a
+        harvest; a rule that leads into another
         dimension (a version moved by dump and load starts a fresh server, whose defaults then apply)</cell></row>
       <row><cell><c>hops</c></cell><cell>one build line to the next, up or down: how it is made (in place, dump and load,
         replication) and whether it is supported, a rollback only, not supported, or not said by the manual; each with
-        its facts</cell></row>
+        the passage that says so</cell></row>
     </table>
+    <p>Every table is global (decision knowledge-global-tables): of no design, keyed by id, read by every plugin's service
+      account and referenced by every plugin's owner. The dimensions (schema/knowledge/knowledge_dimensions.toml) and each
+      engine's subject kinds, traits and probes (its declaration in its package) are written by the refresher, never by
+      seeds, so the knowledge has one writer from its first row.</p>
   </section>
 
   <section title="An engine's facts: engine_mysql's k_ tables">
-    <p>One typed table per kind of subject, one row per subject per build, each row extending one row of knowledge.facts:
-      typed columns with CHECKs and foreign keys (decision typed-core), written only by engine_mysql_service (decision
-      plugin-writes).</p>
+    <p>engine_mysql is MySQL's knowledge base: one typed table per kind of subject (engine_mysql's version 3), one row per
+      subject per build, each naming its subject and build (knowledge.subjects, knowledge.builds), its state, the stage run
+      that wrote it and its evidence, with typed columns, CHECKs and foreign keys (decision typed-core), written only by
+      engine_mysql_service (decision plugin-writes). The database refuses a proven or absent fact without a harvest, a
+      documented one without a passage, an absent one that carries values, and two facts in force for one subject on one
+      build; a fact is never edited, a newer row supersedes it.</p>
     <table>
       <head><cell>Table</cell><cell>Typed columns, for example</cell></head>
       <row><cell><c>k_variables_at</c></cell><cell>default global and session values, scope (global, session, both, or unknown
         where the probe cannot tell), minimum, maximum, where the value comes from, and the probe runs of SET GLOBAL, SET
         SESSION and SET PERSIST_ONLY</cell></row>
       <row><cell><c>k_privileges_at</c></cell><cell>static or dynamic, the context it applies to, what it allows</cell></row>
-      <row><cell><c>k_keywords_at</c></cell><cell>reserved or not: from INFORMATION_SCHEMA.KEYWORDS on 8.0 and later, from a probe
-        on 5.7, which has no such table</cell></row>
+      <row><cell><c>k_keywords_at</c></cell><cell>reserved or not: from INFORMATION_SCHEMA.KEYWORDS on 8.0 and later; 5.7 has no such
+        table, and its probe is not built yet, so 5.7 has no keyword facts</cell></row>
       <row><cell><c>k_functions_at</c>, <c>k_types_at</c></cell><cell>there or not, deprecated, and what changed</cell></row>
       <row><cell><c>k_charsets_at</c>, <c>k_collations_at</c></cell><cell>default collation, maximum bytes a character, pad
         attribute</cell></row>
       <row><cell><c>k_storage_engines_at</c>, <c>k_plugins_at</c></cell><cell>support (default, yes, no, disabled), status</cell></row>
       <row><cell><c>k_errors_at</c></cell><cell>errno, SQLSTATE and the message as the server words it</cell></row>
       <row><cell><c>k_sql_mode_flags_at</c></cell><cell>there or not, part of the default mode or not</cell></row>
+      <row><cell><c>k_components_at</c></cell><cell>installed or not (mysql.component, 8.0 and later)</cell></row>
+      <row><cell><c>k_status_variables_at</c></cell><cell>scope: global, session or both (SHOW GLOBAL and SESSION STATUS)</cell></row>
+      <row><cell><c>k_accounts_at</c></cell><cell>the built-in accounts: authentication plugin, locked or not</cell></row>
+      <row><cell><c>k_time_zones_at</c></cell><cell>the named time zones loaded, with or without leap seconds</cell></row>
+      <row><cell><c>k_limits_at</c></cell><cell>a limit's value and unit (characters, bytes, columns, indexes, parts, levels,
+        items), with the probe run at the limit and the one past it</cell></row>
+      <row><cell><c>k_syntax_at</c></cell><cell>a statement or clause accepted or not, and its effect: enforced, parsed and
+        ignored, read back changed, or as written; never absent</cell></row>
+      <row><cell><c>k_catalog_columns_at</c></cell><cell>every column of information_schema, performance_schema, mysql and sys:
+        its type and position</cell></row>
+      <row><cell><c>k_help_topics_at</c></cell><cell>the server's own help: category, text, example, manual page, keywords</cell></row>
+      <row><cell><c>k_ps_setup_at</c></cell><cell>every performance_schema setup entry (instrument, consumer, thread, logger, meter,
+        metric, actor, object, timer) as a fresh server has it, one table with a setup column</cell></row>
+      <row><cell><c>k_costs_at</c></cell><cell>the optimizer's cost constants (server and engine), value and default</cell></row>
+      <row><cell><c>k_innodb_metrics_at</c></cell><cell>the InnoDB metrics a build has, enabled or not</cell></row>
+      <row><cell><c>k_stopwords_at</c></cell><cell>InnoDB's default full-text stopwords</cell></row>
+      <row><cell><c>k_spatial_systems_at</c>, <c>k_units_at</c></cell><cell>the spatial reference systems and units of
+        measure a build ships (8.0 and later)</cell></row>
+      <row><cell><c>k_optimizer_switches_at</c></cell><cell>each optimizer_switch flag, on or off by default</cell></row>
+      <row><cell><c>k_builtin_routines_at</c>, <c>k_sys_config_at</c></cell><cell>the routines a build ships in sys and
+        mysql, and sys's own settings</cell></row>
+      <row><cell><c>k_account_grants_at</c></cell><cell>the grants a fresh server holds for the accounts it ships</cell></row>
+      <row><cell><c>k_startup_options_at</c></cell><cell>the server's command-line options (mysqld --verbose --help): what each
+        takes and its default</cell></row>
     </table>
-    <p>Another engine adds its own k_ tables in its namespace and fills the same spine; the rules machinery does not
+    <p>engine_mysql's tables in all: 61, counted against MySQL's own catalog by tools/mysql/catalog_map_check.py, which
+      classes every table of information_schema, mysql, performance_schema and sys on 5.7, 8.0, 8.4 and 9.7
+      (engines/mysql/catalog_map.toml) and checks every kind's facts table and every trait's column is installed. Its
+      version 1 holds 24 design tables, migration 2 adds connections, migration 3 the 30 k_ tables above, and migration 4
+      the design tables only MySQL has that the catalog needed besides: plugins, histograms, replication_channels,
+      replication_filters, replication_failover_sources and group_replication_actions (cortex version 8 lets a migration
+      register a kind of object, mysql/plugin). What every engine has is the cortex's (version 9): an instance's settings,
+      an extract's size and activity layers, live changes. A new release of MySQL is rows: a
+      build, its subjects and their facts; only a new kind of knowledge, or a new column of what a person designs, is a
+      change of the tables.</p>
+    <p>Another engine adds its own k_ tables in its namespace on the same shared machine; the rules machinery does not
       change.</p>
   </section>
 
@@ -111,7 +157,7 @@
   </section>
 
   <section title="Knowledge by meaning">
-    <p>A passage may carry an embedding (pgvector, an optional extension of the store; the model is chosen later). The
+    <p>A passage may carry an embedding (pgvector's vector, a requirement of the store: decision pgvector-bundled; the model is chosen later). The
       agent and the UI can then search the knowledge by meaning, and land on passages, the facts they back and the probes
       that test them. A vector finds evidence; it never proves a fact: a fact from a passage is documented, and only a
       probe run makes it proven.</p>
@@ -128,7 +174,7 @@
         becomes a row, with its image digest</cell><cell>builds</cell><cell>a known build is never added twice; a digest that
         changed under the same tag is refused and reported</cell></row>
       <row><cell>2 · Harvest</cell><cell>one harvester per kind, each starting a fresh container of the build and sweeping the
-        server's own catalog</cell><cell>harvests, subjects, the engine's k_ rows (documented by the catalog)</cell><cell>two
+        server's own catalog</cell><cell>harvests, subjects, the engine's k_ rows (proven: the build's own server listed them)</cell><cell>two
         runs on two fresh servers agree on every row but the server's own identity (its name, uuid, files named after
         it); the count matches the server's own count of that kind; a sweep that did not finish is not complete</cell></row>
       <row><cell>3 · Probe</cell><cell>runs the probe catalog (probes kept as data in the repository, each with its subject and

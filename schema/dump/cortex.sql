@@ -186,11 +186,22 @@ DECLARE
   ns text := (SELECT namespace FROM cortex.plugins WHERE id = plugin);
   t  record;
 BEGIN
-  FOR t IN SELECT c.oid, c.relname, pt.name AS registered, pt.extends FROM pg_class c
+  FOR t IN SELECT c.oid, c.relname, pt.name AS registered, pt.extends, pt.global FROM pg_class c
              LEFT JOIN cortex.plugin_tables pt ON pt.plugin = check_plugin.plugin AND pt.name = c.relname
             WHERE c.relnamespace = ns::regnamespace AND c.relkind = 'r' LOOP
     IF t.registered IS NULL THEN
       RAISE EXCEPTION '%.% is not in cortex.plugin_tables', ns, t.relname;
+    END IF;
+    IF t.global THEN
+      IF NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = t.oid AND attname = 'id' AND atttypid = 'uuid'::regtype AND attnotnull)
+         OR EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = t.oid AND attname = 'design' AND NOT attisdropped) THEN
+        RAISE EXCEPTION '%.% is global: it needs id UUID NOT NULL and no design', ns, t.relname;
+      END IF;
+      IF NOT EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conrelid = t.oid AND k.contype = 'p'
+                        AND k.conkey = ARRAY[(SELECT attnum FROM pg_attribute WHERE attrelid = t.oid AND attname = 'id')]::int2[]) THEN
+        RAISE EXCEPTION '%.% is global but is not keyed by id', ns, t.relname;
+      END IF;
+      CONTINUE;
     END IF;
     IF t.extends = 'workspace_connections' THEN
       IF NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = t.oid AND attname = 'id' AND atttypid = 'uuid'::regtype AND attnotnull)
@@ -234,7 +245,7 @@ ALTER FUNCTION cortex.check_plugin(plugin text) OWNER TO cortex_owner;
 -- Name: FUNCTION check_plugin(plugin text); Type: COMMENT; Schema: cortex; Owner: cortex_owner
 --
 
-COMMENT ON FUNCTION cortex.check_plugin(plugin text) IS 'refuses a plugin whose namespace holds a table that is not a plug: unregistered; not of a design keyed (design, id) and extending what it says; or, extending a workspace''s connection, not keyed by id with a foreign key to it ON DELETE CASCADE';
+COMMENT ON FUNCTION cortex.check_plugin(plugin text) IS 'refuses a plugin whose namespace holds a table that is not a plug: unregistered; not of a design keyed (design, id) and extending what it says; extending a workspace''s connection but not keyed by id with a foreign key to it ON DELETE CASCADE; or global but not keyed by id alone, or with a design';
 
 
 --
@@ -394,8 +405,10 @@ CREATE FUNCTION cortex.fit_plugin(plugin text) RETURNS void
     AS $$
 DECLARE
   p     cortex.plugins;
+  o     cortex.plugins;
   tabs  text[];
   conns text[];
+  globs text[];
   t     text;
   mine  text;
 BEGIN
@@ -403,9 +416,10 @@ BEGIN
   IF current_user <> p.namespace || '_owner' THEN
     RAISE EXCEPTION 'fit_plugin %: run it as %, the owner of %', plugin, p.namespace || '_owner', p.namespace;
   END IF;
-  SELECT coalesce(array_agg(name ORDER BY name) FILTER (WHERE extends IS DISTINCT FROM 'workspace_connections'), '{}'),
-         coalesce(array_agg(name ORDER BY name) FILTER (WHERE extends = 'workspace_connections'), '{}')
-    INTO tabs, conns FROM cortex.plugin_tables WHERE plugin_tables.plugin = fit_plugin.plugin;
+  SELECT coalesce(array_agg(name ORDER BY name) FILTER (WHERE NOT global AND extends IS DISTINCT FROM 'workspace_connections'), '{}'),
+         coalesce(array_agg(name ORDER BY name) FILTER (WHERE extends = 'workspace_connections'), '{}'),
+         coalesce(array_agg(name ORDER BY name) FILTER (WHERE global), '{}')
+    INTO tabs, conns, globs FROM cortex.plugin_tables WHERE plugin_tables.plugin = fit_plugin.plugin;
   EXECUTE format('REVOKE ALL ON SCHEMA %I FROM PUBLIC', p.namespace);
   EXECUTE format('GRANT USAGE ON SCHEMA %I TO cortex_service, cortex_agent, cortex_reader, %I', p.namespace, p.account);
   EXECUTE format('REVOKE ALL ON ALL TABLES IN SCHEMA %I FROM PUBLIC', p.namespace);
@@ -419,7 +433,6 @@ BEGIN
     PERFORM cortex.attach_history(p.namespace, tabs);
   END IF;
   PERFORM cortex.fence(p.namespace, tabs);
-  -- a connection's table: its engine's connections alone for its service account, every one for the cortex's accounts
   mine := 'id IN (SELECT id FROM cortex.workspace_connections WHERE engine IN (SELECT cortex.engines_of(current_user)))';
   FOREACH t IN ARRAY conns LOOP
     EXECUTE format('ALTER TABLE %I.%I ENABLE ROW LEVEL SECURITY', p.namespace, t);
@@ -428,6 +441,15 @@ BEGIN
     EXECUTE format('DROP POLICY IF EXISTS own_engine ON %I.%I', p.namespace, t);
     EXECUTE format('CREATE POLICY own_engine ON %I.%I TO PUBLIC USING (%s) WITH CHECK (%s)', p.namespace, t, mine, mine);
   END LOOP;
+  -- a global table: the cortex's owner may pass on reading and referencing it, and passes them now to every plugin
+  -- already plugged in; one plugged in later gets them from cortex.open_to and cortex.plug_in
+  IF cardinality(globs) > 0 THEN
+    EXECUTE format('GRANT USAGE ON SCHEMA %I TO cortex_owner WITH GRANT OPTION', p.namespace);
+    FOREACH t IN ARRAY globs LOOP
+      EXECUTE format('GRANT SELECT, REFERENCES ON %I.%I TO cortex_owner WITH GRANT OPTION', p.namespace, t);
+    END LOOP;
+    PERFORM cortex.share_globals(plugin);
+  END IF;
 END $$;
 
 
@@ -437,7 +459,39 @@ ALTER FUNCTION cortex.fit_plugin(plugin text) OWNER TO cortex_owner;
 -- Name: FUNCTION fit_plugin(plugin text); Type: COMMENT; Schema: cortex; Owner: cortex_owner
 --
 
-COMMENT ON FUNCTION cortex.fit_plugin(plugin text) IS 'the plugin''s side of plugging in, run as its owner, again by a migration that adds a table: its tables written by its service account alone, read by the cortex''s accounts; a design''s fenced by design and logged unless the plugin is derived; a connection''s fenced by engine, never logged';
+COMMENT ON FUNCTION cortex.fit_plugin(plugin text) IS 'the plugin''s side of plugging in, run as its owner, again by a migration that adds a table: its tables written by its service account alone, read by the cortex''s accounts; a design''s fenced by design and logged unless the plugin is derived; a connection''s fenced by engine, never logged; a global one neither, its reading and referencing held by cortex_owner with grant option, to be passed to every plugin';
+
+
+--
+-- Name: grant_global(text, text); Type: FUNCTION; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE FUNCTION cortex.grant_global(ns text, t text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'cortex'
+    AS $$
+DECLARE
+  o cortex.plugins;
+BEGIN
+  FOR o IN SELECT * FROM cortex.plugins WHERE kind <> 'core' AND namespace <> ns ORDER BY kind = 'engine', id LOOP
+    EXECUTE format('REVOKE SELECT, REFERENCES ON %I.%I FROM %I, %I', ns, t, o.owner, o.account);
+    EXECUTE format('REVOKE USAGE ON SCHEMA %I FROM %I, %I', ns, o.owner, o.account);
+  END LOOP;
+  FOR o IN SELECT * FROM cortex.plugins WHERE kind <> 'core' AND namespace <> ns ORDER BY kind = 'engine', id LOOP
+    EXECUTE format('GRANT USAGE ON SCHEMA %I TO %I, %I', ns, o.owner, o.account);
+    EXECUTE format('GRANT REFERENCES ON %I.%I TO %I', ns, t, o.owner);
+    EXECUTE format('GRANT SELECT ON %I.%I TO %I', ns, t, o.account);
+  END LOOP;
+END $$;
+
+
+ALTER FUNCTION cortex.grant_global(ns text, t text) OWNER TO cortex_owner;
+
+--
+-- Name: FUNCTION grant_global(ns text, t text); Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON FUNCTION cortex.grant_global(ns text, t text) IS 'gives one global table to every plugin but its own (REFERENCES to its owner, SELECT to its service account) in one order, features then engines by id, as cortex_owner, taking back what it gave before so the grants read the same on every path';
 
 
 --
@@ -530,6 +584,34 @@ COMMENT ON FUNCTION cortex.notify_turn() IS 'numbers a turn in its design''s com
 
 
 --
+-- Name: open_globals(text); Type: FUNCTION; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE FUNCTION cortex.open_globals(plugin text) RETURNS void
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'cortex'
+    AS $$
+DECLARE
+  g record;
+BEGIN
+  FOR g IN SELECT o.namespace, pt.name FROM cortex.plugin_tables pt JOIN cortex.plugins o ON o.id = pt.plugin
+            WHERE pt.global AND pt.plugin <> open_globals.plugin
+              AND to_regclass(format('%I.%I', o.namespace, pt.name)) IS NOT NULL ORDER BY o.namespace, pt.name LOOP
+    PERFORM cortex.grant_global(g.namespace, g.name);
+  END LOOP;
+END $$;
+
+
+ALTER FUNCTION cortex.open_globals(plugin text) OWNER TO cortex_owner;
+
+--
+-- Name: FUNCTION open_globals(plugin text); Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON FUNCTION cortex.open_globals(plugin text) IS 'gives every other plugin''s global table again, in one order, so this plugin''s owner may reference it and its service account read it';
+
+
+--
 -- Name: open_to(text); Type: FUNCTION; Schema: cortex; Owner: cortex_owner
 --
 
@@ -545,10 +627,14 @@ BEGIN
   EXECUTE format('GRANT SELECT ON cortex.plugins, cortex.plugin_tables TO %I', p.namespace || '_owner');
   EXECUTE format('GRANT REFERENCES ON cortex.designs, cortex.namespaces, cortex.objects, cortex.columns, cortex.indexes, cortex.index_parts, cortex.constraints, cortex.constraint_columns TO %I',
                  p.namespace || '_owner');
-  EXECUTE format('GRANT REFERENCES ON cortex.workspace_connections TO %I', p.namespace || '_owner');
+  EXECUTE format('GRANT REFERENCES ON cortex.workspace_connections, cortex.source_reads, cortex.connection_tests TO %I', p.namespace || '_owner');
+  EXECUTE format('GRANT REFERENCES ON cortex.engines, cortex.engine_versions, cortex.engine_flavors, cortex.object_kinds TO %I', p.namespace || '_owner');
   EXECUTE format('GRANT EXECUTE ON FUNCTION cortex.log_row(), cortex.designs_of(name), cortex.attach_history(text, text[]), cortex.fence(text, text[]), cortex.fit_plugin(text) TO %I',
                  p.namespace || '_owner');
-  EXECUTE format('GRANT EXECUTE ON FUNCTION cortex.register_table(text, text, text, text) TO %I', p.namespace || '_owner');
+  EXECUTE format('GRANT EXECUTE ON FUNCTION cortex.register_table(text, text, text, text), cortex.register_object_kind(text, text, text, boolean, text, text), cortex.unregister_table(text, text) TO %I',
+                 p.namespace || '_owner');
+  EXECUTE format('GRANT EXECUTE ON FUNCTION cortex.register_global_table(text, text, text), cortex.share_globals(text) TO %I', p.namespace || '_owner');
+  PERFORM cortex.open_globals(plugin);
 END $$;
 
 
@@ -558,7 +644,7 @@ ALTER FUNCTION cortex.open_to(plugin text) OWNER TO cortex_owner;
 -- Name: FUNCTION open_to(plugin text); Type: COMMENT; Schema: cortex; Owner: cortex_owner
 --
 
-COMMENT ON FUNCTION cortex.open_to(plugin text) IS 'what a plugin''s owner needs of the cortex to build on it: to see it, to reference the tables its own extend, a workspace''s connection among them, and to register a table its migration adds';
+COMMENT ON FUNCTION cortex.open_to(plugin text) IS 'what a plugin''s owner needs of the cortex to build on it: to see it, to reference the tables its own extend (a workspace''s connection, an extract, a connection''s test, the engines'' declarations and every other plugin''s global table among them), and to register or remove a table or register a kind of object its migration adds';
 
 
 --
@@ -571,10 +657,11 @@ CREATE FUNCTION cortex.plug_in(plugin text) RETURNS void
     AS $$
 DECLARE
   p     cortex.plugins;
-  model text[] := ARRAY['namespaces', 'objects', 'columns', 'indexes', 'index_parts', 'constraints', 'constraint_columns', 'dependencies'];
+  model text[] := ARRAY['namespaces', 'objects', 'columns', 'indexes', 'index_parts', 'constraints', 'constraint_columns', 'dependencies', 'instance_settings'];
   design_tables text[] := ARRAY['designs', 'branches', 'turns', 'operations', 'row_changes', 'locked_versions',
-                                'namespaces', 'objects', 'columns', 'indexes', 'index_parts', 'constraints', 'constraint_columns', 'dependencies',
-                                'workspace_design_connections', 'source_reads', 'source_read_steps', 'source_read_counts'];
+                                'namespaces', 'objects', 'columns', 'indexes', 'index_parts', 'constraints', 'constraint_columns', 'dependencies', 'instance_settings',
+                                'workspace_design_connections', 'source_reads', 'source_read_steps', 'source_read_counts', 'source_read_statements',
+                                'live_changes', 'live_change_statements', 'object_sizes', 'object_activity', 'index_activity', 'statement_digests'];
 BEGIN
   SELECT * INTO STRICT p FROM cortex.plugins WHERE id = plugin;
   IF p.kind = 'core' THEN
@@ -603,13 +690,12 @@ BEGIN
     EXECUTE 'GRANT SELECT ON ' || (SELECT string_agg('cortex.' || m, ', ') FROM unnest(model) m) || format(' TO %I', p.account);
   ELSE
     EXECUTE 'GRANT SELECT, INSERT, UPDATE, DELETE ON ' || (SELECT string_agg('cortex.' || m, ', ') FROM unnest(model) m) || format(' TO %I', p.account);
-    -- its own engine's connections (the fence), written whole with its own table's row; never a connection's id,
-    -- engine or created_at changed
     EXECUTE format('GRANT SELECT, INSERT, DELETE ON cortex.workspace_connections TO %I', p.account);
     EXECUTE format('GRANT UPDATE (name, comment) ON cortex.workspace_connections TO %I', p.account);
   END IF;
   EXECUTE format('GRANT EXECUTE ON FUNCTION cortex.designs_of(name) TO %I', p.account);
   EXECUTE format('GRANT EXECUTE ON FUNCTION cortex.engines_of(name) TO %I', p.account);
+  PERFORM cortex.open_globals(plugin);
 END $$;
 
 
@@ -619,7 +705,76 @@ ALTER FUNCTION cortex.plug_in(plugin text) OWNER TO cortex_owner;
 -- Name: FUNCTION plug_in(plugin text); Type: COMMENT; Schema: cortex; Owner: cortex_owner
 --
 
-COMMENT ON FUNCTION cortex.plug_in(plugin text) IS 'the cortex''s side of plugging in: the cortex''s own grants, history and fence; or a plugin''s tables checked and its service account given its rights on the cortex (a feature''s: the model read, never written; an engine''s: its own engine''s connections written)';
+COMMENT ON FUNCTION cortex.plug_in(plugin text) IS 'the cortex''s side of plugging in: the cortex''s own grants, history and fence; or a plugin''s tables checked and its service account given its rights on the cortex (a feature''s: the model, an instance''s settings among it, read, never written; an engine''s: the model written, fenced to its engine''s designs, and its own engine''s connections) and every other plugin''s global tables to read';
+
+
+--
+-- Name: register_global_table(text, text, text); Type: FUNCTION; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE FUNCTION cortex.register_global_table(plugin text, name text, comment text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'cortex'
+    AS $$
+DECLARE
+  p cortex.plugins;
+BEGIN
+  SELECT * INTO STRICT p FROM cortex.plugins WHERE id = register_global_table.plugin;
+  IF current_setting('role') IS DISTINCT FROM p.owner THEN
+    RAISE EXCEPTION 'register_global_table %: run it as %, the owner of %', plugin, p.owner, p.namespace USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_class c WHERE c.relnamespace = p.namespace::regnamespace AND c.relname = register_global_table.name
+                    AND c.relkind = 'r' AND c.relowner = p.owner::regrole) THEN
+    RAISE EXCEPTION 'register_global_table %: %.% is not a table of %', plugin, p.namespace, name, p.owner USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  INSERT INTO cortex.plugin_tables (plugin, name, extends, global, comment) VALUES (register_global_table.plugin, register_global_table.name, NULL, true, register_global_table.comment);
+  PERFORM cortex.check_plugin(register_global_table.plugin);
+END $$;
+
+
+ALTER FUNCTION cortex.register_global_table(plugin text, name text, comment text) OWNER TO cortex_owner;
+
+--
+-- Name: FUNCTION register_global_table(plugin text, name text, comment text); Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON FUNCTION cortex.register_global_table(plugin text, name text, comment text) IS 'registers a global table a plugin''s migration adds, as a row of cortex.plugin_tables: refused unless run as the plugin''s owner for a table of its namespace it owns, and checked as plug_in checks a plugin''s tables';
+
+
+--
+-- Name: register_object_kind(text, text, text, boolean, text, text); Type: FUNCTION; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE FUNCTION cortex.register_object_kind(plugin text, kind text, name text, has_columns boolean, details text, since text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'cortex'
+    AS $$
+DECLARE
+  p cortex.plugins;
+BEGIN
+  SELECT * INTO STRICT p FROM cortex.plugins WHERE id = register_object_kind.plugin;
+  IF current_setting('role') IS DISTINCT FROM p.owner THEN
+    RAISE EXCEPTION 'register_object_kind %: run it as %, the owner of %', plugin, p.owner, p.namespace USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF p.kind <> 'engine' OR NOT EXISTS (SELECT 1 FROM cortex.engines e WHERE e.id = p.id) THEN
+    RAISE EXCEPTION 'register_object_kind %: only an engine plugin declares kinds of object', plugin USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF details IS NOT NULL AND NOT EXISTS (SELECT 1 FROM cortex.plugin_tables pt WHERE pt.plugin = p.id AND pt.name = register_object_kind.details) THEN
+    RAISE EXCEPTION 'register_object_kind %: % is not a registered table of %', plugin, details, plugin USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  INSERT INTO cortex.object_kinds (id, engine, kind, name, has_columns, details, position, since)
+  VALUES (p.id || '/' || register_object_kind.kind, p.id, register_object_kind.kind, register_object_kind.name, register_object_kind.has_columns,
+          register_object_kind.details, (SELECT coalesce(max(k.position), 0) + 1 FROM cortex.object_kinds k WHERE k.engine = p.id), register_object_kind.since);
+END $$;
+
+
+ALTER FUNCTION cortex.register_object_kind(plugin text, kind text, name text, has_columns boolean, details text, since text) OWNER TO cortex_owner;
+
+--
+-- Name: FUNCTION register_object_kind(plugin text, kind text, name text, has_columns boolean, details text, since text); Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON FUNCTION cortex.register_object_kind(plugin text, kind text, name text, has_columns boolean, details text, since text) IS 'registers a kind of object an engine plugin''s migration adds, as a row of cortex.object_kinds after the engine''s last: refused unless run as the plugin''s owner, for an engine, with a details table the plugin registered';
 
 
 --
@@ -653,6 +808,36 @@ ALTER FUNCTION cortex.register_table(plugin text, name text, extends text, comme
 --
 
 COMMENT ON FUNCTION cortex.register_table(plugin text, name text, extends text, comment text) IS 'registers a table a plugin''s migration adds, as a row of cortex.plugin_tables: refused unless run as the plugin''s owner for a table of its namespace it owns, and checked as plug_in checks a plugin''s tables';
+
+
+--
+-- Name: share_globals(text); Type: FUNCTION; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE FUNCTION cortex.share_globals(plugin text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'cortex'
+    AS $$
+DECLARE
+  p cortex.plugins;
+  g text;
+BEGIN
+  SELECT * INTO STRICT p FROM cortex.plugins WHERE id = plugin;
+  -- cortex_owner can give only what the tables' owner let it pass on, so a call by anyone else gives nothing more
+  FOR g IN SELECT name FROM cortex.plugin_tables WHERE plugin_tables.plugin = share_globals.plugin AND global
+             AND to_regclass(format('%I.%I', p.namespace, name)) IS NOT NULL ORDER BY name LOOP
+    PERFORM cortex.grant_global(p.namespace, g);
+  END LOOP;
+END $$;
+
+
+ALTER FUNCTION cortex.share_globals(plugin text) OWNER TO cortex_owner;
+
+--
+-- Name: FUNCTION share_globals(plugin text); Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON FUNCTION cortex.share_globals(plugin text) IS 'gives one plugin''s global tables to every other plugin already plugged in (REFERENCES to its owner, SELECT to its service account), as cortex_owner, which holds them with grant option from their owner';
 
 
 --
@@ -745,6 +930,40 @@ ALTER FUNCTION cortex.undo(turn uuid) OWNER TO cortex_owner;
 --
 
 COMMENT ON FUNCTION cortex.undo(turn uuid) IS 'undoes a committed turn, refused while a later turn has changed one of its rows since (compared with its logged image read through the table''s present type): the inverse of each of its row changes, newest first, logged under the current operation, which records the turn undone; then marks every turn of the design undone or committed by whether an undo in effect undid it';
+
+
+--
+-- Name: unregister_table(text, text); Type: FUNCTION; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE FUNCTION cortex.unregister_table(plugin text, name text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'cortex'
+    AS $$
+DECLARE
+  p cortex.plugins;
+BEGIN
+  SELECT * INTO STRICT p FROM cortex.plugins WHERE id = unregister_table.plugin;
+  IF current_setting('role') IS DISTINCT FROM p.owner THEN
+    RAISE EXCEPTION 'unregister_table %: run it as %, the owner of %', plugin, p.owner, p.namespace USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_class c WHERE c.relnamespace = p.namespace::regnamespace AND c.relname = unregister_table.name AND c.relkind = 'r') THEN
+    RAISE EXCEPTION 'unregister_table %: drop %.% first', plugin, p.namespace, name USING ERRCODE = 'object_in_use';
+  END IF;
+  DELETE FROM cortex.plugin_tables pt WHERE pt.plugin = p.id AND pt.name = unregister_table.name;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'unregister_table %: % is not a registered table of %', plugin, name, plugin USING ERRCODE = 'undefined_table';
+  END IF;
+END $$;
+
+
+ALTER FUNCTION cortex.unregister_table(plugin text, name text) OWNER TO cortex_owner;
+
+--
+-- Name: FUNCTION unregister_table(plugin text, name text); Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON FUNCTION cortex.unregister_table(plugin text, name text) IS 'removes a table a plugin''s migration dropped from cortex.plugin_tables: refused unless run as the plugin''s owner, after the table is gone';
 
 
 SET default_tablespace = '';
@@ -918,6 +1137,58 @@ COMMENT ON COLUMN cortex.columns."collation" IS 'its collation where it is not i
 --
 
 COMMENT ON COLUMN cortex.columns.comment IS 'what it holds: written into its SQL';
+
+
+--
+-- Name: connection_test_rights; Type: TABLE; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE TABLE cortex.connection_test_rights (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    test uuid NOT NULL,
+    "position" integer NOT NULL,
+    "grant" text NOT NULL,
+    CONSTRAINT connection_test_rights_grant_check CHECK ((length("grant") >= 1)),
+    CONSTRAINT connection_test_rights_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT connection_test_rights_position_check CHECK (("position" >= 1))
+);
+
+
+ALTER TABLE cortex.connection_test_rights OWNER TO cortex_owner;
+
+--
+-- Name: TABLE connection_test_rights; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON TABLE cortex.connection_test_rights IS 'the grants the connection''s account holds, as the rights step of a test read them (SHOW GRANTS for MySQL), one statement each, never a secret';
+
+
+--
+-- Name: COLUMN connection_test_rights.id; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.connection_test_rights.id IS 'a UUIDv7 made with its row';
+
+
+--
+-- Name: COLUMN connection_test_rights.test; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.connection_test_rights.test IS 'the test that read it';
+
+
+--
+-- Name: COLUMN connection_test_rights."position"; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.connection_test_rights."position" IS 'its place, as the server listed it';
+
+
+--
+-- Name: COLUMN connection_test_rights."grant"; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.connection_test_rights."grant" IS 'the grant, exactly as the server wrote it (GRANT SELECT, SHOW VIEW ON `shop`.* TO `reporter`@`%`)';
 
 
 --
@@ -1632,6 +1903,73 @@ COMMENT ON COLUMN cortex.engines.name IS 'as people say it (MySQL)';
 
 
 --
+-- Name: index_activity; Type: TABLE; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE TABLE cortex.index_activity (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    design uuid NOT NULL,
+    read uuid NOT NULL,
+    index uuid NOT NULL,
+    reads bigint NOT NULL,
+    since timestamp with time zone,
+    CONSTRAINT index_activity_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT index_activity_reads_check CHECK ((reads >= 0))
+);
+
+
+ALTER TABLE cortex.index_activity OWNER TO cortex_owner;
+
+--
+-- Name: TABLE index_activity; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON TABLE cortex.index_activity IS 'how often an index was read since the server''s counters started, read at an extract (the activity layer): an index not read is a candidate to look at, never to drop on that alone';
+
+
+--
+-- Name: COLUMN index_activity.id; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.index_activity.id IS 'a UUIDv7 made with its row';
+
+
+--
+-- Name: COLUMN index_activity.design; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.index_activity.design IS 'the design';
+
+
+--
+-- Name: COLUMN index_activity.read; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.index_activity.read IS 'the extract that read it';
+
+
+--
+-- Name: COLUMN index_activity.index; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.index_activity.index IS 'the index';
+
+
+--
+-- Name: COLUMN index_activity.reads; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.index_activity.reads IS 'how many times it was read';
+
+
+--
+-- Name: COLUMN index_activity.since; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.index_activity.since IS 'since when the server counted';
+
+
+--
 -- Name: index_parts; Type: TABLE; Schema: cortex; Owner: cortex_owner
 --
 
@@ -1808,6 +2146,368 @@ COMMENT ON COLUMN cortex.indexes.comment IS 'what it is for: written into its SQ
 
 
 --
+-- Name: instance_settings; Type: TABLE; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE TABLE cortex.instance_settings (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    design uuid NOT NULL,
+    instance uuid NOT NULL,
+    name text NOT NULL,
+    value text,
+    how text NOT NULL,
+    config_path text,
+    attributes jsonb DEFAULT '{}'::jsonb NOT NULL,
+    CONSTRAINT instance_settings_attributes_check CHECK ((jsonb_typeof(attributes) = 'object'::text)),
+    CONSTRAINT instance_settings_check CHECK (((how = 'config_file'::text) = (config_path IS NOT NULL))),
+    CONSTRAINT instance_settings_config_path_check CHECK ((length(config_path) >= 1)),
+    CONSTRAINT instance_settings_how_check CHECK ((how = ANY (ARRAY['runtime'::text, 'persist'::text, 'persist_only'::text, 'config_file'::text, 'command_line'::text]))),
+    CONSTRAINT instance_settings_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT instance_settings_name_check CHECK ((length(name) >= 1))
+);
+
+
+ALTER TABLE cortex.instance_settings OWNER TO cortex_owner;
+
+--
+-- Name: TABLE instance_settings; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON TABLE cortex.instance_settings IS 'a setting an instance is configured with, not left at its build''s default, in every engine''s words alike: its value and how it is set';
+
+
+--
+-- Name: COLUMN instance_settings.id; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.instance_settings.id IS 'a UUIDv7 made with its row';
+
+
+--
+-- Name: COLUMN instance_settings.design; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.instance_settings.design IS 'the design';
+
+
+--
+-- Name: COLUMN instance_settings.instance; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.instance_settings.instance IS 'the instance: the design''s top namespace, the server';
+
+
+--
+-- Name: COLUMN instance_settings.name; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.instance_settings.name IS 'the setting, as the engine names it (innodb_buffer_pool_size, validate_password.length; shared_buffers)';
+
+
+--
+-- Name: COLUMN instance_settings.value; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.instance_settings.value IS 'its value as the server gives it; NULL where the server gives NULL';
+
+
+--
+-- Name: COLUMN instance_settings.how; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.instance_settings.how IS 'how it is set: runtime (lost at the next start: MySQL SET GLOBAL), persist (kept and in effect: MySQL SET PERSIST, PostgreSQL ALTER SYSTEM and a reload), persist_only (kept for the next start: MySQL SET PERSIST_ONLY, PostgreSQL ALTER SYSTEM of a setting read at start), config_file (an option file: MySQL''s my.cnf, PostgreSQL''s postgresql.conf), command_line';
+
+
+--
+-- Name: COLUMN instance_settings.config_path; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.instance_settings.config_path IS 'the option file it is set in, exactly when it is set in one';
+
+
+--
+-- Name: COLUMN instance_settings.attributes; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.instance_settings.attributes IS 'what else the engine says of it, by name (MySQL 9.7''s variable attributes); empty where nothing';
+
+
+--
+-- Name: live_change_statements; Type: TABLE; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE TABLE cortex.live_change_statements (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    design uuid NOT NULL,
+    change uuid NOT NULL,
+    "position" integer NOT NULL,
+    statement text NOT NULL,
+    outcome text NOT NULL,
+    errno integer,
+    sqlstate text,
+    message text,
+    sent_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT live_change_statements_check CHECK (((outcome = 'refused'::text) = ((errno IS NOT NULL) AND (message IS NOT NULL)))),
+    CONSTRAINT live_change_statements_check1 CHECK (((errno IS NULL) = (sqlstate IS NULL))),
+    CONSTRAINT live_change_statements_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT live_change_statements_message_check CHECK ((length(message) >= 1)),
+    CONSTRAINT live_change_statements_outcome_check CHECK ((outcome = ANY (ARRAY['answered'::text, 'refused'::text, 'lost'::text]))),
+    CONSTRAINT live_change_statements_position_check CHECK (("position" >= 1)),
+    CONSTRAINT live_change_statements_sqlstate_check CHECK ((sqlstate ~ '^[0-9A-Z]{5}$'::text)),
+    CONSTRAINT live_change_statements_statement_check CHECK ((length(statement) >= 1))
+);
+
+
+ALTER TABLE cortex.live_change_statements OWNER TO cortex_owner;
+
+--
+-- Name: TABLE live_change_statements; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON TABLE cortex.live_change_statements IS 'every statement a live change ran, in order, exactly as sent, with the server''s answer; the run log super mode shows';
+
+
+--
+-- Name: COLUMN live_change_statements.id; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.live_change_statements.id IS 'a UUIDv7 made with its row';
+
+
+--
+-- Name: COLUMN live_change_statements.design; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.live_change_statements.design IS 'the design';
+
+
+--
+-- Name: COLUMN live_change_statements.change; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.live_change_statements.change IS 'the live change';
+
+
+--
+-- Name: COLUMN live_change_statements."position"; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.live_change_statements."position" IS 'its place in the script: 1 first';
+
+
+--
+-- Name: COLUMN live_change_statements.statement; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.live_change_statements.statement IS 'the statement, exactly as sent';
+
+
+--
+-- Name: COLUMN live_change_statements.outcome; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.live_change_statements.outcome IS 'answered; refused, with the server''s error; lost';
+
+
+--
+-- Name: COLUMN live_change_statements.errno; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.live_change_statements.errno IS 'the server''s error number when refused or lost';
+
+
+--
+-- Name: COLUMN live_change_statements.sqlstate; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.live_change_statements.sqlstate IS 'its SQLSTATE';
+
+
+--
+-- Name: COLUMN live_change_statements.message; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.live_change_statements.message IS 'the server''s message, exactly as it gave it';
+
+
+--
+-- Name: COLUMN live_change_statements.sent_at; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.live_change_statements.sent_at IS 'when it was sent';
+
+
+--
+-- Name: live_changes; Type: TABLE; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE TABLE cortex.live_changes (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    design uuid NOT NULL,
+    connection uuid NOT NULL,
+    object uuid,
+    object_name text NOT NULL,
+    what text NOT NULL,
+    method text,
+    typed text,
+    script text NOT NULL,
+    before text,
+    outcome text DEFAULT 'running'::text NOT NULL,
+    errno integer,
+    sqlstate text,
+    message text,
+    turn uuid,
+    started_at timestamp with time zone DEFAULT now() NOT NULL,
+    ended_at timestamp with time zone,
+    CONSTRAINT live_changes_check CHECK (((outcome = 'running'::text) = (ended_at IS NULL))),
+    CONSTRAINT live_changes_check1 CHECK (((outcome = 'refused'::text) = ((errno IS NOT NULL) AND (message IS NOT NULL)))),
+    CONSTRAINT live_changes_check2 CHECK (((errno IS NULL) = (sqlstate IS NULL))),
+    CONSTRAINT live_changes_check3 CHECK (((what <> ALL (ARRAY['change'::text, 'alter'::text])) OR (NOT (typed IS DISTINCT FROM 'change'::text)))),
+    CONSTRAINT live_changes_check4 CHECK (((what <> 'drop'::text) OR (NOT (typed IS DISTINCT FROM 'drop'::text)))),
+    CONSTRAINT live_changes_check5 CHECK (((what = ANY (ARRAY['change'::text, 'alter'::text, 'drop'::text])) OR (typed IS NULL))),
+    CONSTRAINT live_changes_check6 CHECK (((what <> 'setting'::text) OR (NOT (method IS DISTINCT FROM 'runtime'::text)) OR (NOT (method IS DISTINCT FROM 'persist'::text)) OR (NOT (method IS DISTINCT FROM 'persist_only'::text)) OR (NOT (method IS DISTINCT FROM 'config_file'::text)))),
+    CONSTRAINT live_changes_check7 CHECK (((what = 'setting'::text) OR (method IS NULL) OR (method = ANY (ARRAY['alter'::text, 'recreate'::text])))),
+    CONSTRAINT live_changes_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT live_changes_message_check CHECK ((length(message) >= 1)),
+    CONSTRAINT live_changes_method_check CHECK ((method = ANY (ARRAY['alter'::text, 'recreate'::text, 'runtime'::text, 'persist'::text, 'persist_only'::text, 'config_file'::text]))),
+    CONSTRAINT live_changes_object_name_check CHECK ((length(object_name) >= 1)),
+    CONSTRAINT live_changes_outcome_check CHECK ((outcome = ANY (ARRAY['running'::text, 'applied'::text, 'refused'::text, 'lost'::text]))),
+    CONSTRAINT live_changes_script_check CHECK ((length(script) >= 1)),
+    CONSTRAINT live_changes_sqlstate_check CHECK ((sqlstate ~ '^[0-9A-Z]{5}$'::text)),
+    CONSTRAINT live_changes_typed_check CHECK ((typed = ANY (ARRAY['change'::text, 'drop'::text]))),
+    CONSTRAINT live_changes_what_check CHECK ((what = ANY (ARRAY['create'::text, 'change'::text, 'alter'::text, 'drop'::text, 'owner'::text, 'setting'::text])))
+);
+
+
+ALTER TABLE cortex.live_changes OWNER TO cortex_owner;
+
+--
+-- Name: TABLE live_changes; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON TABLE cortex.live_changes IS 'a change applied live on the server a design was opened from (super mode): what and how, the word typed to allow it, the script, the definition kept before anything ran so it can be put back, and how it ended in the server''s own words';
+
+
+--
+-- Name: COLUMN live_changes.id; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.live_changes.id IS 'a UUIDv7 made with its row';
+
+
+--
+-- Name: COLUMN live_changes.design; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.live_changes.design IS 'the design it was made from';
+
+
+--
+-- Name: COLUMN live_changes.connection; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.live_changes.connection IS 'the server it ran on: the connection the design was opened from';
+
+
+--
+-- Name: COLUMN live_changes.object; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.live_changes.object IS 'the object changed; NULL for a setting, or once the object has gone from the design';
+
+
+--
+-- Name: COLUMN live_changes.object_name; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.live_changes.object_name IS 'what was changed, by its name on the server (shop.place_order; a variable''s name for a setting)';
+
+
+--
+-- Name: COLUMN live_changes.what; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.live_changes.what IS 'create, change (a routine, a view, an event), alter (a table), drop, owner (who it runs as or belongs to: MySQL''s DEFINER, PostgreSQL''s OWNER), or setting (a server setting)';
+
+
+--
+-- Name: COLUMN live_changes.method; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.live_changes.method IS 'how, in every engine''s words alike: alter in place, or drop and recreate; for a setting runtime (lost at the next start: MySQL SET GLOBAL), persist (now and kept: MySQL SET PERSIST, PostgreSQL ALTER SYSTEM and a reload), persist_only (kept for the next start: MySQL SET PERSIST_ONLY, PostgreSQL ALTER SYSTEM of a setting read at start), config_file (the option file, then a restart)';
+
+
+--
+-- Name: COLUMN live_changes.typed; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.live_changes.typed IS 'the word typed to allow it: change for a change or an alter, drop for a drop; NULL where none is asked';
+
+
+--
+-- Name: COLUMN live_changes.script; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.live_changes.script IS 'the whole script, exactly as run';
+
+
+--
+-- Name: COLUMN live_changes.before; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.live_changes.before IS 'the definition kept before anything ran (SHOW CREATE), so the change can be put back with its own script; NULL where there was none';
+
+
+--
+-- Name: COLUMN live_changes.outcome; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.live_changes.outcome IS 'running; applied; refused, with the server''s error; lost: the connection dropped part way';
+
+
+--
+-- Name: COLUMN live_changes.errno; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.live_changes.errno IS 'the server''s error number when refused or lost';
+
+
+--
+-- Name: COLUMN live_changes.sqlstate; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.live_changes.sqlstate IS 'its SQLSTATE';
+
+
+--
+-- Name: COLUMN live_changes.message; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.live_changes.message IS 'the server''s message, exactly as it gave it';
+
+
+--
+-- Name: COLUMN live_changes.turn; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.live_changes.turn IS 'the design''s turn that recorded the change in the design; NULL where the design was not changed';
+
+
+--
+-- Name: COLUMN live_changes.started_at; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.live_changes.started_at IS 'when it started';
+
+
+--
+-- Name: COLUMN live_changes.ended_at; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.live_changes.ended_at IS 'when it ended; NULL while it runs';
+
+
+--
 -- Name: locked_versions; Type: TABLE; Schema: cortex; Owner: cortex_owner
 --
 
@@ -1953,6 +2653,109 @@ COMMENT ON COLUMN cortex.namespaces.comment IS 'what it holds: written into its 
 
 
 --
+-- Name: object_activity; Type: TABLE; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE TABLE cortex.object_activity (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    design uuid NOT NULL,
+    read uuid NOT NULL,
+    object uuid NOT NULL,
+    reads bigint,
+    inserts bigint,
+    updates bigint,
+    deletes bigint,
+    executions bigint,
+    since timestamp with time zone,
+    CONSTRAINT object_activity_deletes_check CHECK ((deletes >= 0)),
+    CONSTRAINT object_activity_executions_check CHECK ((executions >= 0)),
+    CONSTRAINT object_activity_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT object_activity_inserts_check CHECK ((inserts >= 0)),
+    CONSTRAINT object_activity_reads_check CHECK ((reads >= 0)),
+    CONSTRAINT object_activity_updates_check CHECK ((updates >= 0))
+);
+
+
+ALTER TABLE cortex.object_activity OWNER TO cortex_owner;
+
+--
+-- Name: TABLE object_activity; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON TABLE cortex.object_activity IS 'what an object did since the server''s counters started, read at an extract (the activity layer): a table''s reads and writes, a routine''s executions';
+
+
+--
+-- Name: COLUMN object_activity.id; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.object_activity.id IS 'a UUIDv7 made with its row';
+
+
+--
+-- Name: COLUMN object_activity.design; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.object_activity.design IS 'the design';
+
+
+--
+-- Name: COLUMN object_activity.read; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.object_activity.read IS 'the extract that read it';
+
+
+--
+-- Name: COLUMN object_activity.object; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.object_activity.object IS 'the object';
+
+
+--
+-- Name: COLUMN object_activity.reads; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.object_activity.reads IS 'rows or reads, as the server counts them, for a table; NULL otherwise';
+
+
+--
+-- Name: COLUMN object_activity.inserts; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.object_activity.inserts IS 'rows inserted, for a table';
+
+
+--
+-- Name: COLUMN object_activity.updates; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.object_activity.updates IS 'rows updated, for a table';
+
+
+--
+-- Name: COLUMN object_activity.deletes; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.object_activity.deletes IS 'rows deleted, for a table';
+
+
+--
+-- Name: COLUMN object_activity.executions; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.object_activity.executions IS 'times run, for a routine, a trigger or an event';
+
+
+--
+-- Name: COLUMN object_activity.since; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.object_activity.since IS 'since when the server counted: its start, or its last reset';
+
+
+--
 -- Name: object_kinds; Type: TABLE; Schema: cortex; Owner: cortex_owner
 --
 
@@ -2055,6 +2858,91 @@ COMMENT ON COLUMN cortex.object_kinds.until IS 'the last version that has it; NU
 --
 
 COMMENT ON COLUMN cortex.object_kinds.details_plugin IS 'the plugin of its details table: its engine''s';
+
+
+--
+-- Name: object_sizes; Type: TABLE; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE TABLE cortex.object_sizes (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    design uuid NOT NULL,
+    read uuid NOT NULL,
+    object uuid NOT NULL,
+    rows_estimate bigint,
+    data_bytes bigint,
+    index_bytes bigint,
+    as_of timestamp with time zone,
+    CONSTRAINT object_sizes_data_bytes_check CHECK ((data_bytes >= 0)),
+    CONSTRAINT object_sizes_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT object_sizes_index_bytes_check CHECK ((index_bytes >= 0)),
+    CONSTRAINT object_sizes_rows_estimate_check CHECK ((rows_estimate >= 0))
+);
+
+
+ALTER TABLE cortex.object_sizes OWNER TO cortex_owner;
+
+--
+-- Name: TABLE object_sizes; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON TABLE cortex.object_sizes IS 'an object''s size as the server estimated it at an extract (the size layer): rows and bytes, with the age of the estimate; never counted, never analysed';
+
+
+--
+-- Name: COLUMN object_sizes.id; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.object_sizes.id IS 'a UUIDv7 made with its row';
+
+
+--
+-- Name: COLUMN object_sizes.design; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.object_sizes.design IS 'the design';
+
+
+--
+-- Name: COLUMN object_sizes.read; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.object_sizes.read IS 'the extract that read it';
+
+
+--
+-- Name: COLUMN object_sizes.object; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.object_sizes.object IS 'the object (a table, a partitioned table)';
+
+
+--
+-- Name: COLUMN object_sizes.rows_estimate; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.object_sizes.rows_estimate IS 'its rows as the server estimates them; NULL where the server gives none';
+
+
+--
+-- Name: COLUMN object_sizes.data_bytes; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.object_sizes.data_bytes IS 'its data''s bytes as the server gives them';
+
+
+--
+-- Name: COLUMN object_sizes.index_bytes; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.object_sizes.index_bytes IS 'its indexes'' bytes as the server gives them';
+
+
+--
+-- Name: COLUMN object_sizes.as_of; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.object_sizes.as_of IS 'when the server last updated the estimate; NULL where it does not say';
 
 
 --
@@ -2251,8 +3139,10 @@ CREATE TABLE cortex.plugin_tables (
     name text NOT NULL,
     extends text,
     comment text NOT NULL,
+    global boolean DEFAULT false NOT NULL,
     CONSTRAINT plugin_tables_comment_check CHECK ((length(comment) >= 1)),
     CONSTRAINT plugin_tables_extends_check CHECK ((extends = ANY (ARRAY['namespaces'::text, 'objects'::text, 'columns'::text, 'indexes'::text, 'index_parts'::text, 'constraints'::text, 'constraint_columns'::text, 'workspace_connections'::text]))),
+    CONSTRAINT plugin_tables_global_extends CHECK (((NOT global) OR (extends IS NULL))),
     CONSTRAINT plugin_tables_name_check CHECK ((name ~ '^[a-z][a-z0-9_]*$'::text))
 );
 
@@ -2292,6 +3182,13 @@ COMMENT ON COLUMN cortex.plugin_tables.extends IS 'the cortex table whose rows i
 --
 
 COMMENT ON COLUMN cortex.plugin_tables.comment IS 'what it holds';
+
+
+--
+-- Name: COLUMN plugin_tables.global; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.plugin_tables.global IS 'true for a table of no design (the engine''s knowledge): keyed by id alone, never fenced or logged per design, read by every plugin''s service account and referenced by every plugin''s owner; false for a design''s or a connection''s';
 
 
 --
@@ -2521,7 +3418,9 @@ CREATE TABLE cortex.read_scopes (
     connection uuid NOT NULL,
     everything boolean NOT NULL,
     made_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT read_scopes_id_check CHECK ((uuid_extract_version(id) = 7))
+    layers text[] DEFAULT '{definitions}'::text[] NOT NULL,
+    CONSTRAINT read_scopes_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT read_scopes_layers_check CHECK (((layers <@ ARRAY['definitions'::text, 'size'::text, 'activity'::text, 'snapshot'::text]) AND ('definitions'::text = ANY (layers))))
 );
 
 
@@ -2560,6 +3459,13 @@ COMMENT ON COLUMN cortex.read_scopes.everything IS 'true: every object the engin
 --
 
 COMMENT ON COLUMN cortex.read_scopes.made_at IS 'when it was chosen';
+
+
+--
+-- Name: COLUMN read_scopes.layers; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.read_scopes.layers IS 'what the extract learns: definitions always; size (rows and bytes as the server estimates them), activity (reads and writes since the server started), snapshot (kept so the next extract can draw what grew)';
 
 
 --
@@ -2765,6 +3671,137 @@ COMMENT ON COLUMN cortex.source_read_counts.label IS 'what is counted, in words 
 --
 
 COMMENT ON COLUMN cortex.source_read_counts.value IS 'how many';
+
+
+--
+-- Name: source_read_statements; Type: TABLE; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE TABLE cortex.source_read_statements (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    design uuid NOT NULL,
+    read uuid NOT NULL,
+    step uuid NOT NULL,
+    "position" integer NOT NULL,
+    statement text NOT NULL,
+    outcome text NOT NULL,
+    rows_returned bigint,
+    errno integer,
+    sqlstate text,
+    message text,
+    sent_at timestamp with time zone DEFAULT now() NOT NULL,
+    answered_at timestamp with time zone,
+    CONSTRAINT source_read_statements_check CHECK (((outcome = 'refused'::text) = ((errno IS NOT NULL) AND (message IS NOT NULL)))),
+    CONSTRAINT source_read_statements_check1 CHECK (((errno IS NULL) = (sqlstate IS NULL))),
+    CONSTRAINT source_read_statements_check2 CHECK (((outcome <> 'answered'::text) OR (rows_returned IS NOT NULL))),
+    CONSTRAINT source_read_statements_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT source_read_statements_message_check CHECK ((length(message) >= 1)),
+    CONSTRAINT source_read_statements_outcome_check CHECK ((outcome = ANY (ARRAY['answered'::text, 'refused'::text, 'lost'::text]))),
+    CONSTRAINT source_read_statements_position_check CHECK (("position" >= 1)),
+    CONSTRAINT source_read_statements_rows_returned_check CHECK ((rows_returned >= 0)),
+    CONSTRAINT source_read_statements_sqlstate_check CHECK ((sqlstate ~ '^[0-9A-Z]{5}$'::text)),
+    CONSTRAINT source_read_statements_statement_check CHECK ((length(statement) >= 1))
+);
+
+
+ALTER TABLE cortex.source_read_statements OWNER TO cortex_owner;
+
+--
+-- Name: TABLE source_read_statements; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON TABLE cortex.source_read_statements IS 'every statement an extract sends, in order, exactly as sent, with the server''s answer: the rows it returned, or its refusal in the server''s own words, or the connection lost; what the extract screen''s terminal types';
+
+
+--
+-- Name: COLUMN source_read_statements.id; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.source_read_statements.id IS 'a UUIDv7 made with its row';
+
+
+--
+-- Name: COLUMN source_read_statements.design; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.source_read_statements.design IS 'the design the extract fills';
+
+
+--
+-- Name: COLUMN source_read_statements.read; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.source_read_statements.read IS 'the extract';
+
+
+--
+-- Name: COLUMN source_read_statements.step; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.source_read_statements.step IS 'the step it was sent in';
+
+
+--
+-- Name: COLUMN source_read_statements."position"; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.source_read_statements."position" IS 'its place among the extract''s statements: 1 first';
+
+
+--
+-- Name: COLUMN source_read_statements.statement; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.source_read_statements.statement IS 'the statement, exactly as sent';
+
+
+--
+-- Name: COLUMN source_read_statements.outcome; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.source_read_statements.outcome IS 'answered; refused, with the server''s error; lost: the connection dropped';
+
+
+--
+-- Name: COLUMN source_read_statements.rows_returned; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.source_read_statements.rows_returned IS 'how many rows it returned, when answered';
+
+
+--
+-- Name: COLUMN source_read_statements.errno; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.source_read_statements.errno IS 'the server''s error number when refused or lost';
+
+
+--
+-- Name: COLUMN source_read_statements.sqlstate; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.source_read_statements.sqlstate IS 'its SQLSTATE';
+
+
+--
+-- Name: COLUMN source_read_statements.message; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.source_read_statements.message IS 'the server''s message, exactly as it gave it';
+
+
+--
+-- Name: COLUMN source_read_statements.sent_at; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.source_read_statements.sent_at IS 'when it was sent';
+
+
+--
+-- Name: COLUMN source_read_statements.answered_at; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.source_read_statements.answered_at IS 'when the answer came; NULL while it runs';
 
 
 --
@@ -3037,6 +4074,118 @@ COMMENT ON COLUMN cortex.source_reads.statements IS 'how many statements it sent
 --
 
 COMMENT ON COLUMN cortex.source_reads.error IS 'where and why it failed, in words, never a secret; NULL unless it failed';
+
+
+--
+-- Name: statement_digests; Type: TABLE; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE TABLE cortex.statement_digests (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    design uuid NOT NULL,
+    read uuid NOT NULL,
+    object uuid,
+    digest text NOT NULL,
+    statement text NOT NULL,
+    executions bigint NOT NULL,
+    rows_examined bigint,
+    rows_returned bigint,
+    total_time_us bigint,
+    since timestamp with time zone,
+    CONSTRAINT statement_digests_digest_check CHECK ((length(digest) >= 1)),
+    CONSTRAINT statement_digests_executions_check CHECK ((executions >= 0)),
+    CONSTRAINT statement_digests_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT statement_digests_rows_examined_check CHECK ((rows_examined >= 0)),
+    CONSTRAINT statement_digests_rows_returned_check CHECK ((rows_returned >= 0)),
+    CONSTRAINT statement_digests_statement_check CHECK ((length(statement) >= 1)),
+    CONSTRAINT statement_digests_total_time_us_check CHECK ((total_time_us >= 0))
+);
+
+
+ALTER TABLE cortex.statement_digests OWNER TO cortex_owner;
+
+--
+-- Name: TABLE statement_digests; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON TABLE cortex.statement_digests IS 'a statement shape the server counted since its counters started, read at an extract (the activity layer), with the routine that ran it where the server says: how often, rows examined against rows returned, the time it took';
+
+
+--
+-- Name: COLUMN statement_digests.id; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.statement_digests.id IS 'a UUIDv7 made with its row';
+
+
+--
+-- Name: COLUMN statement_digests.design; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.statement_digests.design IS 'the design';
+
+
+--
+-- Name: COLUMN statement_digests.read; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.statement_digests.read IS 'the extract that read it';
+
+
+--
+-- Name: COLUMN statement_digests.object; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.statement_digests.object IS 'the routine, trigger or event that ran it; NULL when the server does not say';
+
+
+--
+-- Name: COLUMN statement_digests.digest; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.statement_digests.digest IS 'the server''s digest of the statement (MySQL''s DIGEST, PostgreSQL''s queryid)';
+
+
+--
+-- Name: COLUMN statement_digests.statement; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.statement_digests.statement IS 'the statement''s shape, as the server gives it';
+
+
+--
+-- Name: COLUMN statement_digests.executions; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.statement_digests.executions IS 'times run';
+
+
+--
+-- Name: COLUMN statement_digests.rows_examined; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.statement_digests.rows_examined IS 'rows examined in all, where the server counts them';
+
+
+--
+-- Name: COLUMN statement_digests.rows_returned; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.statement_digests.rows_returned IS 'rows returned in all';
+
+
+--
+-- Name: COLUMN statement_digests.total_time_us; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.statement_digests.total_time_us IS 'time taken in all, in microseconds';
+
+
+--
+-- Name: COLUMN statement_digests.since; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.statement_digests.since IS 'since when the server counted';
 
 
 --
@@ -3342,6 +4491,22 @@ ALTER TABLE ONLY cortex.columns
 
 
 --
+-- Name: connection_test_rights connection_test_rights_pkey; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.connection_test_rights
+    ADD CONSTRAINT connection_test_rights_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: connection_test_rights connection_test_rights_test_position_key; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.connection_test_rights
+    ADD CONSTRAINT connection_test_rights_test_position_key UNIQUE (test, "position");
+
+
+--
 -- Name: connection_test_steps connection_test_steps_pkey; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
 --
 
@@ -3510,6 +4675,30 @@ ALTER TABLE ONLY cortex.engines
 
 
 --
+-- Name: index_activity index_activity_design_id_key; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.index_activity
+    ADD CONSTRAINT index_activity_design_id_key UNIQUE (design, id);
+
+
+--
+-- Name: index_activity index_activity_pkey; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.index_activity
+    ADD CONSTRAINT index_activity_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: index_activity index_activity_read_index_key; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.index_activity
+    ADD CONSTRAINT index_activity_read_index_key UNIQUE (read, index);
+
+
+--
 -- Name: index_parts index_parts_design_id_key; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
 --
 
@@ -3563,6 +4752,70 @@ ALTER TABLE ONLY cortex.indexes
 
 ALTER TABLE ONLY cortex.indexes
     ADD CONSTRAINT indexes_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: instance_settings instance_settings_design_id_key; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.instance_settings
+    ADD CONSTRAINT instance_settings_design_id_key UNIQUE (design, id);
+
+
+--
+-- Name: instance_settings instance_settings_design_instance_name_key; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.instance_settings
+    ADD CONSTRAINT instance_settings_design_instance_name_key UNIQUE (design, instance, name) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: instance_settings instance_settings_pkey; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.instance_settings
+    ADD CONSTRAINT instance_settings_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: live_change_statements live_change_statements_change_position_key; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.live_change_statements
+    ADD CONSTRAINT live_change_statements_change_position_key UNIQUE (change, "position");
+
+
+--
+-- Name: live_change_statements live_change_statements_design_id_key; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.live_change_statements
+    ADD CONSTRAINT live_change_statements_design_id_key UNIQUE (design, id);
+
+
+--
+-- Name: live_change_statements live_change_statements_pkey; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.live_change_statements
+    ADD CONSTRAINT live_change_statements_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: live_changes live_changes_design_id_key; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.live_changes
+    ADD CONSTRAINT live_changes_design_id_key UNIQUE (design, id);
+
+
+--
+-- Name: live_changes live_changes_pkey; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.live_changes
+    ADD CONSTRAINT live_changes_pkey PRIMARY KEY (id);
 
 
 --
@@ -3622,6 +4875,30 @@ ALTER TABLE ONLY cortex.namespaces
 
 
 --
+-- Name: object_activity object_activity_design_id_key; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.object_activity
+    ADD CONSTRAINT object_activity_design_id_key UNIQUE (design, id);
+
+
+--
+-- Name: object_activity object_activity_pkey; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.object_activity
+    ADD CONSTRAINT object_activity_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: object_activity object_activity_read_object_key; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.object_activity
+    ADD CONSTRAINT object_activity_read_object_key UNIQUE (read, object);
+
+
+--
 -- Name: object_kinds object_kinds_engine_kind_key; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
 --
 
@@ -3643,6 +4920,30 @@ ALTER TABLE ONLY cortex.object_kinds
 
 ALTER TABLE ONLY cortex.object_kinds
     ADD CONSTRAINT object_kinds_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: object_sizes object_sizes_design_id_key; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.object_sizes
+    ADD CONSTRAINT object_sizes_design_id_key UNIQUE (design, id);
+
+
+--
+-- Name: object_sizes object_sizes_pkey; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.object_sizes
+    ADD CONSTRAINT object_sizes_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: object_sizes object_sizes_read_object_key; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.object_sizes
+    ADD CONSTRAINT object_sizes_read_object_key UNIQUE (read, object);
 
 
 --
@@ -3814,6 +5115,30 @@ ALTER TABLE ONLY cortex.source_read_counts
 
 
 --
+-- Name: source_read_statements source_read_statements_design_id_key; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.source_read_statements
+    ADD CONSTRAINT source_read_statements_design_id_key UNIQUE (design, id);
+
+
+--
+-- Name: source_read_statements source_read_statements_pkey; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.source_read_statements
+    ADD CONSTRAINT source_read_statements_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: source_read_statements source_read_statements_read_position_key; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.source_read_statements
+    ADD CONSTRAINT source_read_statements_read_position_key UNIQUE (read, "position");
+
+
+--
 -- Name: source_read_steps source_read_steps_design_id_key; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
 --
 
@@ -3851,6 +5176,30 @@ ALTER TABLE ONLY cortex.source_reads
 
 ALTER TABLE ONLY cortex.source_reads
     ADD CONSTRAINT source_reads_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: statement_digests statement_digests_design_id_key; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.statement_digests
+    ADD CONSTRAINT statement_digests_design_id_key UNIQUE (design, id);
+
+
+--
+-- Name: statement_digests statement_digests_pkey; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.statement_digests
+    ADD CONSTRAINT statement_digests_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: statement_digests statement_digests_read_object_digest_key; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.statement_digests
+    ADD CONSTRAINT statement_digests_read_object_digest_key UNIQUE NULLS NOT DISTINCT (read, object, digest);
 
 
 --
@@ -4260,6 +5609,13 @@ CREATE TRIGGER log_row AFTER INSERT OR DELETE OR UPDATE ON cortex.indexes FOR EA
 
 
 --
+-- Name: instance_settings log_row; Type: TRIGGER; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE TRIGGER log_row AFTER INSERT OR DELETE OR UPDATE ON cortex.instance_settings FOR EACH ROW EXECUTE FUNCTION cortex.log_row();
+
+
+--
 -- Name: namespaces log_row; Type: TRIGGER; Schema: cortex; Owner: cortex_owner
 --
 
@@ -4309,6 +5665,14 @@ ALTER TABLE ONLY cortex.columns
 
 ALTER TABLE ONLY cortex.columns
     ADD CONSTRAINT columns_design_object_fkey FOREIGN KEY (design, object) REFERENCES cortex.objects(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: connection_test_rights connection_test_rights_test_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.connection_test_rights
+    ADD CONSTRAINT connection_test_rights_test_fkey FOREIGN KEY (test) REFERENCES cortex.connection_tests(id) ON DELETE CASCADE;
 
 
 --
@@ -4464,6 +5828,30 @@ ALTER TABLE ONLY cortex.engines
 
 
 --
+-- Name: index_activity index_activity_design_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.index_activity
+    ADD CONSTRAINT index_activity_design_fkey FOREIGN KEY (design) REFERENCES cortex.designs(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: index_activity index_activity_design_index_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.index_activity
+    ADD CONSTRAINT index_activity_design_index_fkey FOREIGN KEY (design, index) REFERENCES cortex.indexes(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: index_activity index_activity_design_read_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.index_activity
+    ADD CONSTRAINT index_activity_design_read_fkey FOREIGN KEY (design, read) REFERENCES cortex.source_reads(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
 -- Name: index_parts index_parts_design_column_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
 --
 
@@ -4504,6 +5892,70 @@ ALTER TABLE ONLY cortex.indexes
 
 
 --
+-- Name: instance_settings instance_settings_design_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.instance_settings
+    ADD CONSTRAINT instance_settings_design_fkey FOREIGN KEY (design) REFERENCES cortex.designs(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: instance_settings instance_settings_design_instance_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.instance_settings
+    ADD CONSTRAINT instance_settings_design_instance_fkey FOREIGN KEY (design, instance) REFERENCES cortex.namespaces(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: live_change_statements live_change_statements_design_change_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.live_change_statements
+    ADD CONSTRAINT live_change_statements_design_change_fkey FOREIGN KEY (design, change) REFERENCES cortex.live_changes(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: live_change_statements live_change_statements_design_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.live_change_statements
+    ADD CONSTRAINT live_change_statements_design_fkey FOREIGN KEY (design) REFERENCES cortex.designs(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: live_changes live_changes_connection_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.live_changes
+    ADD CONSTRAINT live_changes_connection_fkey FOREIGN KEY (connection) REFERENCES cortex.workspace_connections(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: live_changes live_changes_design_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.live_changes
+    ADD CONSTRAINT live_changes_design_fkey FOREIGN KEY (design) REFERENCES cortex.designs(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: live_changes live_changes_design_object_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.live_changes
+    ADD CONSTRAINT live_changes_design_object_fkey FOREIGN KEY (design, object) REFERENCES cortex.objects(design, id) ON DELETE SET NULL (object) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: live_changes live_changes_turn_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.live_changes
+    ADD CONSTRAINT live_changes_turn_fkey FOREIGN KEY (turn) REFERENCES cortex.turns(id);
+
+
+--
 -- Name: locked_versions locked_versions_design_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
 --
 
@@ -4536,6 +5988,30 @@ ALTER TABLE ONLY cortex.namespaces
 
 
 --
+-- Name: object_activity object_activity_design_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.object_activity
+    ADD CONSTRAINT object_activity_design_fkey FOREIGN KEY (design) REFERENCES cortex.designs(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: object_activity object_activity_design_object_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.object_activity
+    ADD CONSTRAINT object_activity_design_object_fkey FOREIGN KEY (design, object) REFERENCES cortex.objects(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: object_activity object_activity_design_read_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.object_activity
+    ADD CONSTRAINT object_activity_design_read_fkey FOREIGN KEY (design, read) REFERENCES cortex.source_reads(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
 -- Name: object_kinds object_kinds_details_plugin_details_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
 --
 
@@ -4565,6 +6041,30 @@ ALTER TABLE ONLY cortex.object_kinds
 
 ALTER TABLE ONLY cortex.object_kinds
     ADD CONSTRAINT object_kinds_engine_until_fkey FOREIGN KEY (engine, until) REFERENCES cortex.engine_versions(engine, version);
+
+
+--
+-- Name: object_sizes object_sizes_design_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.object_sizes
+    ADD CONSTRAINT object_sizes_design_fkey FOREIGN KEY (design) REFERENCES cortex.designs(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: object_sizes object_sizes_design_object_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.object_sizes
+    ADD CONSTRAINT object_sizes_design_object_fkey FOREIGN KEY (design, object) REFERENCES cortex.objects(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: object_sizes object_sizes_design_read_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.object_sizes
+    ADD CONSTRAINT object_sizes_design_read_fkey FOREIGN KEY (design, read) REFERENCES cortex.source_reads(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
 
 
 --
@@ -4720,6 +6220,30 @@ ALTER TABLE ONLY cortex.source_read_counts
 
 
 --
+-- Name: source_read_statements source_read_statements_design_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.source_read_statements
+    ADD CONSTRAINT source_read_statements_design_fkey FOREIGN KEY (design) REFERENCES cortex.designs(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: source_read_statements source_read_statements_design_read_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.source_read_statements
+    ADD CONSTRAINT source_read_statements_design_read_fkey FOREIGN KEY (design, read) REFERENCES cortex.source_reads(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: source_read_statements source_read_statements_design_step_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.source_read_statements
+    ADD CONSTRAINT source_read_statements_design_step_fkey FOREIGN KEY (design, step) REFERENCES cortex.source_read_steps(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
 -- Name: source_read_steps source_read_steps_design_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
 --
 
@@ -4765,6 +6289,30 @@ ALTER TABLE ONLY cortex.source_reads
 
 ALTER TABLE ONLY cortex.source_reads
     ADD CONSTRAINT source_reads_scope_fkey FOREIGN KEY (scope) REFERENCES cortex.read_scopes(id) ON DELETE SET NULL;
+
+
+--
+-- Name: statement_digests statement_digests_design_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.statement_digests
+    ADD CONSTRAINT statement_digests_design_fkey FOREIGN KEY (design) REFERENCES cortex.designs(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: statement_digests statement_digests_design_object_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.statement_digests
+    ADD CONSTRAINT statement_digests_design_object_fkey FOREIGN KEY (design, object) REFERENCES cortex.objects(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: statement_digests statement_digests_design_read_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE ONLY cortex.statement_digests
+    ADD CONSTRAINT statement_digests_design_read_fkey FOREIGN KEY (design, read) REFERENCES cortex.source_reads(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
 
 
 --
@@ -4902,6 +6450,13 @@ CREATE POLICY everyone ON cortex.designs TO cortex_owner, cortex_service, cortex
 
 
 --
+-- Name: index_activity everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE POLICY everyone ON cortex.index_activity TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+
+
+--
 -- Name: index_parts everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
 --
 
@@ -4916,6 +6471,27 @@ CREATE POLICY everyone ON cortex.indexes TO cortex_owner, cortex_service, cortex
 
 
 --
+-- Name: instance_settings everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE POLICY everyone ON cortex.instance_settings TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+
+
+--
+-- Name: live_change_statements everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE POLICY everyone ON cortex.live_change_statements TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+
+
+--
+-- Name: live_changes everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE POLICY everyone ON cortex.live_changes TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+
+
+--
 -- Name: locked_versions everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
 --
 
@@ -4927,6 +6503,20 @@ CREATE POLICY everyone ON cortex.locked_versions TO cortex_owner, cortex_service
 --
 
 CREATE POLICY everyone ON cortex.namespaces TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+
+
+--
+-- Name: object_activity everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE POLICY everyone ON cortex.object_activity TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+
+
+--
+-- Name: object_sizes everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE POLICY everyone ON cortex.object_sizes TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
 
 
 --
@@ -4958,6 +6548,13 @@ CREATE POLICY everyone ON cortex.source_read_counts TO cortex_owner, cortex_serv
 
 
 --
+-- Name: source_read_statements everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE POLICY everyone ON cortex.source_read_statements TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+
+
+--
 -- Name: source_read_steps everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
 --
 
@@ -4969,6 +6566,13 @@ CREATE POLICY everyone ON cortex.source_read_steps TO cortex_owner, cortex_servi
 --
 
 CREATE POLICY everyone ON cortex.source_reads TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+
+
+--
+-- Name: statement_digests everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE POLICY everyone ON cortex.statement_digests TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
 
 
 --
@@ -4993,6 +6597,12 @@ CREATE POLICY everyone ON cortex.workspace_design_connections TO cortex_owner, c
 
 
 --
+-- Name: index_activity; Type: ROW SECURITY; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE cortex.index_activity ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: index_parts; Type: ROW SECURITY; Schema: cortex; Owner: cortex_owner
 --
 
@@ -5005,6 +6615,24 @@ ALTER TABLE cortex.index_parts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE cortex.indexes ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: instance_settings; Type: ROW SECURITY; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE cortex.instance_settings ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: live_change_statements; Type: ROW SECURITY; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE cortex.live_change_statements ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: live_changes; Type: ROW SECURITY; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE cortex.live_changes ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: locked_versions; Type: ROW SECURITY; Schema: cortex; Owner: cortex_owner
 --
 
@@ -5015,6 +6643,18 @@ ALTER TABLE cortex.locked_versions ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE cortex.namespaces ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: object_activity; Type: ROW SECURITY; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE cortex.object_activity ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: object_sizes; Type: ROW SECURITY; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE cortex.object_sizes ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: objects; Type: ROW SECURITY; Schema: cortex; Owner: cortex_owner
@@ -5071,6 +6711,13 @@ CREATE POLICY own_engine ON cortex.designs USING ((id IN ( SELECT cortex.designs
 
 
 --
+-- Name: index_activity own_engine; Type: POLICY; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE POLICY own_engine ON cortex.index_activity USING ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of))) WITH CHECK ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of)));
+
+
+--
 -- Name: index_parts own_engine; Type: POLICY; Schema: cortex; Owner: cortex_owner
 --
 
@@ -5085,6 +6732,27 @@ CREATE POLICY own_engine ON cortex.indexes USING ((design IN ( SELECT cortex.des
 
 
 --
+-- Name: instance_settings own_engine; Type: POLICY; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE POLICY own_engine ON cortex.instance_settings USING ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of))) WITH CHECK ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of)));
+
+
+--
+-- Name: live_change_statements own_engine; Type: POLICY; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE POLICY own_engine ON cortex.live_change_statements USING ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of))) WITH CHECK ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of)));
+
+
+--
+-- Name: live_changes own_engine; Type: POLICY; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE POLICY own_engine ON cortex.live_changes USING ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of))) WITH CHECK ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of)));
+
+
+--
 -- Name: locked_versions own_engine; Type: POLICY; Schema: cortex; Owner: cortex_owner
 --
 
@@ -5096,6 +6764,20 @@ CREATE POLICY own_engine ON cortex.locked_versions USING ((design IN ( SELECT co
 --
 
 CREATE POLICY own_engine ON cortex.namespaces USING ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of))) WITH CHECK ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of)));
+
+
+--
+-- Name: object_activity own_engine; Type: POLICY; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE POLICY own_engine ON cortex.object_activity USING ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of))) WITH CHECK ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of)));
+
+
+--
+-- Name: object_sizes own_engine; Type: POLICY; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE POLICY own_engine ON cortex.object_sizes USING ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of))) WITH CHECK ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of)));
 
 
 --
@@ -5127,6 +6809,13 @@ CREATE POLICY own_engine ON cortex.source_read_counts USING ((design IN ( SELECT
 
 
 --
+-- Name: source_read_statements own_engine; Type: POLICY; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE POLICY own_engine ON cortex.source_read_statements USING ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of))) WITH CHECK ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of)));
+
+
+--
 -- Name: source_read_steps own_engine; Type: POLICY; Schema: cortex; Owner: cortex_owner
 --
 
@@ -5138,6 +6827,13 @@ CREATE POLICY own_engine ON cortex.source_read_steps USING ((design IN ( SELECT 
 --
 
 CREATE POLICY own_engine ON cortex.source_reads USING ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of))) WITH CHECK ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of)));
+
+
+--
+-- Name: statement_digests own_engine; Type: POLICY; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE POLICY own_engine ON cortex.statement_digests USING ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of))) WITH CHECK ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of)));
 
 
 --
@@ -5174,6 +6870,12 @@ ALTER TABLE cortex.row_changes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE cortex.source_read_counts ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: source_read_statements; Type: ROW SECURITY; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE cortex.source_read_statements ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: source_read_steps; Type: ROW SECURITY; Schema: cortex; Owner: cortex_owner
 --
 
@@ -5184,6 +6886,12 @@ ALTER TABLE cortex.source_read_steps ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE cortex.source_reads ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: statement_digests; Type: ROW SECURITY; Schema: cortex; Owner: cortex_owner
+--
+
+ALTER TABLE cortex.statement_digests ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: turns; Type: ROW SECURITY; Schema: cortex; Owner: cortex_owner
@@ -5310,6 +7018,13 @@ REVOKE ALL ON FUNCTION cortex.fit_plugin(plugin text) FROM PUBLIC;
 
 
 --
+-- Name: FUNCTION grant_global(ns text, t text); Type: ACL; Schema: cortex; Owner: cortex_owner
+--
+
+REVOKE ALL ON FUNCTION cortex.grant_global(ns text, t text) FROM PUBLIC;
+
+
+--
 -- Name: FUNCTION log_row(); Type: ACL; Schema: cortex; Owner: cortex_owner
 --
 
@@ -5331,6 +7046,13 @@ REVOKE ALL ON FUNCTION cortex.notify_turn() FROM PUBLIC;
 
 
 --
+-- Name: FUNCTION open_globals(plugin text); Type: ACL; Schema: cortex; Owner: cortex_owner
+--
+
+REVOKE ALL ON FUNCTION cortex.open_globals(plugin text) FROM PUBLIC;
+
+
+--
 -- Name: FUNCTION open_to(plugin text); Type: ACL; Schema: cortex; Owner: cortex_owner
 --
 
@@ -5345,10 +7067,31 @@ REVOKE ALL ON FUNCTION cortex.plug_in(plugin text) FROM PUBLIC;
 
 
 --
+-- Name: FUNCTION register_global_table(plugin text, name text, comment text); Type: ACL; Schema: cortex; Owner: cortex_owner
+--
+
+REVOKE ALL ON FUNCTION cortex.register_global_table(plugin text, name text, comment text) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION register_object_kind(plugin text, kind text, name text, has_columns boolean, details text, since text); Type: ACL; Schema: cortex; Owner: cortex_owner
+--
+
+REVOKE ALL ON FUNCTION cortex.register_object_kind(plugin text, kind text, name text, has_columns boolean, details text, since text) FROM PUBLIC;
+
+
+--
 -- Name: FUNCTION register_table(plugin text, name text, extends text, comment text); Type: ACL; Schema: cortex; Owner: cortex_owner
 --
 
 REVOKE ALL ON FUNCTION cortex.register_table(plugin text, name text, extends text, comment text) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION share_globals(plugin text); Type: ACL; Schema: cortex; Owner: cortex_owner
+--
+
+REVOKE ALL ON FUNCTION cortex.share_globals(plugin text) FROM PUBLIC;
 
 
 --
@@ -5358,6 +7101,13 @@ REVOKE ALL ON FUNCTION cortex.register_table(plugin text, name text, extends tex
 REVOKE ALL ON FUNCTION cortex.undo(turn uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION cortex.undo(turn uuid) TO cortex_service;
 GRANT ALL ON FUNCTION cortex.undo(turn uuid) TO cortex_agent;
+
+
+--
+-- Name: FUNCTION unregister_table(plugin text, name text); Type: ACL; Schema: cortex; Owner: cortex_owner
+--
+
+REVOKE ALL ON FUNCTION cortex.unregister_table(plugin text, name text) FROM PUBLIC;
 
 
 --
@@ -5376,6 +7126,15 @@ GRANT SELECT ON TABLE cortex.branches TO cortex_reader;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.columns TO cortex_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.columns TO cortex_agent;
 GRANT SELECT ON TABLE cortex.columns TO cortex_reader;
+
+
+--
+-- Name: TABLE connection_test_rights; Type: ACL; Schema: cortex; Owner: cortex_owner
+--
+
+GRANT SELECT,INSERT ON TABLE cortex.connection_test_rights TO cortex_service;
+GRANT SELECT ON TABLE cortex.connection_test_rights TO cortex_agent;
+GRANT SELECT ON TABLE cortex.connection_test_rights TO cortex_reader;
 
 
 --
@@ -5460,6 +7219,15 @@ GRANT SELECT ON TABLE cortex.engines TO cortex_reader;
 
 
 --
+-- Name: TABLE index_activity; Type: ACL; Schema: cortex; Owner: cortex_owner
+--
+
+GRANT SELECT,INSERT ON TABLE cortex.index_activity TO cortex_service;
+GRANT SELECT ON TABLE cortex.index_activity TO cortex_agent;
+GRANT SELECT ON TABLE cortex.index_activity TO cortex_reader;
+
+
+--
 -- Name: TABLE index_parts; Type: ACL; Schema: cortex; Owner: cortex_owner
 --
 
@@ -5475,6 +7243,75 @@ GRANT SELECT ON TABLE cortex.index_parts TO cortex_reader;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.indexes TO cortex_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.indexes TO cortex_agent;
 GRANT SELECT ON TABLE cortex.indexes TO cortex_reader;
+
+
+--
+-- Name: TABLE instance_settings; Type: ACL; Schema: cortex; Owner: cortex_owner
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.instance_settings TO cortex_service;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.instance_settings TO cortex_agent;
+GRANT SELECT ON TABLE cortex.instance_settings TO cortex_reader;
+
+
+--
+-- Name: TABLE live_change_statements; Type: ACL; Schema: cortex; Owner: cortex_owner
+--
+
+GRANT SELECT,INSERT ON TABLE cortex.live_change_statements TO cortex_service;
+GRANT SELECT ON TABLE cortex.live_change_statements TO cortex_agent;
+GRANT SELECT ON TABLE cortex.live_change_statements TO cortex_reader;
+
+
+--
+-- Name: TABLE live_changes; Type: ACL; Schema: cortex; Owner: cortex_owner
+--
+
+GRANT SELECT,INSERT ON TABLE cortex.live_changes TO cortex_service;
+GRANT SELECT ON TABLE cortex.live_changes TO cortex_agent;
+GRANT SELECT ON TABLE cortex.live_changes TO cortex_reader;
+
+
+--
+-- Name: COLUMN live_changes.outcome; Type: ACL; Schema: cortex; Owner: cortex_owner
+--
+
+GRANT UPDATE(outcome) ON TABLE cortex.live_changes TO cortex_service;
+
+
+--
+-- Name: COLUMN live_changes.errno; Type: ACL; Schema: cortex; Owner: cortex_owner
+--
+
+GRANT UPDATE(errno) ON TABLE cortex.live_changes TO cortex_service;
+
+
+--
+-- Name: COLUMN live_changes.sqlstate; Type: ACL; Schema: cortex; Owner: cortex_owner
+--
+
+GRANT UPDATE(sqlstate) ON TABLE cortex.live_changes TO cortex_service;
+
+
+--
+-- Name: COLUMN live_changes.message; Type: ACL; Schema: cortex; Owner: cortex_owner
+--
+
+GRANT UPDATE(message) ON TABLE cortex.live_changes TO cortex_service;
+
+
+--
+-- Name: COLUMN live_changes.turn; Type: ACL; Schema: cortex; Owner: cortex_owner
+--
+
+GRANT UPDATE(turn) ON TABLE cortex.live_changes TO cortex_service;
+
+
+--
+-- Name: COLUMN live_changes.ended_at; Type: ACL; Schema: cortex; Owner: cortex_owner
+--
+
+GRANT UPDATE(ended_at) ON TABLE cortex.live_changes TO cortex_service;
 
 
 --
@@ -5496,12 +7333,30 @@ GRANT SELECT ON TABLE cortex.namespaces TO cortex_reader;
 
 
 --
+-- Name: TABLE object_activity; Type: ACL; Schema: cortex; Owner: cortex_owner
+--
+
+GRANT SELECT,INSERT ON TABLE cortex.object_activity TO cortex_service;
+GRANT SELECT ON TABLE cortex.object_activity TO cortex_agent;
+GRANT SELECT ON TABLE cortex.object_activity TO cortex_reader;
+
+
+--
 -- Name: TABLE object_kinds; Type: ACL; Schema: cortex; Owner: cortex_owner
 --
 
 GRANT SELECT ON TABLE cortex.object_kinds TO cortex_service;
 GRANT SELECT ON TABLE cortex.object_kinds TO cortex_agent;
 GRANT SELECT ON TABLE cortex.object_kinds TO cortex_reader;
+
+
+--
+-- Name: TABLE object_sizes; Type: ACL; Schema: cortex; Owner: cortex_owner
+--
+
+GRANT SELECT,INSERT ON TABLE cortex.object_sizes TO cortex_service;
+GRANT SELECT ON TABLE cortex.object_sizes TO cortex_agent;
+GRANT SELECT ON TABLE cortex.object_sizes TO cortex_reader;
 
 
 --
@@ -5592,6 +7447,57 @@ GRANT SELECT ON TABLE cortex.schema_migrations TO cortex_reader;
 GRANT SELECT,INSERT ON TABLE cortex.source_read_counts TO cortex_service;
 GRANT SELECT ON TABLE cortex.source_read_counts TO cortex_agent;
 GRANT SELECT ON TABLE cortex.source_read_counts TO cortex_reader;
+
+
+--
+-- Name: TABLE source_read_statements; Type: ACL; Schema: cortex; Owner: cortex_owner
+--
+
+GRANT SELECT,INSERT ON TABLE cortex.source_read_statements TO cortex_service;
+GRANT SELECT ON TABLE cortex.source_read_statements TO cortex_agent;
+GRANT SELECT ON TABLE cortex.source_read_statements TO cortex_reader;
+
+
+--
+-- Name: COLUMN source_read_statements.outcome; Type: ACL; Schema: cortex; Owner: cortex_owner
+--
+
+GRANT UPDATE(outcome) ON TABLE cortex.source_read_statements TO cortex_service;
+
+
+--
+-- Name: COLUMN source_read_statements.rows_returned; Type: ACL; Schema: cortex; Owner: cortex_owner
+--
+
+GRANT UPDATE(rows_returned) ON TABLE cortex.source_read_statements TO cortex_service;
+
+
+--
+-- Name: COLUMN source_read_statements.errno; Type: ACL; Schema: cortex; Owner: cortex_owner
+--
+
+GRANT UPDATE(errno) ON TABLE cortex.source_read_statements TO cortex_service;
+
+
+--
+-- Name: COLUMN source_read_statements.sqlstate; Type: ACL; Schema: cortex; Owner: cortex_owner
+--
+
+GRANT UPDATE(sqlstate) ON TABLE cortex.source_read_statements TO cortex_service;
+
+
+--
+-- Name: COLUMN source_read_statements.message; Type: ACL; Schema: cortex; Owner: cortex_owner
+--
+
+GRANT UPDATE(message) ON TABLE cortex.source_read_statements TO cortex_service;
+
+
+--
+-- Name: COLUMN source_read_statements.answered_at; Type: ACL; Schema: cortex; Owner: cortex_owner
+--
+
+GRANT UPDATE(answered_at) ON TABLE cortex.source_read_statements TO cortex_service;
 
 
 --
@@ -5708,6 +7614,15 @@ GRANT UPDATE(statements) ON TABLE cortex.source_reads TO cortex_service;
 --
 
 GRANT UPDATE(error) ON TABLE cortex.source_reads TO cortex_service;
+
+
+--
+-- Name: TABLE statement_digests; Type: ACL; Schema: cortex; Owner: cortex_owner
+--
+
+GRANT SELECT,INSERT ON TABLE cortex.statement_digests TO cortex_service;
+GRANT SELECT ON TABLE cortex.statement_digests TO cortex_agent;
+GRANT SELECT ON TABLE cortex.statement_digests TO cortex_reader;
 
 
 --

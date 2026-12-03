@@ -1,0 +1,29 @@
+# The dimensions every engine's rules belong to (the whale's teeth), engine-neutral. The refresher
+# (tools/knowledge/knowledge_refresh.py), knowledge's only writer, writes them into knowledge.dimensions on its first run
+# and adds any new one here on a later run; a dimension once written is never changed or removed.
+# key: as rules and screens name it; family: server, schema or combined; reach: hard (across versions of one engine) or
+# soft (across flavors or engines); position: its place in the list the screens show.
+
+dimensions = [
+  { key = "server.version",       family = "server",   name = "Upgrade or downgrade",                                     reach = "hard", position = 1 },
+  { key = "server.sql_behaviour", family = "server",   name = "SQL behaviour",                                            reach = "hard", position = 2 },
+  { key = "server.text",          family = "server",   name = "Character sets, collations and the letter case of names", reach = "hard", position = 3 },
+  { key = "server.time",          family = "server",   name = "Time zones",                                               reach = "hard", position = 4 },
+  { key = "server.scheduling",    family = "server",   name = "Scheduling",                                               reach = "hard", position = 5 },
+  { key = "server.storage",       family = "server",   name = "Storage",                                                  reach = "hard", position = 6 },
+  { key = "server.security",      family = "server",   name = "Security",                                                 reach = "hard", position = 7 },
+  { key = "server.replication",   family = "server",   name = "Replication and logging",                                  reach = "hard", position = 8 },
+  { key = "server.limits",        family = "server",   name = "Limits",                                                   reach = "hard", position = 9 },
+  { key = "server.access",        family = "server",   name = "Accounts and privileges",                                  reach = "hard", position = 10 },
+  { key = "server.language",      family = "server",   name = "Words, functions and types",                               reach = "hard", position = 11 },
+  { key = "server.features",      family = "server",   name = "Installed features",                                       reach = "hard", position = 12 },
+  { key = "server.host",          family = "server",   name = "The host",                                                 reach = "hard", position = 13 },
+  { key = "server.settings",      family = "server",   name = "A server setting",                                         reach = "hard", position = 14 },
+  { key = "schema.change",        family = "schema",   name = "A change to an object",                                    reach = "hard", position = 15 },
+  { key = "schema.context",       family = "schema",   name = "What each object was made under",                          reach = "hard", position = 16 },
+  { key = "schema.data",          family = "schema",   name = "The data",                                                 reach = "hard", position = 17 },
+  { key = "combined.server",      family = "combined", name = "Another server",                                           reach = "hard", position = 18 },
+  { key = "combined.scenario",    family = "combined", name = "A scenario",                                               reach = "hard", position = 19 },
+  { key = "combined.flavor",      family = "combined", name = "Another flavor",                                           reach = "soft", position = 20 },
+  { key = "combined.engine",      family = "combined", name = "Another engine",                                           reach = "soft", position = 21 },
+]

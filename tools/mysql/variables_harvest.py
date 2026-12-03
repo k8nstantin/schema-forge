@@ -87,37 +87,46 @@ def probe(server, statements):
 
 
 def harvest(image):
+    """The sweep on a fresh server of image, started and removed here."""
     with MySQL(image, name="sf-variables") as s:
-        version = s.json("SELECT JSON_ARRAY(VERSION(), @@version_comment)")
-        glob = {r[0]: r[1] if len(r) > 1 else "" for r in s.rows(["SHOW GLOBAL VARIABLES"])}
-        sess = {r[0]: r[1] if len(r) > 1 else "" for r in s.rows(["SHOW SESSION VARIABLES"])}
-        info = {}
-        try:
-            for name, source, lo, hi in s.json("SELECT JSON_ARRAYAGG(JSON_ARRAY(VARIABLE_NAME, VARIABLE_SOURCE, MIN_VALUE, MAX_VALUE)) "
-                                                "FROM performance_schema.variables_info") or []:
-                info[name] = {"source": source, "min": lo, "max": hi}
-        except Exception as e:  # 5.7 has no variables_info
-            info = {"_absent": str(e)[:200]}
-        names = sorted(set(glob) | set(sess))
-        bad = [n for n in names if not NAME.match(n)]
-        if bad:
-            raise SystemExit(f"{image}: variable names the probe cannot write unquoted: {bad[:5]}")
-        # SET of each variable to its own value, one per line; global ones first, then session ones
-        lines, what = [], []
-        for n in names:
-            if n in glob:
-                lines.append(f"SET GLOBAL {n} = @@GLOBAL.{n};")
-                what.append((n, "global"))
-        for n in names:
-            if n in sess:
-                lines.append(f"SET SESSION {n} = @@SESSION.{n};")
-                what.append((n, "session"))
-        errors = probe(s, lines)
-        # a read-only global variable may still be set for the next start with SET PERSIST_ONLY (8.0 and later); the
-        # server refuses some ("a non persistent read only variable"), so each is probed too
-        ro = [n for k, (n, kind) in enumerate(what, 1) if kind == "global" and errors.get(k) and "read only" in errors[k][2]]
-        persist_only = probe(s, [f"SET PERSIST_ONLY {n} = @@GLOBAL.{n};" for n in ro]) if "_absent" not in info else None
-        alive = s.json("SELECT JSON_ARRAY(1)")
+        return sweep(s)
+
+
+def sweep(s):
+    """The system-variable sweep on a server already running (s, a sf.server_containers.MySQL), so one fresh server
+    serves every kind's sweep (tools/mysql/mysql_harvest.py). The probes run last, since PERSIST_ONLY writes the
+    server's persisted settings: a caller runs this after every read-only sweep of the same server."""
+    image = s.image
+    version = s.json("SELECT JSON_ARRAY(VERSION(), @@version_comment)")
+    glob = {r[0]: r[1] if len(r) > 1 else "" for r in s.rows(["SHOW GLOBAL VARIABLES"])}
+    sess = {r[0]: r[1] if len(r) > 1 else "" for r in s.rows(["SHOW SESSION VARIABLES"])}
+    info = {}
+    try:
+        for name, source, lo, hi in s.json("SELECT JSON_ARRAYAGG(JSON_ARRAY(VARIABLE_NAME, VARIABLE_SOURCE, MIN_VALUE, MAX_VALUE)) "
+                                            "FROM performance_schema.variables_info") or []:
+            info[name] = {"source": source, "min": lo, "max": hi}
+    except Exception as e:  # 5.7 has no variables_info
+        info = {"_absent": str(e)[:200]}
+    names = sorted(set(glob) | set(sess))
+    bad = [n for n in names if not NAME.match(n)]
+    if bad:
+        raise SystemExit(f"{image}: variable names the probe cannot write unquoted: {bad[:5]}")
+    # SET of each variable to its own value, one per line; global ones first, then session ones
+    lines, what = [], []
+    for n in names:
+        if n in glob:
+            lines.append(f"SET GLOBAL {n} = @@GLOBAL.{n};")
+            what.append((n, "global"))
+    for n in names:
+        if n in sess:
+            lines.append(f"SET SESSION {n} = @@SESSION.{n};")
+            what.append((n, "session"))
+    errors = probe(s, lines)
+    # a read-only global variable may still be set for the next start with SET PERSIST_ONLY (8.0 and later); the
+    # server refuses some ("a non persistent read only variable"), so each is probed too
+    ro = [n for k, (n, kind) in enumerate(what, 1) if kind == "global" and errors.get(k) and "read only" in errors[k][2]]
+    persist_only = probe(s, [f"SET PERSIST_ONLY {n} = @@GLOBAL.{n};" for n in ro]) if "_absent" not in info else None
+    alive = s.json("SELECT JSON_ARRAY(1)")
     out = {}
     for n in names:
         scope = "both" if n in glob and n in sess else "global" if n in glob else "session"

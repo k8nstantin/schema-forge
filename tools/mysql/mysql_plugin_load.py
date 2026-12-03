@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Plugs engine_mysql into a fresh store holding the cortex, the five steps every plugin takes, and checks what the
+"""Plugs engine_mysql into a fresh store holding the cortex and the knowledge owner its facts extend, the five steps every plugin takes, and checks what the
 database then holds: every table of engines/mysql/owner.toml made and a plug (cortex.plug_in refuses one that is not),
 every table and column commented, every id a UUIDv7 or its cortex row's, history and the fence on every table, its
 roles named after its namespace, its seeds declared (versions, flavors with their sources, kinds with their tables).
@@ -43,9 +43,12 @@ def check(store, card):
         bad.append(f"ids not UUID: {wide}")
     logged = store.value(f"SELECT count(*) FROM pg_trigger WHERE tgname = 'log_row' AND tgrelid::regclass::text LIKE '{ns}.%'")
     fenced = store.value(f"SELECT count(*) FROM pg_class WHERE relnamespace = '{ns}'::regnamespace AND relkind = 'r' AND relrowsecurity")
-    lines.append(f"plugged in: history on {logged} tables (every table of a design), the fence on {fenced} (every table)")
-    if logged != str(len(tables) - int(connection_tables)) or fenced != str(len(tables)):
-        bad.append(f"plug-in incomplete: history on {logged} of {len(tables) - int(connection_tables)} tables of a design, fence on {fenced} of {len(tables)}")
+    # a global table (the engine's knowledge, decision knowledge-global-tables) is of no design: neither logged nor fenced
+    global_tables = int(store.value(f"SELECT count(*) FROM cortex.plugin_tables WHERE plugin = '{card['id']}' AND global") or 0)
+    of_design, fenceable = len(tables) - int(connection_tables) - global_tables, len(tables) - global_tables
+    lines.append(f"plugged in: history on {logged} tables (every table of a design), the fence on {fenced} (every table but the {global_tables} global)")
+    if logged != str(of_design) or fenced != str(fenceable):
+        bad.append(f"plug-in incomplete: history on {logged} of {of_design} tables of a design, fence on {fenced} of {fenceable}")
     roles = store.value(f"SELECT string_agg(rolname || ':' || rolcanlogin, ' ' ORDER BY rolname) FROM pg_roles WHERE rolname IN ('{ns}_owner', '{ns}_service')")
     lines.append(f"roles: {roles}")
     if roles != f"{ns}_owner:false {ns}_service:true":
@@ -66,6 +69,9 @@ def main():
     with Store("sf-mysql-load") as store:
         try:
             store.sql(script(cortex_sql()))
+            # engine_mysql's facts (its version 3) extend the knowledge owner's global tables, so it is plugged first,
+            # as the installer plugs every feature before any engine
+            plug_folder(store, "schema/knowledge")
             card = plug_folder(store, "engines/mysql")
         except Failed as e:
             print(f"FAIL  engine_mysql does not plug in: {e}")

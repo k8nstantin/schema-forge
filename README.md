@@ -23,9 +23,10 @@ read, correlated and kept over time: [the design](https://k8nstantin.github.io/s
 
 > **Status:** being built in the open, every database a plugin, one engine completed before the next: MySQL first,
 > the whole product on it, then PostgreSQL, then Apache Iceberg. What works on main today is below under *What works
-> today*; everything else on this page is planned, and *Where it stands* gives the order. Next: the app's way in
-> ([#88](https://github.com/k8nstantin/schema-forge/issues/88)), then the owner tests the canvas; then the agent loop,
-> the server with the MCP, editing, then PostgreSQL. A working prototype proved the whole loop (tag
+> today*; everything else on this page is planned, and *Where it stands* gives the order. The two structures come
+> first, locked before the code that joins them: the schema (the source) and the screens (the destination). Next: the
+> harvester designed from the locked schema, then the screens built on it, then the agent loop, the server with the
+> MCP, editing, then PostgreSQL. A working prototype proved the whole loop (tag
 > [`prototype`](https://github.com/k8nstantin/schema-forge/tree/prototype)); the design is on
 > [the site](https://k8nstantin.github.io/schema-forge/).
 
@@ -33,35 +34,37 @@ read, correlated and kept over time: [the design](https://k8nstantin.github.io/s
 
 ## What works today
 
-- **MySQL read from a live server, exactly.** The engine reads every object of MySQL 5.7, 8.0, 8.4 and 9.7
-  and Percona Server 5.7, 8.0 and 8.4 (tables, every column, key, index and partition, views, routines, triggers,
-  events, accounts, roles and grants), gently and version first, into a design. Today only the proofs' harness
-  (`schema-forge import`) starts a read. Reading from the UI (connect, test, choose, watch the read) is being built in
-  [#88](https://github.com/k8nstantin/schema-forge/issues/88), the app's way in: a person works through the UI, an
-  agent through the MCP.
-- **Stored in PostgreSQL with its history.** The design lands in the `schema_forge` database: one turn, every row
-  change logged, undoable; the database itself refuses a row that breaks a key or a check.
-- **Written back identically.** `schema-forge write` gives the SQL that makes it again. Proven on every pull request:
-  import from one server, write into a fresh one, import that, and the two designs and every object's `SHOW CREATE`
-  are identical, on all seven servers.
-- **The canvas.** `schema-forge serve` opens a design in the browser:
-  - **Objects** lists every object under its namespace: its tables, then its procedures, functions, triggers, events and the server's own objects.
-  - **Object** opens any of them with its definition word for word, and draws a table's link diagram with its columns, keys, triggers and copies.
-  - **Categories** groups tables into families; **Map** shows how the families refer to each other.
-  - **Relations**: what each object calls, reads, writes, makes, changes or drops, and what does any of that to it, read
-    from every procedure, function, trigger, event and view, each fact with the line and the statement it was read from.
-    A table name a procedure builds while it runs (`CONCAT('INSERT INTO log_', m)`) is kept as a pattern that reaches
-    every table it matches.
-  - **Impact** charts it: one object in the middle, what reaches it to the left and what it reaches to the right, as
-    many steps away as asked.
+On 2026-12-02 the app's code was removed, by the owner's order, to be rebuilt in modules on locked structures: the
+schema first (the source), the screens second (the destination), then the code that joins them (rule
+structures-first). The Rust app, the MySQL engine and the canvas that read, wrote and drew designs are in history up to
+[#199](https://github.com/k8nstantin/schema-forge/pull/199); what is on `main` today is the schema and the tools that
+install it, prove it and fill its knowledge:
 
-  A table dragged in a drawing stays where it is put, notes can be pinned to tables, and every change lands live in every open browser. A generated design of 2,608 objects opens and draws in about a fifth of a second, and a production schema of the same size in under a second.
-- **A store that always matches the repository.** `tools/local/schema_forge_install.py` installs the `schema_forge`
-  database, and `--upgrade` brings an installed one forward, migration by migration, proven from stores each installed
-  by an earlier release. Every one of its 1,713 objects (tables, columns, keys, indexes, functions, triggers, policies,
-  grants, comments and the rows the repository writes) is compared with the repository: `schema-forge check` names any
-  that differs, `import` and `write` refuse a store that differs, and `tools/local/store_drift_check.py` writes a log of
-  every object to review.
+- **The store's schema, whole.** The `schema_forge` database in PostgreSQL 18 with pgvector: the cortex (what every
+  engine shares), `engine_mysql` (61 tables: MySQL's design and its knowledge), `knowledge`, `insight` and `ui`, 130
+  tables and 4,242 objects, every column commented in the database (checked at install), every change of a design
+  logged and undoable (the cortex's history proof).
+- **A store that always matches the repository.** `tools/local/schema_forge_install.py` installs it, and `--upgrade`
+  brings an installed one forward, migration by migration, proven from stores each installed by an earlier release.
+  Every object (tables, columns, keys, indexes, functions, triggers, policies, grants, comments and the rows the
+  repository writes) is compared with a fresh install's, and `tools/local/store_drift_check.py` logs any that differs,
+  is missing or is extra. After a merge, one command brings the owner's store forward and proves it:
+  `tools/local/desktop_store_upgrade.py` (the upgrade, refused before anything changes if the server lacks pgvector;
+  then every object compared with a fresh install's and the drift check).
+- **The schema designed from its two structures.** The source, MySQL itself: every catalog table of 5.7, 8.0, 8.4
+  and 9.7 (360) is classed in `engines/mysql/catalog_map.toml`, and `tools/mysql/catalog_map_check.py` proves
+  engine_mysql holds all of it (61 tables). The destination, the locked screens: every element of the 19 screens is
+  mapped to its table in `ui/screen_map.toml`, and `tools/ui/screen_map_check.py` proves the schema meets each one.
+  `tools/cortex/engine_neutral_check.py` proves no MySQL word is in the shared schema, so the next engine plugs in
+  without it changing (`docs/engine_postgresql_readiness.xml`).
+- **The engine's knowledge.** A knowledge base of what each MySQL build is, kept in the store (the shared `knowledge`
+  owner and engine_mysql's 30 fact tables, with pgvector for passages): one harvester reads a fresh server of each
+  build by MySQL's declaration (`engines/mysql/knowledge_declaration.toml`), twice; the refresher checks the two runs
+  agree and writes every fact with its evidence. Proven on 5.7 and 8.0 on every pull request; the rules that read it
+  are next.
+- **Every property proven by a tool, in containers.** The cortex's proofs (its load, ids, dump, history, refusals,
+  privileges, the install and its upgrades), each plugin's, and the knowledge's, on every pull request in GitHub
+  Actions.
 
 ## What it will do
 
@@ -359,8 +362,13 @@ pull request, which a coding agent builds from and nothing else.
 reading pg_dumps and Iceberg Spark SQL, and writing PostgreSQL and Iceberg SQL.
 
 **The product is being rebuilt from the spec.** On 2026-11-27 every line of code on `main` was removed, keeping
-only the spec (`specs/`, `docs/`, this site and this README). It is rebuilt in this order, one objective at a time,
-each with its own issue, ETA, branch and PR, merged before the next starts and done only when its proofs pass in CI:
+only the spec (`specs/`, `docs/`, this site and this README). It was rebuilt in this order, one objective at a time,
+each with its own issue, ETA, branch and PR, merged before the next starts and done only when its proofs pass in CI.
+On 2026-12-02 the code was removed once more, keeping the product's schema, to be rebuilt in modules on locked
+structures (rule structures-first): the schema, designed whole from MySQL's own catalog and the locked screens, comes
+first (the engine's knowledge, [#201](https://github.com/k8nstantin/schema-forge/issues/201)); the objectives below
+record what was proved before that, and their code is in history up to
+[#199](https://github.com/k8nstantin/schema-forge/pull/199):
 
 Three engines carry the product, one completed before the next begins: MySQL first (objectives 1 to 8, the whole
 product on it), then PostgreSQL (9), then Apache Iceberg (9a); Spanner and CockroachDB, subsets of the PostgreSQL
@@ -403,7 +411,8 @@ designs and every object's `SHOW CREATE` and `SHOW GRANTS` are identical. An imp
 statement per table it fills, plus two to open its operation, and a failed import leaves its turn rejected and the
 design free.
 
-What objective 6 has proved so far: `ui`, the canvas's own state, plugs in like any plugin, its account reading every
+What objective 6 proved, before the code was removed (ui's tables named here were replaced on 2026-12-03 by the
+locked screens' categories): `ui`, the canvas's own state, plugs in like any plugin, its account reading every
 design and writing only its own rows, which go with their table and come back on undo. `--upgrade` brings an
 installed store forward, proven from stores installed by earlier releases (one of them reproducing the owner's own
 store, which kept an old function after an upgrade until the fix). The installed store is compared with the
@@ -419,16 +428,13 @@ statement, into `insight`, an owner whose rows are worked out from the design an
 5); on the samples, a procedure shows the table it writes with the statement that writes it, and the impact chart of
 a table shows the procedure, function, triggers and view that reach it.
 
-To use the app on main, with a store installed by `tools/local/schema_forge_install.py` (decision interfaces: a person
-works in the browser; `schema-forge import` is only the proofs' harness). `serve` needs no token: it prints its address
-and opens it in the browser (`--no-open` only prints it). From Home, add a connection to a database server on the
-Connections page, test it, then + New schema: choose what to read, watch the read, and open the design. The first
-time a secret is read from the keychain, macOS asks whether `schema-forge` may: answer Always Allow (a build of it
-again is a new program to the keychain, and asks once more):
+What is on main today is the store, installed and proven in containers, with no app on it yet:
 
 ```
-python3 tools/ui/canvas_build.py && cargo build --release
-./target/release/schema-forge serve
+python3 tools/local/schema_forge_install.py              # a store on a PostgreSQL 18 server with pgvector
+python3 tools/local/desktop_store_upgrade.py             # after a merge: upgrade, compared whole, drift-checked
+python3 tools/cortex/cortex_proofs.py                    # every cortex proof, in fresh containers
+python3 tools/knowledge/knowledge_refresh_proof.py       # the knowledge harvested from MySQL 5.7 and 8.0, twice, and stored
 ```
 
 BigQuery, Snowflake, ClickHouse and others come after them, each a plugin the app takes as it is.
@@ -468,14 +474,14 @@ spec, in order, and reports back before anything changes ([how it goes](https://
 
 ## Built with
 
-Today: the store is **PostgreSQL 18**, and the schema is its core: plain SQL files, one per table
-([schema/cortex](schema/cortex), [engines/mysql](engines/mysql)), every column commented in the database. The app is
-**Rust** (edition 2024): the store and core, the `Engine` trait and `engine_mysql`, and the `schema-forge` command
-([crates/](crates/), [engines/mysql/src](engines/mysql/src)), on **tokio-postgres**, **mysql_async** and
-**arrow-schema**. The tools that build and prove it ([tools/](tools/)) are **Python**, and the first Python engine is
-kept as a frozen prototype; every check runs in fresh **Docker** containers of each server (MySQL, Percona Server,
-PostgreSQL), in **GitHub Actions** on every pull request. Next: the canvas (**Vite**, **React**, **TypeScript**), then
-the server (**axum**), the MCP (**rmcp**) and the query layer (**Apache DataFusion**).
+Today: the store is **PostgreSQL 18** with **pgvector**, and the schema is its core: plain SQL files, one per table,
+and numbered migrations ([schema/cortex](schema/cortex), [schema/knowledge](schema/knowledge),
+[schema/insight](schema/insight), [schema/ui](schema/ui), [engines/mysql](engines/mysql)), every column commented in the
+database. The tools that install, prove and fill it ([tools/](tools/)) are **Python**; every check runs in fresh
+**Docker** containers of each server (MySQL, PostgreSQL), in **GitHub Actions** on every pull request. The app comes
+back in modules, in **Rust**: the store and core, each engine, the server (**axum**), the MCP (**rmcp**) and the query
+layer (**Apache DataFusion**), and the canvas (**Vite**, **React**, **TypeScript**), each built against the locked
+schema and screens.
 
 ## Licence
 

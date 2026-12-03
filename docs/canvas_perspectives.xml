@@ -63,7 +63,7 @@
     </list>
   </section>
   <section title="What the canvas keeps">
-    <p>The canvas is shared by every engine, and what it keeps is part of the design, in the core owner ui beside the cortex (decision canvas-state): pinned notes (<c>ui.pinned_notes</c>), custom perspectives (<c>ui.custom_perspectives</c>, <c>ui.perspective_members</c>), pins of a table's place (<c>ui.layout_pins</c>), subject areas and a table put in a family by hand (<c>ui.subject_areas</c>, <c>ui.object_places</c>), every change logged and undone with the design. Every layout is worked out afresh, so only pins are kept; every change to these is an operation of a turn, undoable. The selection and the view on screen belong to the session and are never stored.</p>
+    <p>The canvas is shared by every engine, and what it keeps is part of the design, in the core owner ui beside the cortex (decision canvas-state). Since ui's version 2 (2026-12-03, designed from the locked screens: ui/screen_map.toml) it keeps a person's categories alone (<c>ui.categories</c>, <c>ui.category_members</c>; screen 11), every change logged and undone with the design. Version 1's notes, perspectives, pins and subject areas are gone: no screen keeps them, and every layout is worked out afresh from the design. The trail of a walk, the selection and the view on screen belong to the viewer and are never stored in the store.</p>
   </section>
   <section title="The perspectives">
     <table>
@@ -107,7 +107,6 @@
       <row><cell>a locked version, a change, an agent turn</cell><cell><c>@v3</c>, <c>@change:42</c>, <c>@turn:12</c></cell></row>
       <row><cell>a perspective, as you see it now</cell><cell><c>@perspective</c> (which one, what is in view, the zoom level)</cell></row>
       <row><cell>the current selection</cell><cell><c>@selection</c></cell></row>
-      <row><cell>your pinned notes</cell><cell><c>@notes</c></cell></row>
     </table>
     <list>
       <item><b>Copy</b> (<c>C</c>) the reference of anything you see, <b>copy with context</b> (<c>Shift+C</c>), or <b>drag</b> it into your terminal: schemas, tables, columns, relationships, partition series, areas, packs, rules and their settings, pipeline mappings, findings, versions, changes, the agent's turns, the perspective as you see it, your selection.</item>

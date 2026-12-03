@@ -88,6 +88,24 @@ def main():
                                       input=answer, capture_output=True, text=True, env=dict(env, SF_ROOT_PASSWORD=pw))
             out = install("--upgrade")
             check(out.returncode != 0 and "not installed" in out.stdout + out.stderr, "--upgrade on a server with no schema_forge: stops", out.stdout + out.stderr)
+            # a PostgreSQL 18 without pgvector: the install stops before anything changes, naming what is missing
+            plain, plain_port = f"sf-install-plain-{os.getpid()}", free_port()
+            docker("run", "-d", "--name", plain, "-p", f"127.0.0.1:{plain_port}:5432", "-e", f"POSTGRES_PASSWORD={password}", "postgres:18-alpine")
+            try:
+                for _ in range(240):
+                    logs = docker("logs", plain)
+                    if "PostgreSQL init process complete" in logs.stdout + logs.stderr and docker("exec", plain, "pg_isready", "-U", "postgres").returncode == 0:
+                        break
+                    time.sleep(0.25)
+                time.sleep(1)
+                env = {k: v for k, v in os.environ.items() if k != "SF_CONFIRM"}
+                out = subprocess.run([sys.executable, os.path.join(HERE, "schema_forge_install.py"), "--port", plain_port, "--user", "postgres", "--accounts-file", accounts],
+                                     capture_output=True, text=True, env=dict(env, SF_ROOT_PASSWORD=password))
+                made = docker("exec", "-i", plain, "psql", "-U", "postgres", "-At", stdin="SELECT count(*) FROM pg_roles WHERE rolname NOT LIKE 'pg\\_%' AND (rolname LIKE 'cortex\\_%' OR rolname LIKE '%\\_owner' OR rolname LIKE '%\\_service');").stdout.strip()
+                check(out.returncode != 0 and "lacks the extensions vector" in out.stdout + out.stderr and made == "0",
+                      "a server without pgvector: the install stops before anything changes, naming the extension", out.stdout + out.stderr + f" roles made: {made}")
+            finally:
+                docker("rm", "-f", "-v", plain)
             # an earlier install, as the DBA's server holds one: the old database owned by the old roles
             psql("CREATE ROLE sf_owner NOLOGIN; CREATE ROLE sf_service LOGIN; CREATE ROLE sf_reader LOGIN; CREATE DATABASE schema_forge OWNER sf_owner;")
             psql("\\c schema_forge\nCREATE SCHEMA cortex AUTHORIZATION sf_owner; CREATE TABLE cortex.old (id bigint); GRANT SELECT ON cortex.old TO sf_reader;")
@@ -117,15 +135,15 @@ def main():
             check(mode == "0o600" and set(names) >= {"CORTEX_SERVICE", "CORTEX_AGENT", "CORTEX_READER", "ENGINE_MYSQL_SERVICE", "UI_SERVICE", "INSIGHT_SERVICE"},
                   f"the accounts file is mode {mode}, with {len(names)} service accounts' passwords")
             import hashlib
-            want = f"2 {MYSQL_CARD['requires_cortex']} {hashlib.sha256(open(MYSQL_MIGRATION, 'rb').read()).hexdigest()} connections"
+            want = f"{MYSQL_CARD['version']} {MYSQL_CARD['requires_cortex']} {hashlib.sha256(open(MYSQL_MIGRATION, 'rb').read()).hexdigest()} connections"
 
             def mysql_state():
                 return psql("\\c schema_forge\nSELECT (SELECT version || ' ' || requires_cortex FROM cortex.plugins WHERE id = 'mysql') || ' ' "
                             "|| (SELECT checksum FROM cortex.schema_migrations WHERE plugin = 'mysql' AND version = 2) || ' ' "
                             "|| (SELECT string_agg(name, ' ') FROM cortex.plugin_tables WHERE plugin = 'mysql' AND extends = 'workspace_connections');").stdout.strip().splitlines()[-1]
             fresh = mysql_state()
-            check(fresh == want, "a plugin migration registers and fits a table it adds on a fresh store: engine_mysql at version 2, requiring the cortex's "
-                  f"version 6, its migration recorded with its checksum, its connections registered ({fresh})", want)
+            check(fresh == want, f"a plugin migration registers and fits a table it adds on a fresh store: engine_mysql at version {MYSQL_CARD['version']}, requiring the cortex's "
+                  f"version {MYSQL_CARD['requires_cortex']}, its migration 2 recorded with its checksum, its connections registered ({fresh})", want)
             old_roles = psql("SELECT count(*) FROM pg_roles WHERE rolname LIKE 'sf\\_%';").stdout.strip()
             check(old_roles == "0", f"the earlier install's sf_ roles are gone ({old_roles} left)")
             # the QA the DBA runs on an install, run on this one: every role, grant and behavior, and the lock after it
@@ -139,9 +157,13 @@ def main():
             def sf(sql):
                 return psql("\\c schema_forge\n" + sql)
 
+            # every feature the repository has, so an earlier release's --fresh, which knows fewer, leaves none of today's roles
+            from sf.plugin_installer import feature_folders, package
+            features = "|".join(package(f)[0]["namespace"] for f in feature_folders())
+
             def clean():
                 psql("DROP DATABASE IF EXISTS schema_forge WITH (FORCE);")
-                psql("DO $$ DECLARE r text; BEGIN FOR r IN SELECT rolname FROM pg_roles WHERE rolname ~ '^(cortex|engine_[a-z0-9_]+|ui|insight)_(owner|service|agent|reader)$' "
+                psql(f"DO $$ DECLARE r text; BEGIN FOR r IN SELECT rolname FROM pg_roles WHERE rolname ~ '^(cortex|engine_[a-z0-9_]+|{features})_(owner|service|agent|reader)$' "
                      "LOOP EXECUTE format('DROP OWNED BY %I CASCADE', r); EXECUTE format('DROP ROLE %I', r); END LOOP; END $$;")
 
             def release(key, *extra, answer=""):
@@ -225,10 +247,10 @@ def main():
             last = (out.stdout.strip().splitlines() or ["(nothing)"])[-1]
             check(out.returncode == 0 and last.startswith("pass") and "pass  locked in" in out.stdout, f"owner's refresh: --fresh on that store: {last}", out.stdout + out.stderr)
             drift("owner's refresh, after --fresh", True)
-            sf("COMMENT ON FUNCTION cortex.undo(uuid) IS 'changed by hand'; GRANT INSERT ON ui.pinned_notes TO cortex_reader; "
+            sf("COMMENT ON FUNCTION cortex.undo(uuid) IS 'changed by hand'; GRANT INSERT ON ui.categories TO cortex_reader; "
                "UPDATE cortex.engine_versions SET name = name || ' (by hand)' WHERE id = 'mysql/8.0';")
             drift("a store changed by hand (a function's comment, a grant, a row the repository writes)", False,
-                  names=("function cortex.undo(turn uuid)", "table ui.pinned_notes", "row cortex.engine_versions.mysql/8.0"))
+                  names=("function cortex.undo(turn uuid)", "table ui.categories", "row cortex.engine_versions.mysql/8.0"))
 
             # C: a store installed by main after PR #181 (the cortex at version 2, ui plugged in), upgraded
             before = earlier_store("after-181")
@@ -237,14 +259,15 @@ def main():
                 WITH t AS (INSERT INTO cortex.turns (design, branch, kind, author) SELECT d.id, b.id, 'edit', 'test' FROM cortex.designs d JOIN cortex.branches b ON b.design = d.id WHERE d.name = 'kept' RETURNING id, design)
                 SELECT set_config('sf.turn', id::text, true), set_config('sf.design', design::text, true) FROM t;
                 SET ROLE ui_service;
-                WITH o AS (INSERT INTO cortex.operations (design, turn, position, kind, summary) VALUES (current_setting('sf.design')::uuid, current_setting('sf.turn')::uuid, 1, 'edit', 'a pin') RETURNING id)
+                WITH o AS (INSERT INTO cortex.operations (design, turn, position, kind, summary) VALUES (current_setting('sf.design')::uuid, current_setting('sf.turn')::uuid, 1, 'edit', 'a category') RETURNING id)
                 SELECT set_config('schema_forge.operation', id::text, true) FROM o;
-                INSERT INTO ui.layout_pins (design, object, drawing, family, x, y) SELECT design, id, 'family', 'shop', 10, 20 FROM cortex.objects WHERE name = 'orders';
+                INSERT INTO ui.categories (design, name, colour, made_by, position) VALUES (current_setting('sf.design')::uuid, 'Sales', '#0E7C86', 'lasso', 1);
+                INSERT INTO ui.category_members (design, category, object) SELECT o.design, c.id, o.id FROM cortex.objects o, ui.categories c WHERE o.name = 'orders' AND c.design = o.design;
                 SET ROLE cortex_service;
                 UPDATE cortex.turns SET state = 'committed', ended_at = now() WHERE id = current_setting('sf.turn')::uuid;
                 COMMIT;
-                SELECT count(*) FROM ui.layout_pins;""")
-            check(pinned.returncode == 0 and pinned.stdout.split()[-1] == "1", "after the upgrade, ui_service reads the design and pins a table of it", pinned.stdout + pinned.stderr)
+                SELECT count(*) FROM ui.category_members;""")
+            check(pinned.returncode == 0 and pinned.stdout.split()[-1] == "1", "after the upgrade (ui's old tables gone, its categories made), ui_service reads the design and puts a table of it in a category", pinned.stdout + pinned.stderr)
             out = install("--upgrade")
             check(out.returncode == 0 and "nothing to do" in out.stdout and "migrated" not in out.stdout and "plugged in ui" not in out.stdout,
                   "a second --upgrade changes nothing", out.stdout + out.stderr)
@@ -357,6 +380,15 @@ def main():
             upgraded_state = mysql_state()
             check(upgraded_state == want, "a plugin migration registers and fits a table it adds on an upgraded store, as on a fresh one "
                   f"({upgraded_state})", want)
+            # the owner's one command after a merge (tools/local/desktop_store_upgrade.py), run on that store: the upgrade
+            # finds nothing left to do, and the drift check finds no drift
+            env = {k: v for k, v in os.environ.items() if k != "SF_CONFIRM"}
+            out = subprocess.run([sys.executable, os.path.join(HERE, "desktop_store_upgrade.py"), "--host", "127.0.0.1", "--port", port, "--user", "postgres",
+                                  "--accounts-file", accounts, "--any-branch"], capture_output=True, text=True, env=dict(env, SF_ROOT_PASSWORD=password))
+            said = out.stdout + out.stderr
+            check(out.returncode == 0 and "== upgrade" in said and "== drift check" in said and "nothing to do" in said
+                  and said.strip().splitlines()[-1].startswith("pass  the desktop store"),
+                  "the owner's command after a merge, tools/local/desktop_store_upgrade.py, on that store: nothing left to upgrade, no drift", said)
             new_tables = sf("SELECT count(*) FROM pg_class WHERE relnamespace = 'cortex'::regnamespace AND relkind = 'r' AND relname IN ('workspace_connections', "
                             "'connection_tests', 'connection_test_steps', 'read_scopes', 'read_scope_kinds', 'read_scope_objects', 'workspace_design_connections', "
                             "'source_reads', 'source_read_steps', 'source_read_counts');").stdout.split()[-1]

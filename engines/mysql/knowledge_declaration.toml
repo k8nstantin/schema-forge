@@ -1,0 +1,305 @@
+# MySQL's declaration to the knowledge (issue #201; docs/engine_knowledge.xml): the kinds of subject its facts are about,
+# the design columns its rules may test, and the probes run on every build. The refresher
+# (tools/knowledge/knowledge_refresh.py), the knowledge's only writer, writes these into knowledge.subject_kinds,
+# knowledge.traits and knowledge.probes; a row once written is never removed, a new one here is added on the next run.
+
+engine = "mysql"
+
+# a build's flavor, from the server's own @@version_comment: the first entry whose text it contains, else the default
+default_flavor = "mysql/mysql"
+flavors = [
+  { comment_contains = "Percona Server", id = "mysql/percona" },
+]
+
+# key: as the engine names the kind; dimension: the dimension a change of it belongs to (schema/knowledge/
+# knowledge_dimensions.toml); facts: the typed table of engine_mysql holding its facts
+kinds = [
+  { key = "system_variable", name = "System variable",  dimension = "server.settings",      facts = "engine_mysql.k_variables_at" },
+  { key = "privilege",       name = "Privilege",        dimension = "server.access",        facts = "engine_mysql.k_privileges_at" },
+  { key = "keyword",         name = "Word",             dimension = "server.language",      facts = "engine_mysql.k_keywords_at" },
+  { key = "charset",         name = "Character set",    dimension = "server.text",          facts = "engine_mysql.k_charsets_at" },
+  { key = "collation",       name = "Collation",        dimension = "server.text",          facts = "engine_mysql.k_collations_at" },
+  { key = "storage_engine",  name = "Storage engine",   dimension = "server.storage",       facts = "engine_mysql.k_storage_engines_at" },
+  { key = "plugin",          name = "Plugin",           dimension = "server.features",      facts = "engine_mysql.k_plugins_at" },
+  { key = "sql_mode_flag",   name = "sql_mode flag",    dimension = "server.sql_behaviour", facts = "engine_mysql.k_sql_mode_flags_at" },
+  { key = "error",           name = "Error",            dimension = "server.sql_behaviour", facts = "engine_mysql.k_errors_at" },
+  { key = "function",        name = "Function",         dimension = "server.language",      facts = "engine_mysql.k_functions_at" },
+  { key = "data_type",       name = "Data type",        dimension = "server.language",      facts = "engine_mysql.k_types_at" },
+  { key = "component",       name = "Component",        dimension = "server.features",      facts = "engine_mysql.k_components_at" },
+  { key = "status_variable", name = "Status variable",  dimension = "server.features",      facts = "engine_mysql.k_status_variables_at" },
+  { key = "account",         name = "Built-in account", dimension = "server.access",        facts = "engine_mysql.k_accounts_at" },
+  { key = "time_zone",       name = "Named time zone",  dimension = "server.time",          facts = "engine_mysql.k_time_zones_at" },
+  { key = "limit",           name = "Limit",            dimension = "server.limits",        facts = "engine_mysql.k_limits_at" },
+  { key = "syntax",          name = "Statement or clause", dimension = "server.sql_behaviour", facts = "engine_mysql.k_syntax_at" },
+  { key = "catalog_column",  name = "Catalog column",   dimension = "server.features",      facts = "engine_mysql.k_catalog_columns_at" },
+  { key = "help_topic",      name = "Help topic",       dimension = "server.language",      facts = "engine_mysql.k_help_topics_at" },
+  { key = "ps_setup",        name = "performance_schema setup entry", dimension = "server.features", facts = "engine_mysql.k_ps_setup_at" },
+  { key = "cost",            name = "Optimizer cost",   dimension = "server.settings",      facts = "engine_mysql.k_costs_at" },
+  { key = "innodb_metric",   name = "InnoDB metric",    dimension = "server.storage",       facts = "engine_mysql.k_innodb_metrics_at" },
+  { key = "stopword",        name = "Full-text stopword", dimension = "server.text",        facts = "engine_mysql.k_stopwords_at" },
+  { key = "spatial_system",  name = "Spatial reference system", dimension = "server.features", facts = "engine_mysql.k_spatial_systems_at" },
+  { key = "unit",            name = "Unit of measure",  dimension = "server.features",      facts = "engine_mysql.k_units_at" },
+  { key = "optimizer_switch", name = "optimizer_switch flag", dimension = "server.settings", facts = "engine_mysql.k_optimizer_switches_at" },
+  { key = "builtin_routine", name = "Built-in routine", dimension = "server.features",      facts = "engine_mysql.k_builtin_routines_at" },
+  { key = "sys_config",      name = "sys setting",      dimension = "server.settings",      facts = "engine_mysql.k_sys_config_at" },
+  { key = "account_grant",   name = "Built-in grant",   dimension = "server.access",        facts = "engine_mysql.k_account_grants_at" },
+  { key = "startup_option",  name = "Startup option",   dimension = "server.settings",      facts = "engine_mysql.k_startup_options_at" },
+]
+
+# a design column a rule may test, each a real column of engine_mysql's design tables, with how its table reaches
+# what is judged (joins_by, knowledge.traits): id when omitted (the row is the object); grantee (the account); design
+# (the instance: no object_kind)
+traits = [
+  { key = "time_zone",            object_kind = "mysql/event",     table = "engine_mysql.events",   column = "time_zone" },
+  { key = "status",               object_kind = "mysql/event",     table = "engine_mysql.events",   column = "status" },
+  { key = "definer",              object_kind = "mysql/event",     table = "engine_mysql.events",   column = "definer" },
+  { key = "sql_mode",             object_kind = "mysql/event",     table = "engine_mysql.events",   column = "sql_mode" },
+  { key = "definer",              object_kind = "mysql/procedure", table = "engine_mysql.routines", column = "definer" },
+  { key = "security",             object_kind = "mysql/procedure", table = "engine_mysql.routines", column = "security" },
+  { key = "sql_mode",             object_kind = "mysql/procedure", table = "engine_mysql.routines", column = "sql_mode" },
+  { key = "character_set_client", object_kind = "mysql/procedure", table = "engine_mysql.routines", column = "character_set_client" },
+  { key = "definer",              object_kind = "mysql/function",  table = "engine_mysql.routines", column = "definer" },
+  { key = "security",             object_kind = "mysql/function",  table = "engine_mysql.routines", column = "security" },
+  { key = "sql_mode",             object_kind = "mysql/function",  table = "engine_mysql.routines", column = "sql_mode" },
+  { key = "definer",              object_kind = "mysql/trigger",   table = "engine_mysql.triggers", column = "definer" },
+  { key = "sql_mode",             object_kind = "mysql/trigger",   table = "engine_mysql.triggers", column = "sql_mode" },
+  { key = "definer",              object_kind = "mysql/view",      table = "engine_mysql.views",    column = "definer" },
+  { key = "security",             object_kind = "mysql/view",      table = "engine_mysql.views",    column = "security" },
+  { key = "collation",            object_kind = "mysql/table",     table = "engine_mysql.tables",   column = "collation" },
+  { key = "privilege",            object_kind = "mysql/account",   table = "engine_mysql.privileges", column = "privilege", joins_by = "grantee" },
+  { key = "sql_mode",                                              table = "engine_mysql.instances", column = "sql_mode", joins_by = "design" },
+  { key = "setting",                                               table = "cortex.instance_settings", column = "name", joins_by = "design" },
+]
+
+# a probe: its statements with {subject} for the subject's name, and what each outcome means
+[[probes]]
+key = "variable.set_global"
+kind = "system_variable"
+aspect = "settable_global"
+statements = "SET GLOBAL {subject} = @@GLOBAL.{subject};"
+accepted_means = "it changes while the server runs, for the whole server"
+refused_means = "it does not change while the server runs (read only), or it is a session variable; the server's message says which"
+
+[[probes]]
+key = "variable.set_session"
+kind = "system_variable"
+aspect = "settable_session"
+statements = "SET SESSION {subject} = @@SESSION.{subject};"
+accepted_means = "it changes for one connection"
+refused_means = "it is a global variable, or read only; the server's message says which"
+
+[[probes]]
+key = "variable.persist_only"
+kind = "system_variable"
+aspect = "persistable"
+statements = "SET PERSIST_ONLY {subject} = @@GLOBAL.{subject};"
+accepted_means = "a read-only variable that may be set for the next start (8.0 and later)"
+refused_means = "it cannot be persisted: a non persistent read only variable, or its value is NULL; the server's message says which"
+
+[[probes]]
+key = "variable.deprecation"
+kind = "system_variable"
+aspect = "deprecated"
+statements = "SET SESSION {subject} = @@SESSION.{subject}; SHOW WARNINGS;"
+accepted_means = "set without warning 1287: not deprecated on the build"
+refused_means = "warning 1287 (deprecated), or refused for another reason; the server's own words say which"
+
+[[probes]]
+key = "sql_mode_flag.set"
+kind = "sql_mode_flag"
+aspect = "present"
+statements = "SET SESSION sql_mode = '{subject}';"
+accepted_means = "the build has the flag"
+refused_means = "the build does not have the flag (ERROR 1231)"
+
+[[probes]]
+key = "function.call"
+kind = "function"
+aspect = "present"
+statements = "DO {statement};"
+accepted_means = "the build has the function"
+refused_means = "with ERROR 1305 or 1064 the build does not have it; any other error means it is there and refused these arguments"
+
+[[probes]]
+key = "data_type.column"
+kind = "data_type"
+aspect = "present"
+statements = "CREATE TABLE sf_probe.t_{n} (c {statement}); SHOW CREATE TABLE sf_probe.t_{n};"
+accepted_means = "the build makes a column of the type; SHOW CREATE TABLE gives what it stores it as"
+refused_means = "the build does not have the type in this form"
+
+[[probes]]
+key = "syntax.statement"
+kind = "syntax"
+aspect = "accepted"
+statements = "{setup}; {statement};"
+accepted_means = "the build accepts the statement (its declared effect when accepted)"
+refused_means = "the build refuses it (its declared effect when refused, or not supported)"
+
+# One harvester (tools/mysql/mysql_harvest.py) runs every sweep below on one fresh server per build, in this order,
+# then the system variables (tools/mysql/variables_harvest.py) last, since their probes write the server's persisted
+# settings. A sweep is data, never code: a kind, the versions it runs on (since and until: version lines, inclusive),
+# its catalog query, the columns its fields fill after the first (the subject's name), the columns read as yes or no,
+# derived columns (true when the subject's name is in the comma list a query returns), constants, and what a missing
+# catalog table means: "absent" (the version has none of the kind: a complete harvest of nothing) or "skip" (the
+# harvester records no harvest; the refresher's every_sweep_ran check then fails the refresh, since a sweep declared
+# for a version that cannot run there is a declaration missing its since or until). A probe sweep tries each candidate and is never
+# complete (its candidates come from documents); every candidate it tried is a fact, present or absent.
+
+[[sweeps]]
+kind = "privilege"
+query = "SHOW PRIVILEGES"
+columns = ["context", "description"]
+derive = [{ column = "dynamic", member_of = "SELECT GROUP_CONCAT(DISTINCT PRIV) FROM mysql.global_grants", since = "8.0", otherwise = false }]
+missing = "skip"
+
+[[sweeps]]
+kind = "keyword"
+since = "8.0"
+query = "SELECT WORD, RESERVED FROM INFORMATION_SCHEMA.KEYWORDS"
+columns = ["reserved"]
+yes_no = ["reserved"]
+missing = "skip"
+
+[[sweeps]]
+kind = "charset"
+query = "SELECT CHARACTER_SET_NAME, DEFAULT_COLLATE_NAME, DESCRIPTION, MAXLEN FROM INFORMATION_SCHEMA.CHARACTER_SETS"
+columns = ["default_collation", "description", "max_bytes"]
+missing = "skip"
+
+[[sweeps]]
+kind = "collation"
+until = "5.7"
+query = "SELECT COLLATION_NAME, CHARACTER_SET_NAME, ID, IS_DEFAULT, IS_COMPILED, SORTLEN FROM INFORMATION_SCHEMA.COLLATIONS"
+columns = ["charset", "collation_id", "is_default", "is_compiled", "sort_length"]
+yes_no = ["is_default", "is_compiled"]
+missing = "skip"
+
+[[sweeps]]
+kind = "collation"
+since = "8.0"
+query = "SELECT COLLATION_NAME, CHARACTER_SET_NAME, ID, IS_DEFAULT, IS_COMPILED, SORTLEN, PAD_ATTRIBUTE FROM INFORMATION_SCHEMA.COLLATIONS"
+columns = ["charset", "collation_id", "is_default", "is_compiled", "sort_length", "pad_attribute"]
+yes_no = ["is_default", "is_compiled"]
+missing = "skip"
+
+[[sweeps]]
+kind = "storage_engine"
+query = "SELECT ENGINE, SUPPORT, COMMENT, TRANSACTIONS, XA, SAVEPOINTS FROM INFORMATION_SCHEMA.ENGINES"
+columns = ["support", "description", "transactions", "xa", "savepoints"]
+yes_no = ["transactions", "xa", "savepoints"]
+missing = "skip"
+
+[[sweeps]]
+kind = "plugin"
+query = "SELECT PLUGIN_NAME, PLUGIN_TYPE, PLUGIN_VERSION, PLUGIN_STATUS, PLUGIN_LIBRARY, PLUGIN_LICENSE, LOAD_OPTION FROM INFORMATION_SCHEMA.PLUGINS"
+columns = ["plugin_type", "plugin_version", "status", "library", "license", "load_option"]
+missing = "skip"
+
+[[sweeps]]
+kind = "component"
+query = "SELECT component_urn FROM mysql.component"
+columns = []
+constants = { installed = true }
+missing = "absent"
+
+[[sweeps]]
+kind = "status_variable"
+query = "SHOW GLOBAL STATUS"
+session_query = "SHOW SESSION STATUS"
+columns = []
+missing = "skip"
+
+[[sweeps]]
+kind = "account"
+query = "SELECT CONCAT(User, '@', Host), plugin, account_locked FROM mysql.user"
+columns = ["plugin", "locked"]
+yes_no = ["locked"]
+missing = "skip"
+
+[[sweeps]]
+kind = "time_zone"
+query = "SELECT n.Name, z.Use_leap_seconds FROM mysql.time_zone_name n JOIN mysql.time_zone z ON z.Time_zone_id = n.Time_zone_id"
+columns = ["uses_leap_seconds"]
+yes_no = ["uses_leap_seconds"]
+missing = "skip"
+
+[[sweeps]]
+kind = "catalog_column"
+query = "SELECT CONCAT(TABLE_SCHEMA, '.', TABLE_NAME, '.', COLUMN_NAME), COLUMN_TYPE, ORDINAL_POSITION FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA IN ('information_schema', 'performance_schema', 'mysql', 'sys')"
+columns = ["column_type", "position"]
+missing = "skip"
+
+[[sweeps]]
+kind = "error"
+since = "8.0"
+query = "SELECT ERROR_NAME, ERROR_NUMBER, SQL_STATE FROM performance_schema.events_errors_summary_global_by_error WHERE ERROR_NAME IS NOT NULL"
+columns = ["errno", "sqlstate"]
+missing = "skip"
+
+[[sweeps]]
+kind = "sql_mode_flag"
+probe = "sql_mode_flag.set"
+derive = [{ column = "in_default", member_of = "SELECT @@GLOBAL.sql_mode" }]
+candidates = ["ALLOW_INVALID_DATES", "ANSI_QUOTES", "ERROR_FOR_DIVISION_BY_ZERO", "HIGH_NOT_PRECEDENCE", "IGNORE_SPACE",
+              "NO_AUTO_CREATE_USER", "NO_AUTO_VALUE_ON_ZERO", "NO_BACKSLASH_ESCAPES", "NO_DIR_IN_CREATE", "NO_ENGINE_SUBSTITUTION",
+              "NO_FIELD_OPTIONS", "NO_KEY_OPTIONS", "NO_TABLE_OPTIONS", "NO_UNSIGNED_SUBTRACTION", "NO_ZERO_DATE", "NO_ZERO_IN_DATE",
+              "ONLY_FULL_GROUP_BY", "PAD_CHAR_TO_FULL_LENGTH", "PIPES_AS_CONCAT", "REAL_AS_FLOAT", "STRICT_ALL_TABLES",
+              "STRICT_TRANS_TABLES", "TIME_TRUNCATE_FRACTIONAL", "ANSI", "DB2", "MAXDB", "MSSQL", "MYSQL323", "MYSQL40",
+              "ORACLE", "POSTGRESQL", "TRADITIONAL"]
+
+[[sweeps]]
+kind = "function"
+probe = "function.call"
+absent_errnos = [1305, 1064]
+candidates = [
+  { name = "PASSWORD", statement = "PASSWORD('x')" },
+  { name = "ENCRYPT", statement = "ENCRYPT('x')" },
+  { name = "DES_ENCRYPT", statement = "DES_ENCRYPT('x')" },
+  { name = "ENCODE", statement = "ENCODE('x', 'y')" },
+  { name = "DECODE", statement = "DECODE('x', 'y')" },
+  { name = "JSON_MERGE_PATCH", statement = "JSON_MERGE_PATCH('{}', '{}')" },
+  { name = "JSON_MERGE", statement = "JSON_MERGE('{}', '{}')" },
+  { name = "REGEXP_LIKE", statement = "REGEXP_LIKE('a', 'a')" },
+  { name = "ANY_VALUE", statement = "ANY_VALUE(1)" },
+  { name = "UUID_TO_BIN", statement = "UUID_TO_BIN(UUID())" },
+  { name = "BIN_TO_UUID", statement = "BIN_TO_UUID(UUID_TO_BIN(UUID()))" },
+  { name = "STATEMENT_DIGEST", statement = "STATEMENT_DIGEST('SELECT 1')" },
+  { name = "FOUND_ROWS", statement = "FOUND_ROWS()" },
+  { name = "MASTER_POS_WAIT", statement = "MASTER_POS_WAIT('x', 1, 0)" },
+  { name = "SOURCE_POS_WAIT", statement = "SOURCE_POS_WAIT('x', 1, 0)" },
+  { name = "WAIT_UNTIL_SQL_THREAD_AFTER_GTIDS", statement = "WAIT_UNTIL_SQL_THREAD_AFTER_GTIDS('', 0)" },
+  { name = "GTID_SUBTRACT", statement = "GTID_SUBTRACT('', '')" },
+  { name = "JSON_VALUE", statement = "JSON_VALUE('{\"a\": 1}', '$.a')" },
+  { name = "JSON_SCHEMA_VALID", statement = "JSON_SCHEMA_VALID('{}', '{}')" },
+  { name = "GROUPING", statement = "GROUPING(1)" },
+]
+
+[[sweeps]]
+kind = "data_type"
+probe = "data_type.column"
+candidates = [
+  { name = "INT(11)", statement = "INT(11)" }, { name = "INT", statement = "INT" }, { name = "TINYINT(1)", statement = "TINYINT(1)" },
+  { name = "BOOL", statement = "BOOL" }, { name = "FLOAT(7,4)", statement = "FLOAT(7,4)" }, { name = "DOUBLE", statement = "DOUBLE" },
+  { name = "DECIMAL(10,2)", statement = "DECIMAL(10,2)" }, { name = "BIT(8)", statement = "BIT(8)" }, { name = "YEAR(2)", statement = "YEAR(2)" },
+  { name = "YEAR(4)", statement = "YEAR(4)" }, { name = "YEAR", statement = "YEAR" }, { name = "DATETIME(6)", statement = "DATETIME(6)" },
+  { name = "TIMESTAMP", statement = "TIMESTAMP NULL" }, { name = "JSON", statement = "JSON" }, { name = "GEOMETRY", statement = "GEOMETRY" },
+  { name = "VARCHAR(10)", statement = "VARCHAR(10)" }, { name = "TEXT", statement = "TEXT" }, { name = "ENUM", statement = "ENUM('a')" },
+  { name = "SET", statement = "SET('a')" }, { name = "SERIAL", statement = "SERIAL" }, { name = "VECTOR(3)", statement = "VECTOR(3)" },
+]
+
+[[sweeps]]
+kind = "syntax"
+probe = "syntax.statement"
+candidates = [
+  { name = "check_constraint", setup = "CREATE TABLE sf_probe.ck (i INT CHECK (i > 0))", statement = "INSERT INTO sf_probe.ck VALUES (-1)", accepted_effect = "parsed_ignored", refused_effect = "enforced" },
+  { name = "invisible_column", statement = "CREATE TABLE sf_probe.ic (i INT, j INT INVISIBLE)", accepted_effect = "as_written" },
+  { name = "functional_index", statement = "CREATE TABLE sf_probe.fi (j JSON, INDEX ((CAST(j->'$.a' AS UNSIGNED))))", accepted_effect = "as_written" },
+  { name = "common_table_expression", statement = "WITH c AS (SELECT 1) SELECT * FROM c", accepted_effect = "as_written" },
+  { name = "window_function", statement = "SELECT ROW_NUMBER() OVER () FROM DUAL", accepted_effect = "as_written" },
+  { name = "json_table", statement = "SELECT * FROM JSON_TABLE('[1]', '$[*]' COLUMNS (x INT PATH '$')) t", accepted_effect = "as_written" },
+  { name = "lateral", statement = "SELECT * FROM (SELECT 1 a) t, LATERAL (SELECT t.a) u", accepted_effect = "as_written" },
+  { name = "values_row", statement = "VALUES ROW(1)", accepted_effect = "as_written" },
+  { name = "intersect", statement = "SELECT 1 INTERSECT SELECT 1", accepted_effect = "as_written" },
+  { name = "except", statement = "SELECT 1 EXCEPT SELECT 2", accepted_effect = "as_written" },
+]
