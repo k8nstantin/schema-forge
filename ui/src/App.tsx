@@ -1,5 +1,5 @@
 // The shell, as the design draws it: the rail (Home, Schema, Map, Sources, Find, Running) and the top bar (where you
-// are, the search with ⌘K, the theme). A place not built yet says so plainly (specs/tasks/SF-208-ui-phases.xml, rule
+// are, the search with ⌘K). A place not built yet says so plainly (specs/tasks/SF-208-ui-phases.xml, rule
 // no-fake-data); each screen arrives in its own step.
 import { useEffect, useState } from "react";
 import { Icons } from "./icons";

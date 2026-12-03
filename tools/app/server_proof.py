@@ -58,7 +58,7 @@ def main():
                 break
             except OSError:
                 if proc.poll() is not None:
-                    raise SystemExit(f"FAIL  the server stopped: {proc.stdout.read()}")
+                    raise SystemExit(f"FAIL  axon stopped: {proc.stdout.read()}")
                 time.sleep(0.1)
         status, headers, body = get(port, "/api/health")
         h = json.loads(body) if status == 200 else {}
@@ -73,6 +73,8 @@ def main():
         check(status == 200 and isinstance(designs, list), f"/api/designs: {len(designs or [])} designs", body)
         status, headers, body = get(port, "/api/designs", host="evil.example:80")
         check(status == 403 and "designs" not in body, "a request naming another Host is refused, nothing read", f"{status} {body}")
+        status, _, body = get(port, "/no/such/route", host="evil.example:80")
+        check(status == 403, "another Host on a path no route serves is refused too, not answered 404", f"{status} {body}")
         status, headers, body = get(port, "/api/health", host=f"rebound.example:{port}")
         check(status == 403, "a rebound name on the server's port is refused", f"{status} {body}")
         status, headers, _ = get(port, "/api/health", host=f"localhost:{port}")
@@ -81,7 +83,7 @@ def main():
     finally:
         proc.terminate()
         proc.wait(timeout=10)
-    print(f"{'pass' if not bad else 'FAIL'}  the server: {len(bad)} findings")
+    print(f"{'pass' if not bad else 'FAIL'}  axon: {len(bad)} findings")
     return 1 if bad else 0
 
 

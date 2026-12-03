@@ -30,6 +30,8 @@ def main():
         print(__doc__)
         return 1
     theme = arg("--theme", "light")
+    if theme not in ("light", "dark"):
+        raise SystemExit(f"FAIL  --theme is light or dark, not {theme!r}")
     # the newest copy tools/ui/design_snapshot.py kept of the design's artifact (7y6Jqt6ziLAsJTy4wwncFF, file artifact-386bc107-*)
     kept = sorted(glob.glob(os.path.expanduser("~/schema-forge-lab-private/ui-design/*/artifact-386bc107-*.html")))
     design = os.path.expanduser(arg("--design", kept[-1] if kept else ""))

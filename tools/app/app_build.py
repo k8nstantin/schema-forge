@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds and checks the app: the Rust server (cargo build, clippy with warnings failing, the tests) and the UI
+"""Builds and checks the app: axon, the Rust server (cargo build, clippy with warnings failing, the tests) and the UI
 (npm ci, then its build), each step's output printed whole and its exit code read on its own. The build session runs
 tools alone; this is the one way the app is built.
 
@@ -27,9 +27,9 @@ def main():
     ok = True
     if both or "--server" in ARGS:
         cargo = shutil.which("cargo") or os.path.expanduser("~/.cargo/bin/cargo")
-        ok &= run("the server builds", [cargo, "build", "--workspace"], ROOT)
+        ok &= run("axon builds", [cargo, "build", "--workspace"], ROOT)
         ok &= run("clippy, warnings failing", [cargo, "clippy", "--workspace", "--", "-D", "warnings"], ROOT)
-        ok &= run("the server's tests", [cargo, "test", "--workspace"], ROOT)
+        ok &= run("axon's tests", [cargo, "test", "--workspace"], ROOT)
     if both or "--ui" in ARGS:
         npm = shutil.which("npm")
         ui = os.path.join(ROOT, "ui")
