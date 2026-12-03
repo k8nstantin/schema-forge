@@ -7,6 +7,7 @@ copy tools/ui/design_snapshot.py kept in ~/schema-forge-lab-private/ui-design/. 
 ~/schema-forge-lab-private/ui-compare/, never into the repository. The app must be running (tools/app/app_preview.py).
 
   python3 tools/ui/screen_compare.py --screen 1 --app http://127.0.0.1:5173/#/ [--theme light|dark] [--design FILE]
+                                     [--click TEXT]   (the app's first link or button holding TEXT clicked before capturing)
 """
 import datetime
 import glob
@@ -42,9 +43,10 @@ def main():
     node = shutil.which("node")
     script = os.path.join(ROOT, "tools", "ui", "screen_capture.mjs")
     shots = {}
+    click = arg("--click", "")
     for name, url, section in (("app", app, ""), ("design", f"file://{design}", f"s{screen}")):
         path = os.path.join(out, f"{name}.png")
-        r = subprocess.run([node, script, url, path, section, theme], capture_output=True, text=True)
+        r = subprocess.run([node, script, url, path, section, theme] + ([click] if click and name == "app" else []), capture_output=True, text=True)
         if r.returncode:
             raise SystemExit(f"FAIL  capturing the {name}: {r.stderr.strip()[-800:]}")
         shots[name] = path

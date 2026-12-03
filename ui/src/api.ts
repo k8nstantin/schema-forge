@@ -21,6 +21,8 @@ export type Design = {
   foreign_keys: number;
 };
 
+export type ObjectRow = { namespace: string; kind: string; kind_name: string; name: string; columns: number };
+
 export async function get<T>(path: string): Promise<T> {
   const r = await fetch(path, { headers: { Accept: "application/json" } });
   const body = await r.text();

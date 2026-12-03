@@ -4,15 +4,22 @@
 import { useEffect, useState } from "react";
 import { HomeScreen } from "./home_screen";
 import { Icons } from "./icons";
+import { NewSchemaScreen } from "./new_schema_screen";
+import { SchemaScreen } from "./schema_screen";
 
 // light or dark follows the viewer's system, as the design's app does (it has no switch of its own)
 type Place = "home" | "schema" | "map" | "conn" | "search" | "bell" | "new" | "extract";
 
 // what each place not built yet is, and what it waits for (specs/tasks/SF-208-ui-phases.xml)
 const COMES: Partial<Record<Place, string>> = {
-  new: "Making a schema from scratch, its tables built by hand, comes with the engine's writer.",
+  schema: "Open a schema from Home: each one there opens on its own page.",
   extract: "Extracting a schema from a live server, choosing what to take and watching the gears, comes with the engine's reader.",
 };
+
+/** The part of the address after the place: a schema's id in #/schema/<id>. */
+function idFromHash(): string {
+  return window.location.hash.replace(/^#\/?/, "").split("/")[1] ?? "";
+}
 
 const RAIL: { id: Place; icon: string; label: string }[] = [
   { id: "home", icon: "i-home", label: "Home" },
@@ -34,9 +41,13 @@ function placeFromHash(): Place {
 
 export function App() {
   const [place, setPlace] = useState<Place>(placeFromHash);
+  const [id, setId] = useState<string>(idFromHash);
 
   useEffect(() => {
-    const onHash = () => setPlace(placeFromHash());
+    const onHash = () => {
+      setPlace(placeFromHash());
+      setId(idFromHash());
+    };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
@@ -77,6 +88,10 @@ export function App() {
         <main className="body">
           {place === "home" ? (
             <HomeScreen />
+          ) : place === "new" ? (
+            <NewSchemaScreen />
+          ) : place === "schema" && id ? (
+            <SchemaScreen id={id} />
           ) : (
             <div className="empty">
               <h3>{TITLES[place]}</h3>

@@ -35,13 +35,30 @@ a.btn{text-decoration:none}
 .track{height:10px;border-radius:5px;background:var(--sunk);overflow:hidden;display:flex}.track i{display:block;height:100%}
 .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);align-items:center}.legend span{display:inline-flex;align-items:center;gap:6px}
 .sw{width:12px;height:12px;border-radius:3px;display:inline-block;flex-shrink:0}
-.card.pick{color:inherit;text-decoration:none;cursor:pointer}.card.pick:hover{border-color:var(--act)}.card.pick:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.step{padding:3px 8px;border-radius:6px;background:var(--raised)}
+.list{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--surface)}
+.li{display:grid;align-items:center;gap:12px;padding:9px 14px;border-top:1px solid var(--line);font-size:13px}.li:first-child{border-top:0}
+/* the welcome (Home as the owner chose it: the built app's of 2026-11-21), in the design's tokens */
+.welcome{display:flex;flex-direction:column;gap:28px;max-width:1100px;width:100%;margin:12px auto}
+.wh1{margin:0;font:700 40px/1.1 var(--head);letter-spacing:-.02em}
+.lead{color:var(--ink2);font-size:16px;max-width:620px}
+.wgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;align-items:stretch}
+.wcard{display:flex;flex-direction:column;gap:16px;padding:22px;border:1px solid var(--line);border-radius:16px;background:var(--surface);color:inherit;text-decoration:none;min-height:420px}
+a.wcard:hover{border-color:var(--act)}a.wcard:focus-visible,.witem:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.wgrid.two .wcard{min-height:0}
+.wicon{width:44px;height:44px;border-radius:10px;display:grid;place-items:center;background:var(--accent-soft);color:var(--accent)}.wicon.on{background:var(--act)}
+.wtitle{font:600 20px/1.2 var(--head)}
+.soft{color:var(--muted)}
+.steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px;color:var(--ink2);font-size:14px}
+.steps li{display:flex;align-items:center;gap:10px}
+.num{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;flex-shrink:0;background:var(--raised);border:1px solid var(--line);font:600 12px var(--sans);color:var(--muted)}
+.witem{display:flex;flex-direction:column;gap:6px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--raised);color:inherit;text-decoration:none}
+.witem:hover{border-color:var(--act)}.witem .open{font:600 13px var(--sans);color:var(--accent);align-self:flex-end}
+.filter{width:260px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font:14px var(--sans)}
 .body{padding:24px 28px;display:flex;flex-direction:column;gap:16px}
 .mono{font-family:var(--mono)}.muted{color:var(--muted)}.small{font-size:13px}.xs{font-size:12px}
 .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.col{display:flex;flex-direction:column;gap:8px}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
 .kindtag{font:600 12px var(--sans);padding:2px 8px;border-radius:6px;background:var(--raised);border:1px solid var(--line);color:var(--ink2);white-space:nowrap}
 .note{font-size:12px;color:var(--muted)}
-.empty{border:1px dashed var(--line);border-radius:14px;padding:28px;display:flex;flex-direction:column;gap:10px;align-items:flex-start;background:var(--surface)}.empty.slim{padding:14px 16px}
+.empty{border:1px dashed var(--line);border-radius:14px;padding:28px;display:flex;flex-direction:column;gap:10px;align-items:flex-start;background:var(--surface)}
 .err{color:var(--crit);background:var(--crit-soft);border-radius:10px;padding:10px 12px;font-size:13px}

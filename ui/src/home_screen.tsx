@@ -1,107 +1,25 @@
-// Home, screen 1 of the design "SchemaForge, redrawn": your schemas with their make-up, the way back to your walk, and
-// the three ways to start, one primary (+ New schema; Extract from a source; open a schema with a click). Every number
-// is the store's, through axon; a layer whose source is not built yet (findings, sources, running) is drawn as absent
-// and says when it comes (specs/tasks/SF-208-ui-phases.xml, rule no-fake-data). No engine is named here: a kind's
-// colour is its place in its engine's own list.
+// Home, as the owner chose it on 2026-12-03: the built app's welcome of 2026-11-21, "What do you want to work on?"
+// (docs/screenshots/home_screen.jpg; its code at tag ui-2026-11-22), in the redrawn design's tokens. Two cards: New
+// schema and Open a schema; the welcome's third, Rules, is out of this cut. Every schema and number is the store's,
+// through axon; no engine is named here (specs/tasks/SF-208-ui-phases.xml, step 1).
 import { useEffect, useState } from "react";
 import { Design, Engine, get } from "./api";
 
-type Walk = { at: string; steps: string[] };
-
-/** The viewer's own trail, kept by the screens that walk, in this browser alone; none until one is built. */
-function readWalk(): Walk | null {
-  try {
-    const raw = window.localStorage.getItem("sf.walk");
-    if (!raw) return null;
-    const w = JSON.parse(raw) as Walk;
-    return Array.isArray(w.steps) && w.steps.length ? w : null;
-  } catch {
-    return null;
-  }
-}
-
 const n = (v: number) => v.toLocaleString("en-US");
 
-function colourOf(engines: Engine[], engine: string, kind: string): string {
+/** A kind's colour: its place in its engine's own list of kinds. */
+export function colourOf(engines: Engine[], engine: string, kind: string): string {
   const i = engines.find((e) => e.id === engine)?.kinds.findIndex((k) => k.id === kind) ?? -1;
   return i < 0 ? "var(--muted)" : `var(--k${i % 6})`;
 }
 
-function MakeUp({ d, engines, height }: { d: Design; engines: Engine[]; height: number }) {
+export function MakeUp({ d, engines, height }: { d: Design; engines: Engine[]; height: number }) {
   return (
     <div className="track" style={{ height, borderRadius: height / 2 }} role="img"
-         aria-label={d.kinds.map((k) => `${k.count} ${k.name}`).join(", ")}>
+         aria-label={d.kinds.map((k) => `${k.name} ${k.count}`).join(", ")}>
       {d.kinds.map((k) => (
         <i key={k.kind} style={{ width: `${(k.count / Math.max(d.objects, 1)) * 100}%`, background: colourOf(engines, d.engine.id, k.kind) }} />
       ))}
-    </div>
-  );
-}
-
-// each card is a link to its schema's place (#/schema/<id>); the screens there come in later steps
-const href = (d: Design) => `#/schema/${d.id}`;
-
-function MainCard({ d, engines }: { d: Design; engines: Engine[] }) {
-  return (
-    <a className="card col pick" style={{ gap: 12, borderColor: "var(--act)" }} href={href(d)}>
-      <div className="row" style={{ justifyContent: "space-between" }}>
-        <div className="row" style={{ gap: 8 }}>
-          <h3 className="mono" style={{ fontSize: 17 }}>{d.name}</h3>
-          <span className="kindtag">{d.version.name} · {n(d.namespaces)} {d.namespaces === 1 ? "database" : "databases"}</span>
-        </div>
-        <span className="flag f-off">findings come with insight</span>
-      </div>
-      <div className="col" style={{ gap: 6 }}>
-        <MakeUp d={d} engines={engines} height={14} />
-        <div className="legend">
-          {d.kinds.map((k) => (
-            <span key={k.kind}><span className="sw" style={{ background: colourOf(engines, d.engine.id, k.kind) }} />{k.name} <b className="mono" style={{ color: "var(--ink)" }}>{n(k.count)}</b></span>
-          ))}
-        </div>
-      </div>
-      <div className="row small" style={{ gap: 18 }}>
-        <span><b className="mono">{n(d.objects)}</b> <span className="muted">objects</span></span>
-        <span><b className="mono">{n(d.foreign_keys)}</b> <span className="muted">declared foreign keys</span></span>
-        <span className="muted">made {d.created_at.slice(0, 10)}</span>
-        <span className="fact" style={{ marginLeft: "auto" }}>fact</span>
-      </div>
-    </a>
-  );
-}
-
-function SmallCard({ d, engines }: { d: Design; engines: Engine[] }) {
-  return (
-    <a className="card col pick" style={{ gap: 10 }} href={href(d)}>
-      <div className="row" style={{ justifyContent: "space-between" }}>
-        <h3 className="mono">{d.name}</h3>
-        <span className="kindtag">{d.version.name}</span>
-      </div>
-      <MakeUp d={d} engines={engines} height={10} />
-      <span className="xs muted">{d.kinds.map((k) => `${n(k.count)} ${k.name}`).join(" · ")}</span>
-    </a>
-  );
-}
-
-function ContinueWalk() {
-  const walk = readWalk();
-  return (
-    <div className="card col" style={{ gap: 10 }}>
-      <div className="row" style={{ justifyContent: "space-between" }}>
-        <h3>Continue your walk</h3>
-        {walk && <span className="xs muted">{walk.at}</span>}
-      </div>
-      {walk ? (
-        <div className="row xs" style={{ gap: 6 }}>
-          {walk.steps.map((s, i) => (
-            <span key={i} className="row" style={{ gap: 6 }}>
-              {i > 0 && <span className="muted">→</span>}
-              <span className="mono step">{s}</span>
-            </span>
-          ))}
-        </div>
-      ) : (
-        <span className="small muted">No walk yet. Open a schema and follow it, table to table: your trail is kept here, in this browser, to pick up where you left off.</span>
-      )}
     </div>
   );
 }
@@ -126,44 +44,62 @@ export function HomeScreen() {
     };
   }, []);
 
-  // the largest schema leads, as the design draws one schema large and the rest beside it
-  const ordered = designs ? [...designs].sort((a, b) => b.objects - a.objects || a.name.localeCompare(b.name)) : [];
-  const [first, ...rest] = ordered;
+  const engineNames = engines.map((e) => e.name).join(", ");
 
   return (
-    <div className="col" style={{ gap: 16 }}>
-      <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
-        <h2 style={{ fontSize: 30 }}>Your schemas</h2>
-        <div className="row">
-          <a className="btn" href="#/new">+ New schema</a>
-          <a className="btn q" href="#/extract">Extract from a source</a>
-        </div>
+    <div className="welcome">
+      <div className="col" style={{ gap: 8 }}>
+        <h1 className="wh1">What do you want to work on?</h1>
+        <p className="lead">Start a schema, or open one you have. Everything here is read from your store.</p>
       </div>
-      {error && <div className="err">The store did not answer: {error}</div>}
-      {designs === null && !error && <span className="small muted">Reading your schemas from the store…</span>}
-      {designs !== null && first === undefined && (
-        <div className="empty">
-          <h3>No schema yet</h3>
-          <p className="small muted">Start one from scratch with + New schema, or extract one from a live server with Extract from a source.</p>
-        </div>
-      )}
-      {first && (
-        <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1.5fr) minmax(0,1fr)", gap: 14, alignItems: "start" }}>
-          <MainCard d={first} engines={engines} />
-          <div className="col" style={{ gap: 14 }}>
-            <ContinueWalk />
-            {rest.map((d) => <SmallCard key={d.id} d={d} engines={engines} />)}
+      <div className="wgrid">
+        <a className="wcard" href="#/new">
+          <span className="wicon on" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#ffffff" strokeWidth="2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
+          </span>
+          <span className="col" style={{ gap: 6 }}>
+            <span className="wtitle">New schema</span>
+            <span className="soft">Start a schema from scratch, or extract one from a live server.</span>
+          </span>
+          <ol className="steps">
+            <li><span className="num">1</span>Name it</li>
+            <li><span className="num">2</span>Pick its engine{engineNames ? `: ${engineNames}` : ""}, and its version</li>
+            <li><span className="num">3</span>Start it empty, or extract it from a live server</li>
+          </ol>
+          <span className="btn" style={{ marginTop: "auto", alignSelf: "flex-start" }}>Create a schema</span>
+        </a>
+
+        <div className="wcard">
+          <span className="wicon" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7h6l2 2h10v10H3z" /></svg>
+          </span>
+          <span className="col" style={{ gap: 6 }}>
+            <span className="wtitle">Open a schema</span>
+            <span className="soft">Pick up where you left off.</span>
+          </span>
+          <div className="col" style={{ gap: 8 }}>
+            {error && <span className="err">The store did not answer: {error}</span>}
+            {designs === null && !error && <span className="soft small">Reading your schemas…</span>}
+            {designs?.length === 0 && <span className="soft small">No schema yet. Create one with New schema.</span>}
+            {designs?.map((d) => (
+              <a key={d.id} className="witem" href={`#/schema/${d.id}`}>
+                <span className="row" style={{ justifyContent: "space-between", gap: 8 }}>
+                  <span className="mono" style={{ fontWeight: 600, fontSize: 16 }}>{d.name}</span>
+                  <span className="kindtag">{d.version.name}</span>
+                </span>
+                <MakeUp d={d} engines={engines} height={6} />
+                <span className="soft xs">
+                  {d.kinds.map((k) => `${k.name} ${n(k.count)}`).join(" · ")} · {n(d.namespaces)} {d.namespaces === 1 ? "database" : "databases"} · made {d.created_at.slice(0, 10)}
+                </span>
+                <span className="open">Open →</span>
+              </a>
+            ))}
           </div>
-        </div>
-      )}
-      <div className="g2">
-        <div className="col">
-          <h3>Sources</h3>
-          <div className="empty slim"><span className="small muted">Your live servers, each with its tests, come with the engine's reader.</span></div>
-        </div>
-        <div className="col">
-          <h3>Running</h3>
-          <div className="empty slim"><span className="small muted">Extracts at work, each with its gears turning, come with the engine's reader.</span></div>
+          {designs && designs.length > 0 && (
+            <span className="soft small" style={{ marginTop: "auto" }}>
+              {designs.length === 1 ? "The schema is" : `All ${designs.length} schemas are`} in your store.
+            </span>
+          )}
         </div>
       </div>
     </div>
