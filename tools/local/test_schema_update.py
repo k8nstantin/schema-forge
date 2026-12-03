@@ -72,6 +72,11 @@ def main():
             time.sleep(1)
             docker("exec", "-i", name, "psql", "-U", "calexander", "-d", "postgres", "-v", "ON_ERROR_STOP=1",
                    stdin=f"CREATE ROLE postgres NOLOGIN; CREATE ROLE dba SUPERUSER LOGIN PASSWORD '{dba_pw}'; ALTER SYSTEM SET work_mem = '8MB';")
+            # an extension the image does not package, as the owner's Homebrew holds ten (plperl, pltcl and theirs): the
+            # copies must name it, never fail on it
+            sharedir = docker("exec", name, "pg_config", "--sharedir").stdout.strip()
+            docker("exec", "-u", "root", "-i", name, "sh", "-c", f"cat > {sharedir}/extension/sf_only_here.control",
+                   stdin="comment = 'an extension only this server packages'\ndefault_version = '1.0'\n")
             docker("restart", name)
             for _ in range(480):
                 if docker("exec", name, "psql", "-U", "dba", "-d", "postgres", "-Atc", "SHOW work_mem").stdout.strip() == "8MB":
@@ -108,7 +113,8 @@ def main():
                 return out, out.stdout + out.stderr
 
             out, said = step()
-            check(out.returncode == 0 and "pass  before:" in said and f"pass  {PREFIX}before is identical to" in said,
+            check(out.returncode == 0 and "pass  before:" in said and f"pass  {PREFIX}before is identical to" in said
+                  and "available sf_only_here" in said,
                   "1. the owner's first run: the local store copied into before, identical; nothing deployed", said)
             for n in range(1, circles + 1):
                 out, said = step(["--test"])

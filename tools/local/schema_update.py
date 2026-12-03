@@ -78,6 +78,10 @@ def free_port():
 
 # what may differ between a store and its copy, named in every report: the connection, the file places of each server,
 # and the operating system it runs on
+# the extensions the schema uses (schema/extensions/<name>.sql): each available on both at the same version, or the
+# comparison fails; any other is the system's packaging, named
+SCHEMA_EXTENSIONS = {f[:-4] for f in os.listdir(os.path.join(os.path.dirname(os.path.dirname(HERE)), "schema", "extensions"))
+                     if f.endswith(".sql") and f != "schema.sql"} | {"plpgsql"}
 PLACES = {"data_directory", "config_file", "hba_file", "ident_file", "external_pid_file", "unix_socket_directories",
           "port", "listen_addresses"}
 
@@ -86,6 +90,7 @@ SERVER_SQL = r"""
 SELECT 'version|server|' || current_setting('server_version')
 UNION ALL SELECT 'platform|version()|' || version()
 UNION ALL SELECT 'setting|' || name || '|' || coalesce(setting, '') FROM pg_settings
+UNION ALL SELECT 'setting-context|' || name || '|' || context FROM pg_settings
 UNION ALL SELECT 'available|' || name || '|' || coalesce(default_version, '-') FROM pg_available_extensions
 UNION ALL SELECT 'collations|' || collprovider::text || '|' || count(*) FROM pg_collation GROUP BY collprovider
 UNION ALL SELECT 'database|' || d.datname || '|' || concat_ws(' ', 'owner=' || d.datdba::regrole::text, 'encoding=' || pg_encoding_to_char(d.encoding),
@@ -244,6 +249,12 @@ def compare(a, b, a_name, b_name, fresh=False):
                     if not l.startswith(("---", "+++"))]
         elif section == "setting" and name in PLACES:
             named.append(f"place  {line}")
+        elif section == "setting" and "internal" in (a.get(("setting-context", name)), b.get(("setting-context", name))):
+            named.append(f"system {line} (fixed when PostgreSQL was built or the server started: no one can set it)")
+        elif section == "setting-context":
+            continue  # a setting's context is how it may be set, compared through the setting itself
+        elif section == "available" and name not in SCHEMA_EXTENSIONS:
+            named.append(f"system {line} (an extension the schema does not use, packaged by the system or not)")
         elif section in ("platform", "collations"):
             named.append(f"system {line}")
         elif section == "password" and name == "dba":
@@ -379,17 +390,22 @@ def copy(source, which, state):
         server = {"name": name, "host": "127.0.0.1", "port": port, "user": "dba", "password": dba_pw}
         # every parameter the source has, set where the copy's differs, then the server restarted to take them
         mine = {k: v for k, v in fingerprint_settings(server).items()}
-        sets = []
+        sets, refused = [], []
         for (section, key), value in fp.items():
             if section == "setting" and key not in PLACES and mine.get(key, (None,))[0] != value and mine.get(key, (None, "internal"))[1] != "internal":
-                sets.append(f"ALTER SYSTEM SET \"{key}\" TO '{value.replace(chr(39), chr(39) * 2)}';")
+                # one at a time: a setting this server refuses is named, and the comparison after fails on it by name
+                out = sql_dba(f"ALTER SYSTEM SET \"{key}\" TO '{value.replace(chr(39), chr(39) * 2)}';\n")
+                if out.returncode:
+                    refused.append(f"{key} = {value}: {out.stderr.strip().splitlines()[0] if out.stderr.strip() else 'refused'}")
+                else:
+                    sets.append(key)
         if sets:
-            out = sql_dba("\n".join(sets) + "\n")
-            if out.returncode:
-                raise SystemExit(f"FAIL  the parameters of {name}: {out.stderr.strip()[:400]}")
             docker("restart", name)
             wait_ready_dba(server)
-        say(f"  made: {len(order)} roles in the source's order, schema_forge restored, {len(sets)} parameters set as the source's")
+        for r in refused:
+            say(f"  FAIL  the copy's server refuses a setting of the source: {r}")
+        say(f"  made: {len(order)} roles in the source's order, schema_forge restored, {len(sets)} parameters set as the source's"
+            + (f", {len(refused)} refused" if refused else "") + (f" ({', '.join(sets)})" if sets else ""))
     finally:
         shutil.rmtree(work, ignore_errors=True)
     # the copy's accounts file is the source's: the service accounts' passwords are the same
@@ -639,6 +655,12 @@ def main():
     local = local_store()
     before = container(state, "before")
     if not before or "--copy" in ARGS:
+        if "--local-port" not in ARGS:
+            # the owner's own server: the image can be made it in every way that can be set, checked before anything is
+            # made (its proof stands a container in for the local store, so the Homebrew install is not its local one)
+            say("== the container's server against the local one (tools/local/server_match_check.py)")
+            if program([sys.executable, os.path.join(HERE, "server_match_check.py")], dict(os.environ)):
+                raise SystemExit("FAIL  the container cannot be made the local server: nothing copied")
         drop(state, "tested")
         drop(state, "after")
         copy(local, "before", state)
