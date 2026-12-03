@@ -48,8 +48,8 @@
       <item><b>What every screen reads and keeps</b> is mapped in ui/screen_map.toml, element by element, to the tables of
         the cortex, the engine, knowledge, insight and ui, or marked worked out on demand or kept by the viewer alone;
         tools/ui/screen_map_check.py fails on any element whose table or column the installed schema lacks, and on any ui
-        table no screen uses (rule structures-first). The schema was designed from it on 2026-12-03: the cortex's version
-        9, insight's 2 and ui's 2.</item>
+        table no screen uses (rule structures-first). The schema was designed from it on 2026-12-03: the cortex's, insight's and
+        ui's tables as the source holds them (schema/).</item>
     </list>
   </section>
 

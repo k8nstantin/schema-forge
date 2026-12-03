@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Removes objects from the schema's source: each named file of schema/ (a table's, a function's) and every line of
 schema/schema_load_order.txt that names it, so the source and its load order stay one (tools/sf/source_loader.py refuses a
-manifest naming a part no file holds). Then rewrite the lock from a fresh install (tools/local/installed_schema_lock.py
+load order naming a file that is not there, and a file it does not name). Then rewrite the lock from a fresh install (tools/local/installed_schema_lock.py
 --write) and read its difference.
 
   python3 tools/local/schema_source_remove.py cortex/functions/register_table.sql [more files of schema/ ...]

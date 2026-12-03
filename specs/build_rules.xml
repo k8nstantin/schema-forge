@@ -34,10 +34,10 @@
     <breach>the architecture check (a database named outside its engine, an engine's table among them since each is named by its engine; and, from t03, every engine's field keys, kind ids, option keys, table and column names in shared code); the spec check once built (decision rust-spec-check: an engine table outside its engine's folder, or outside its engine's namespace); the kit</breach>
   </rule>
 
-  <rule id="the-schema-grows-by-versions">
-    <from>the operator, 2026-11-24: "whatever schema we design it has to be versioned and extendable to accommodate new features"</from>
-    <text>The schema grows by versions, never by rewrites. A new feature is a new owner with its own namespace, folder, versions and rules, and never changes the cortex's tables; a change to a table adds, and a rename or removal takes two versions, the data moved in the first. No version is ever edited once shipped: its checksum refuses it.</text>
-    <breach>the store, which refuses a shipped version whose checksum changed and a database newer than its build; the upgrade test of every release from every earlier version; the spec check once built (decision rust-spec-check: a migration that drops or renames in the version that adds); review</breach>
+  <rule id="the-schema-grows-by-its-source">
+    <from>the operator, 2026-11-24: "whatever schema we design it has to be versioned and extendable to accommodate new features"; replaced 2026-12-03: "the source schema is the latest version, no migrations ever", "the tables should not be altered in the source"</from>
+    <text>The schema grows by its source, git its only history (decision no-migrations-ever). A new feature is a new owner with its own namespace, folder and rules, and never changes the cortex's tables. A change edits the definitions themselves, each table one CREATE TABLE with every key inline and no ALTER but row security's; nothing is versioned, migrated or frozen. Every deployment drops the store and makes it afresh from the source, its seed kept, through the circle of trust (tools/local/schema_update.py).</text>
+    <breach>tools/sf/source_loader.py, which refuses an ALTER but row security's; the circle of trust's gates (schema QA, the product against the spec); review</breach>
   </rule>
 
   <rule id="nothing-hardcoded">
@@ -84,7 +84,7 @@
 
   <rule id="one-check">
     <from>the operator, 2026-11-23</from>
-    <text>python3 tools/repository_rules_check.py is the one command every change passes, the same locally and in CI: no private name, XML for everything, descriptive names, every decision's paths, the site and the brief as their sources render them, and, where a crate exists, formatting, lint and build. The tests need a store in a container, so they run in tools/app/app_proofs.py, as each objective's container proofs run in their own tool (tools/cortex/cortex_proofs.py); CI runs every one of them beside it. Every check is a tool in the repository, never an ad-hoc command or a shell script. Nothing is done until they pass; their last lines are in the PR.</text>
+    <text>python3 tools/repository_rules_check.py is the one command every change passes, the same locally and in CI: no private name, XML for everything, descriptive names, every decision's paths, the site and the brief as their sources render them, and, where a crate exists, formatting, lint and build. The tests need a store in a container, so they run in the app's proofs (planned: tools/app/app_proofs.py, removed 2026-12-02 with the app's code for the modular rebuild), as each objective's container proofs run in their own tool (tools/cortex/cortex_proofs.py); CI runs every one of them beside it. Every check is a tool in the repository, never an ad-hoc command or a shell script. Nothing is done until they pass; their last lines are in the PR.</text>
     <breach>CI; the gates of every task</breach>
   </rule>
 
@@ -110,12 +110,10 @@
     <from>the operator, 2026-11-28, after an upgrade called tested left the desktop store's cortex.undo the old one: "test on the container before handing over to prod"</from>
     <text>Nothing reaches a real store (the owner's desktop store, or any store holding designs) until it has run, in containers, against a store exactly as that real store is.
 
-For an upgrade or a migration, that store is installed from the commit of the earlier release. It is never rebuilt from today's files, because a test whose earlier store is made from the files it checks cannot fail. The test then runs the change on that store and compares the result with a fresh install dump to dump, with every difference printed whole.
+That store is a container copied from the real store itself and proved identical to it, never rebuilt from today's files, because a test whose store is made from the files it checks cannot fail. The change is the source deployed to it (drop and make afresh, the seed kept), gated by schema QA and the product against the spec; only then the real store, and a fresh copy of it compared with the tested one in every way: the circle of trust (tools/local/schema_update.py; tools/local/test_schema_update.py proves it).
 
-For an install, the test is a fresh container. A change of a schema file is a migration, and is tested both ways.
-
-The change is presented for merge with that container run named in the pull request, and the real store is changed only after the merge. Right after the change, tools/local/store_drift_check.py must report the real store equal to the repository.</text>
-    <breach>tools/local/test_install.py upgrading a store installed from an earlier release's commit; the pull request naming its container run; tools/local/store_drift_check.py after every change of a real store; review</breach>
+The change is presented for merge with that container run named in the pull request. Right after the change, tools/local/store_drift_check.py must report the real store equal to the repository.</text>
+    <breach>tools/local/schema_update.py, which deploys to the real store only what passed on its copy; the pull request naming its container run; tools/local/store_drift_check.py after every change of a real store; review</breach>
   </rule>
 
 </rules>

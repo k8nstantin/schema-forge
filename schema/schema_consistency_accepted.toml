@@ -1,0 +1,46 @@
+# Schema QA findings the spec decides are by design (decision schema-qa-gates; tools/local/schema_consistency_check.py).
+# Every finding not listed here stops the circle of trust at its gate. Each entry names its check, the finding (its first
+# field exactly as printed) or a pattern the whole finding matches, the spec's decision that makes it so (a confirmed
+# decision of specs/spec_root.xml: the tool refuses any other), the reason, and who decided.
+# An entry whose finding is no longer found is itself a finding: remove it.
+# 2026-12-03: written from the owner's order "those findings, put them in the spec, and run the full circle".
+
+# check 4, one column name with more than one type: decision column-names-mean
+[[accepted]]
+check = 4
+pattern = "auto_increment|before|branch|build|category|connection|grantee|id|kind|namespace|position|role|rule|scope|since|source|statements|step|test|value"
+decision = "column-names-mean"
+reason = "each word is read with its table, as its comment says; listed by name in the decision"
+decided = "the owner's order of 2026-12-03, written by Claude into the spec"
+
+# check 18, one parent whose children take more than one ON DELETE: decision delete-rules-per-reference
+[[accepted]]
+check = 18
+pattern = "cortex\\.(columns|engines|indexes|object_kinds|objects|read_scopes|turns|workspace_connections)"
+decision = "delete-rules-per-reference"
+reason = "each reference's rule says what its row is to the row it names"
+decided = "the owner's order of 2026-12-03, written by Claude into the spec"
+
+# check 24, numeric without a precision: the order keys, decision order-keys
+[[accepted]]
+check = 24
+pattern = "(cortex\\.(engine_versions|namespaces|object_kinds|objects)|knowledge\\.builds)\\.position"
+decision = "order-keys"
+reason = "a numeric order key: one put between two takes their midpoint"
+decided = "the owner's order of 2026-12-03, written by Claude into the spec"
+
+# check 27, time columns' names: decision time-column-names
+[[accepted]]
+check = 27
+pattern = "cortex\\.(index_activity|object_activity|statement_digests)\\.since|cortex\\.object_sizes\\.as_of|cortex\\.turns\\.lease_until|engine_mysql\\.events\\.execute_at"
+decision = "time-column-names"
+reason = "a bound of a period is named for the bound; a MySQL clause keeps MySQL's name"
+decided = "the owner's order of 2026-12-03, written by Claude into the spec"
+
+# check 28, primary keys not the one column id: decision database-per-schema
+[[accepted]]
+check = 28
+pattern = "cortex\\.(plugin_tables|workspace_design_connections)"
+decision = "database-per-schema"
+reason = "keyed by what they are: a plugin's table declared once, a design's one connection"
+decided = "the owner's order of 2026-12-03, written by Claude into the spec"

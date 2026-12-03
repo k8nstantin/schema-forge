@@ -1,6 +1,4 @@
---
--- Name: check_object(); Type: FUNCTION; Schema: cortex; Owner: cortex_owner
---
+SET ROLE cortex_owner;
 
 CREATE FUNCTION cortex.check_object() RETURNS trigger
     LANGUAGE plpgsql SECURITY DEFINER
@@ -28,18 +26,8 @@ BEGIN
   RETURN NULL;
 END $$;
 
-
-ALTER FUNCTION cortex.check_object() OWNER TO cortex_owner;
-
---
--- Name: FUNCTION check_object(); Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
 COMMENT ON FUNCTION cortex.check_object() IS 'refuses an object of a kind its design''s version lacks or its design''s flavor refuses';
-
---
--- Name: FUNCTION check_object(); Type: ACL; Schema: cortex; Owner: cortex_owner
---
 
 REVOKE ALL ON FUNCTION cortex.check_object() FROM PUBLIC;
 
+RESET ROLE;

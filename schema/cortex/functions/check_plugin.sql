@@ -1,6 +1,4 @@
---
--- Name: check_plugin(text); Type: FUNCTION; Schema: cortex; Owner: cortex_owner
---
+SET ROLE cortex_owner;
 
 CREATE FUNCTION cortex.check_plugin(plugin text) RETURNS void
     LANGUAGE plpgsql
@@ -62,18 +60,8 @@ BEGIN
   END IF;
 END $$;
 
-
-ALTER FUNCTION cortex.check_plugin(plugin text) OWNER TO cortex_owner;
-
---
--- Name: FUNCTION check_plugin(plugin text); Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
 COMMENT ON FUNCTION cortex.check_plugin(plugin text) IS 'refuses a plugin whose namespace holds a table that is not a plug: not in cortex.plugin_tables; not of a design keyed (design, id) and extending what it says; extending a workspace''s connection but not keyed by id with a foreign key to it ON DELETE CASCADE; or global but not keyed by id alone, or with a design';
-
---
--- Name: FUNCTION check_plugin(plugin text); Type: ACL; Schema: cortex; Owner: cortex_owner
---
 
 REVOKE ALL ON FUNCTION cortex.check_plugin(plugin text) FROM PUBLIC;
 
+RESET ROLE;

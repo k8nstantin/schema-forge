@@ -1,6 +1,4 @@
---
--- Name: open_globals(text); Type: FUNCTION; Schema: cortex; Owner: cortex_owner
---
+SET ROLE cortex_owner;
 
 CREATE FUNCTION cortex.open_globals(plugin text) RETURNS void
     LANGUAGE plpgsql
@@ -16,18 +14,8 @@ BEGIN
   END LOOP;
 END $$;
 
-
-ALTER FUNCTION cortex.open_globals(plugin text) OWNER TO cortex_owner;
-
---
--- Name: FUNCTION open_globals(plugin text); Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
 COMMENT ON FUNCTION cortex.open_globals(plugin text) IS 'gives every other plugin''s global table again, in one order, so this plugin''s owner may reference it and its service account read it';
-
---
--- Name: FUNCTION open_globals(plugin text); Type: ACL; Schema: cortex; Owner: cortex_owner
---
 
 REVOKE ALL ON FUNCTION cortex.open_globals(plugin text) FROM PUBLIC;
 
+RESET ROLE;

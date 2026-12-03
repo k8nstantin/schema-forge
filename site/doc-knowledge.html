@@ -145,7 +145,7 @@ pre{margin:8px 0 0;background:var(--raised);border:1px solid var(--line);border-
         the passage that says so</td></tr></table></div><p>Every table is global (decision knowledge-global-tables): of no design, keyed by id, read by every plugin&#x27;s service
       account and referenced by every plugin&#x27;s owner. The dimensions (schema/knowledge/knowledge_dimensions.toml) and each
       engine&#x27;s subject kinds, traits and probes (its declaration in its package) are written by the refresher, never by
-      seeds, so the knowledge has one writer from its first row.</p><h2 id="an-engines-facts-engine_mysqls-k_-tables">An engine&#x27;s facts: engine_mysql&#x27;s k_ tables</h2><p>engine_mysql is MySQL&#x27;s knowledge base: one typed table per kind of subject (engine_mysql&#x27;s version 3), one row per
+      seeds, so the knowledge has one writer from its first row.</p><h2 id="an-engines-facts-engine_mysqls-k_-tables">An engine&#x27;s facts: engine_mysql&#x27;s k_ tables</h2><p>engine_mysql is MySQL&#x27;s knowledge base: one typed table per kind of subject (its k_ tables in schema/engine_mysql/tables), one row per
       subject per build, each naming its subject and build (knowledge.subjects, knowledge.builds), its state, the stage run
       that wrote it and its evidence, with typed columns, CHECKs and foreign keys (decision typed-core), written only by
       engine_mysql_service (decision plugin-writes). The database refuses a proven or absent fact without a harvest, a
@@ -164,10 +164,11 @@ pre{margin:8px 0 0;background:var(--raised);border:1px solid var(--line);border-
         takes and its default</td></tr></table></div><p>engine_mysql&#x27;s tables in all: 61, counted against MySQL&#x27;s own catalog by tools/mysql/catalog_map_check.py, which
       classes every table of information_schema, mysql, performance_schema and sys on 5.7, 8.0, 8.4 and 9.7
       (engines/mysql/catalog_map.toml) and checks every kind&#x27;s facts table and every trait&#x27;s column is installed. Its
-      version 1 holds 24 design tables, migration 2 adds connections, migration 3 the 30 k_ tables above, and migration 4
-      the design tables only MySQL has that the catalog needed besides: plugins, histograms, replication_channels,
-      replication_filters, replication_failover_sources and group_replication_actions (cortex version 8 lets a migration
-      register a kind of object, mysql/plugin). What every engine has is the cortex&#x27;s (version 9): an instance&#x27;s settings,
+      source (schema/engine_mysql, one file per table, no versions: decision no-migrations-ever) holds its design tables,
+      its connection, the 30 k_ tables above, and the design tables only MySQL has that the catalog needed besides:
+      plugins, histograms, replication_channels, replication_filters, replication_failover_sources and
+      group_replication_actions (a kind of object such as mysql/plugin is a row of cortex.object_kinds). What every
+      engine has is the cortex&#x27;s: an instance&#x27;s settings,
       an extract&#x27;s size and activity layers, live changes. A new release of MySQL is rows: a
       build, its subjects and their facts; only a new kind of knowledge, or a new column of what a person designs, is a
       change of the tables.</p><p>Another engine adds its own k_ tables in its namespace on the same shared machine; the rules machinery does not

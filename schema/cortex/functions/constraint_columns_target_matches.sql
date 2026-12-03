@@ -1,6 +1,4 @@
---
--- Name: constraint_columns_target_matches(); Type: FUNCTION; Schema: cortex; Owner: cortex_owner
---
+SET ROLE cortex_owner;
 
 CREATE FUNCTION cortex.constraint_columns_target_matches() RETURNS trigger
     LANGUAGE plpgsql SECURITY DEFINER
@@ -31,18 +29,8 @@ BEGIN
   RETURN NULL;
 END $$;
 
-
-ALTER FUNCTION cortex.constraint_columns_target_matches() OWNER TO cortex_owner;
-
---
--- Name: FUNCTION constraint_columns_target_matches(); Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
 COMMENT ON FUNCTION cortex.constraint_columns_target_matches() IS 'refuses, at commit, a foreign key''s column that names its target otherwise than its constraint: by id under to_object, by name under to_name, never neither; runs as the cortex''s owner, so a plugin''s account that writes the rows need read nothing more';
-
---
--- Name: FUNCTION constraint_columns_target_matches(); Type: ACL; Schema: cortex; Owner: cortex_owner
---
 
 REVOKE ALL ON FUNCTION cortex.constraint_columns_target_matches() FROM PUBLIC;
 
+RESET ROLE;

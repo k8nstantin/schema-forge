@@ -1,6 +1,4 @@
---
--- Name: notify_turn(); Type: FUNCTION; Schema: cortex; Owner: cortex_owner
---
+SET ROLE cortex_owner;
 
 CREATE FUNCTION cortex.notify_turn() RETURNS trigger
     LANGUAGE plpgsql SECURITY DEFINER
@@ -15,18 +13,8 @@ BEGIN
   RETURN NEW;
 END $$;
 
-
-ALTER FUNCTION cortex.notify_turn() OWNER TO cortex_owner;
-
---
--- Name: FUNCTION notify_turn(); Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
 COMMENT ON FUNCTION cortex.notify_turn() IS 'numbers a turn in its design''s commit order as it commits, and rings schema_forge_turns with the design and the number';
-
---
--- Name: FUNCTION notify_turn(); Type: ACL; Schema: cortex; Owner: cortex_owner
---
 
 REVOKE ALL ON FUNCTION cortex.notify_turn() FROM PUBLIC;
 
+RESET ROLE;

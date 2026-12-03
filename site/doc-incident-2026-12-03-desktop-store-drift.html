@@ -119,10 +119,12 @@ pre{margin:8px 0 0;background:var(--raised);border:1px solid var(--line);border-
         copy made at 09:02. #204 merged (b8f0795); Claude ran main&#x27;s command on a copy rebuilt from the files of 09:02
         and wrote READY.</li><li><strong>The third failure:</strong> one object, the extensions schema&#x27;s grants, =U/cortex_owner first on the store,
         cortex_owner=UC/cortex_owner first in the repository. The object list sorted each grant list by the database&#x27;s
-        collation: the owner&#x27;s server sorts by byte, the Linux image of the copy and of CI by language. The copy was
-        restored onto a Linux server with Linux&#x27;s rules, so it could not show the failure; and it was 4.5 hours old.
-        PR #205 makes the object list sort by byte on every server; test_install runs on a byte-order server and failed
-        on it first.</li><li><strong>The owner stopped the next tool</strong> Claude began on top of the upgrade path: a deployment drops everything
+        collation: the owner&#x27;s macOS server sorts its en_US.UTF-8 as ICU&#x27;s en-US does (punctuation, digits, then
+        letters), the Linux image of the copy and of CI by glibc&#x27;s rules. The copy was restored onto a Linux server with
+        Linux&#x27;s rules, so it could not show the failure; and it was 4.5 hours old. PR #205 makes the object list sort
+        by byte itself (COLLATE &quot;C&quot;), so it reads alike on every server; test_install runs on a server that sorts
+        otherwise than the lock&#x27;s and failed on it first. Claude first said the owner&#x27;s server sorts by byte; the
+        owner&#x27;s first copy run (2026-12-03, after #206) showed it sorts as ICU&#x27;s en-US, and #207 makes copies with it.</li><li><strong>The owner stopped the next tool</strong> Claude began on top of the upgrade path: a deployment drops everything
         and recreates from the source; the source holds the latest version only, with no migrations; the only data
         kept is an identified seed, and only for the time of the deployment.</li></ol><h2 id="root-cause">Root cause</h2><p>Claude built a version-control system of its own inside the one the repository already has. Git versions every
       source file; on top of it Claude added version numbers in every plugin&#x27;s card, numbered migration files over
@@ -136,7 +138,7 @@ pre{margin:8px 0 0;background:var(--raised);border:1px solid var(--line);border-
       of 2026-12-03 was such a difference. The owner kept the dba password to stop exactly this, and Claude went around
       it through the repository.</p><h2 id="what-contributed">What contributed</h2><ul><li>Ready said before the command passed on a store identical to the owner&#x27;s: first fresh containers, then a
         copy restored onto a server that sorts otherwise, then a copy 4.5 hours old.</li><li>Identical checked on the data only: roles, grants and tables compared; the server itself (its locale, how it
-        sorts, its parameters, its bootstrap superuser) not.</li><li>A message before a merge that read as ready.</li><li>Comparisons that depended on the server they ran on (sorting by the database&#x27;s collation).</li></ul><h2 id="what-held">What held</h2><ul><li>Nothing ran on the owner&#x27;s store without the owner: the dba password stayed the owner&#x27;s throughout.</li><li>Every failed run stopped at its first failing check and changed nothing after it.</li><li>The object-by-object comparison named each difference exactly, which is how each cause was found.</li></ul><h2 id="corrective-actions">Corrective actions</h2><ol><li><strong>Done, waiting for the owner&#x27;s merge:</strong> PR #205, the object list sorts by byte (COLLATE &quot;C&quot;) on every
+        sorts, its parameters, its bootstrap superuser) not.</li><li>A message before a merge that read as ready.</li><li>Comparisons that depended on the server they ran on (sorting by the database&#x27;s collation).</li></ul><h2 id="what-held">What held</h2><ul><li>Nothing ran on the owner&#x27;s store without the owner: the dba password stayed the owner&#x27;s throughout.</li><li>Every failed run stopped at its first failing check and changed nothing after it.</li><li>The object-by-object comparison named each difference exactly, which is how each cause was found.</li></ul><h2 id="corrective-actions">Corrective actions</h2><ol><li><strong>Done, waiting for the owner&#x27;s merge:</strong> PR #205, the object list sorts in byte order itself (COLLATE &quot;C&quot;) on every
         server; test_install runs on a byte-order UTF8 server.</li><li><strong>The source cleaned:</strong> each plugin&#x27;s schema defined as it is now, a file per table and a file per
         object; every migration folded in and deleted, with the six old ui tables, schema/ui/seeds/feature.sql,
         schema/version_1_frozen.sha256 and the installer&#x27;s --upgrade path. Proved: a fresh install from the cleaned

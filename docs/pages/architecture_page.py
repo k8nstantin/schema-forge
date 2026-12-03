@@ -185,7 +185,7 @@ ROLES = [("cortex_service", "the app", "designs, branches, turns, operations, th
          ("cortex_agent", "the coding agent", "the same, but designs, branches and locked versions it only reads"),
          ("cortex_reader", "the query layer", "reads everything, writes nothing"),
          ("engine_mysql_service", "the plugin", "the shared model and its own tables, for MySQL designs alone; adds operations to a turn, never opens one"),
-         ("&lt;schema&gt;_owner", "never signs in", "owns its schema and runs its migrations"),
+         ("&lt;schema&gt;_owner", "never signs in", "owns its schema, and makes its objects when the source is installed"),
          ("cortex.log_row", "a trigger", "the only writer of the log; nobody rewrites history")]
 roles_rows = "".join(f"<tr><td><code>{a}</code></td><td class=\"small\">{b}</td><td>{c}</td></tr>" for a, b, c in ROLES)
 

@@ -35,7 +35,7 @@ PG_TYPES = {"uuid": "UUID", "text": "TEXT", "integer": "INTEGER", "bigint": "BIG
 def installed():
     """The installed schema whole, from the committed dump of a fresh install (schema/dump/schema_forge.sql, written by
     tools/local/installed_schema_lock.py): every table, its columns in order with their types, defaults and comments, its
-    checks, keys and references, as the database has them, migrations included."""
+    checks, keys and references, as the database has them."""
     text = open(f"{REPO}/schema/dump/schema_forge.sql", encoding="utf-8").read()
     unq = lambda s: s.replace("''", "'")
     out = {}

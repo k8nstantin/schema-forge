@@ -1,6 +1,4 @@
---
--- Name: check_connection_not_read(); Type: FUNCTION; Schema: cortex; Owner: cortex_owner
---
+SET ROLE cortex_owner;
 
 CREATE FUNCTION cortex.check_connection_not_read() RETURNS trigger
     LANGUAGE plpgsql SECURITY DEFINER
@@ -15,18 +13,8 @@ BEGIN
   RETURN OLD;
 END $$;
 
-
-ALTER FUNCTION cortex.check_connection_not_read() OWNER TO cortex_owner;
-
---
--- Name: FUNCTION check_connection_not_read(); Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
 COMMENT ON FUNCTION cortex.check_connection_not_read() IS 'refuses to remove a connection while a read of it runs, naming the read: runs as the cortex''s owner, since the engine''s account that removes a connection may not read the reads';
-
---
--- Name: FUNCTION check_connection_not_read(); Type: ACL; Schema: cortex; Owner: cortex_owner
---
 
 REVOKE ALL ON FUNCTION cortex.check_connection_not_read() FROM PUBLIC;
 
+RESET ROLE;

@@ -21,11 +21,6 @@ WITH ns AS (
                    'settings ' || coalesce((SELECT string_agg(c, ',' ORDER BY c COLLATE "C") FROM pg_db_role_setting s, unnest(s.setconfig) c WHERE s.setdatabase = d.oid AND s.setrole = 0), '-'))
     FROM pg_database d WHERE d.datname = current_database()
   UNION ALL
-  -- the server's default databases, closed to PUBLIC by the installer (their owners differ from server to server, so
-  -- only PUBLIC's right to connect is compared)
-  SELECT 'database-access', d.datname::text, 'public may connect ' || has_database_privilege('public', d.oid, 'CONNECT')
-    FROM pg_database d WHERE d.datname IN ('postgres', 'template1')
-  UNION ALL
   -- every role an install makes: what it may do, and whose member it is
   SELECT 'role', r.rolname::text,
          concat_ws(' | ', 'login ' || r.rolcanlogin, 'super ' || r.rolsuper, 'inherit ' || r.rolinherit, 'createrole ' || r.rolcreaterole,

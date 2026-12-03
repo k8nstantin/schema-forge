@@ -1,6 +1,4 @@
---
--- Name: check_operation(); Type: FUNCTION; Schema: cortex; Owner: cortex_owner
---
+SET ROLE cortex_owner;
 
 CREATE FUNCTION cortex.check_operation() RETURNS trigger
     LANGUAGE plpgsql SECURITY DEFINER
@@ -16,18 +14,8 @@ BEGIN
   RETURN NEW;
 END $$;
 
-
-ALTER FUNCTION cortex.check_operation() OWNER TO cortex_owner;
-
---
--- Name: FUNCTION check_operation(); Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
 COMMENT ON FUNCTION cortex.check_operation() IS 'refuses an operation on a turn that is not open (decision turn-lease): runs as the cortex''s owner, since a plugin''s account may not read the turns';
-
---
--- Name: FUNCTION check_operation(); Type: ACL; Schema: cortex; Owner: cortex_owner
---
 
 REVOKE ALL ON FUNCTION cortex.check_operation() FROM PUBLIC;
 
+RESET ROLE;

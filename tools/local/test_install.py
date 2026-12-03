@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Proves tools/local/schema_forge_install.py the way the DBA runs it, on a PostgreSQL 18 server in a container signed
-into with a password, sorting text by byte as the owner's store does:
+into with a password, its server sorting text by byte (locale C), unlike the owner's store (which sorts as ICU's en-US
+does), so the install's checks are proved to sort for themselves:
 
   1. on a server without pgvector it stops before anything changes, naming the extension
   2. over an earlier install, without --fresh, it stops naming --fresh and changes nothing; run by a user who is not a
@@ -50,7 +51,9 @@ def started(name):
 
 def main():
     name, port, password = f"sf-install-{os.getpid()}", free_port(), secrets.token_urlsafe(24)
-    # a server that sorts text by byte, as the owner's desktop store does, while the lock is built on one that sorts by
+    # a server whose sorting differs from the lock's (the lock is built on the Linux image's en_US.utf8; this one sorts
+    # by byte, and the owner's macOS store as ICU's en-US does): the comparison sorts in byte order itself (COLLATE "C"),
+    # so every server reads alike; this one proves it on a server that sorts otherwise than the lock's, while the lock is built on one that sorts by
     # language (the Linux image's en_US.utf8): every comparison must read the same on both
     r = docker("run", "-d", "--name", name, "-p", f"127.0.0.1:{port}:5432", "-e", f"POSTGRES_PASSWORD={password}",
                "-e", "POSTGRES_INITDB_ARGS=--locale=C --encoding=UTF8", IMAGE)

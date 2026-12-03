@@ -49,7 +49,7 @@ def check(store, card):
     lines.append(f"roles: {roles}; {ns} owned by {owner}")
     if roles != f"{ns}_owner:false {ns}_service:true" or owner != f"{ns}_owner":
         bad.append(f"roles or owner wrong: {roles}, owned by {owner}")
-    # its rights on the cortex: the model read, never written (cortex version 2's feature)
+    # its rights on the cortex: the model read, never written (a feature's, decision database-roles)
     writes = store.value(f"""SELECT coalesce(string_agg(t, ' '), '') FROM unnest(ARRAY{list(MODEL)}) t
         WHERE has_table_privilege('{ns}_service', 'cortex.' || t, 'INSERT') OR has_table_privilege('{ns}_service', 'cortex.' || t, 'UPDATE')
            OR has_table_privilege('{ns}_service', 'cortex.' || t, 'DELETE') OR NOT has_table_privilege('{ns}_service', 'cortex.' || t, 'SELECT')""")

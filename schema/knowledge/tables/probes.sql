@@ -1,6 +1,6 @@
---
--- Name: probes; Type: TABLE; Schema: knowledge; Owner: knowledge_owner
---
+-- knowledge.probes: the table whole, made as its owner, every key inline; no ALTER but row security, which
+-- CREATE TABLE cannot turn on (decision no-migrations-ever: every deployment drops and recreates it from this file)
+SET ROLE knowledge_owner;
 
 CREATE TABLE knowledge.probes (
     id uuid DEFAULT uuidv7() NOT NULL,
@@ -15,98 +15,28 @@ CREATE TABLE knowledge.probes (
     CONSTRAINT probes_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT probes_key_check CHECK ((key ~ '^[a-z][a-z0-9_.]*$'::text)),
     CONSTRAINT probes_refused_means_check CHECK ((length(refused_means) >= 1)),
-    CONSTRAINT probes_statements_check CHECK ((length(statements) >= 1))
+    CONSTRAINT probes_statements_check CHECK ((length(statements) >= 1)),
+    CONSTRAINT probes_key_key UNIQUE (key),
+    CONSTRAINT probes_kind_aspect_key UNIQUE (kind, aspect),
+    CONSTRAINT probes_pkey PRIMARY KEY (id),
+    CONSTRAINT probes_kind_fkey FOREIGN KEY (kind) REFERENCES knowledge.subject_kinds(id)
 );
-
-
-ALTER TABLE knowledge.probes OWNER TO knowledge_owner;
-
---
--- Name: TABLE probes; Type: COMMENT; Schema: knowledge; Owner: knowledge_owner
---
 
 COMMENT ON TABLE knowledge.probes IS 'one test the refresher runs on every build, kept as data: its statements, the subject it tests, and what each outcome means, so a fact a catalog cannot state is proven on the server itself.';
 
---
--- Name: COLUMN probes.id; Type: COMMENT; Schema: knowledge; Owner: knowledge_owner
---
-
 COMMENT ON COLUMN knowledge.probes.id IS 'a UUIDv7 made with its row';
-
---
--- Name: COLUMN probes.key; Type: COMMENT; Schema: knowledge; Owner: knowledge_owner
---
 
 COMMENT ON COLUMN knowledge.probes.key IS 'as tools name it (variable.set_global, keyword.reserved)';
 
---
--- Name: COLUMN probes.kind; Type: COMMENT; Schema: knowledge; Owner: knowledge_owner
---
-
 COMMENT ON COLUMN knowledge.probes.kind IS 'the kind of subject it tests';
-
---
--- Name: COLUMN probes.aspect; Type: COMMENT; Schema: knowledge; Owner: knowledge_owner
---
 
 COMMENT ON COLUMN knowledge.probes.aspect IS 'what of the subject it tests (settable_global, reserved)';
 
---
--- Name: COLUMN probes.statements; Type: COMMENT; Schema: knowledge; Owner: knowledge_owner
---
-
 COMMENT ON COLUMN knowledge.probes.statements IS 'the statements it sends, {subject} standing for the subject''s name (SET GLOBAL {subject} = @@GLOBAL.{subject};)';
-
---
--- Name: COLUMN probes.accepted_means; Type: COMMENT; Schema: knowledge; Owner: knowledge_owner
---
 
 COMMENT ON COLUMN knowledge.probes.accepted_means IS 'what it proves when the server accepts it';
 
---
--- Name: COLUMN probes.refused_means; Type: COMMENT; Schema: knowledge; Owner: knowledge_owner
---
-
 COMMENT ON COLUMN knowledge.probes.refused_means IS 'what it proves when the server refuses it';
-
---
--- Data for Name: probes; Type: TABLE DATA; Schema: knowledge; Owner: knowledge_owner
---
-
-COPY knowledge.probes (id, key, kind, aspect, statements, accepted_means, refused_means) FROM stdin;
-\.
-
---
--- Name: probes probes_key_key; Type: CONSTRAINT; Schema: knowledge; Owner: knowledge_owner
---
-
-ALTER TABLE ONLY knowledge.probes
-    ADD CONSTRAINT probes_key_key UNIQUE (key);
-
---
--- Name: probes probes_kind_aspect_key; Type: CONSTRAINT; Schema: knowledge; Owner: knowledge_owner
---
-
-ALTER TABLE ONLY knowledge.probes
-    ADD CONSTRAINT probes_kind_aspect_key UNIQUE (kind, aspect);
-
---
--- Name: probes probes_pkey; Type: CONSTRAINT; Schema: knowledge; Owner: knowledge_owner
---
-
-ALTER TABLE ONLY knowledge.probes
-    ADD CONSTRAINT probes_pkey PRIMARY KEY (id);
-
---
--- Name: probes probes_kind_fkey; Type: FK CONSTRAINT; Schema: knowledge; Owner: knowledge_owner
---
-
-ALTER TABLE ONLY knowledge.probes
-    ADD CONSTRAINT probes_kind_fkey FOREIGN KEY (kind) REFERENCES knowledge.subject_kinds(id);
-
---
--- Name: TABLE probes; Type: ACL; Schema: knowledge; Owner: knowledge_owner
---
 
 GRANT SELECT ON TABLE knowledge.probes TO cortex_service;
 GRANT SELECT ON TABLE knowledge.probes TO cortex_agent;
@@ -133,3 +63,4 @@ SET SESSION AUTHORIZATION cortex_owner;
 GRANT SELECT ON TABLE knowledge.probes TO engine_mysql_service;
 RESET SESSION AUTHORIZATION;
 
+RESET ROLE;

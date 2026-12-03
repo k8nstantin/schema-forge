@@ -42,7 +42,7 @@ install it, prove it and fill its knowledge:
 
 - **The store's schema, whole.** The `schema_forge` database in PostgreSQL 18 with pgvector: the cortex (what every
   engine shares), `engine_mysql` (61 tables: MySQL's design and its knowledge), `knowledge`, `insight` and `ui`, 129
-  tables and 4,199 objects, every column commented in the database (checked at install), every change of a design
+  tables and 4,411 objects, every column commented in the database (checked at install), every change of a design
   logged and undoable (the cortex's history proof).
 - **A store that always matches the repository.** The source (`schema/`) is the schema as it is now, one file per
   table and per function, loaded in the order `schema/schema_load_order.txt` gives; git is its only history, and there are no
@@ -52,7 +52,33 @@ install it, prove it and fill its knowledge:
   to a container copy of that store: `tools/local/schema_update.py` dumps the seed (`schema/deployment_seed.toml`, the only
   data kept), erases everything and verifies the server bare, installs the source, loads the seed back, then copies the store into a new
   container and proves it identical to the tested copy in every way (server, parameters, locale and sorting, roles,
-  schema, objects, rows), each run logged whole (`tools/local/test_schema_update.py` proves the circle, three times).
+  schema, objects, rows), each run logged whole: the circle of trust, spec to source to container to the owner's store
+  to container, compared with the source and the spec, run once, sequentially, end to end
+  (`tools/local/test_schema_update.py` proves it on containers). Schema QA (`tools/local/schema_consistency_check.py`:
+  keys and indexes, data types, naming, design, security, integrity and the source, 28 checks scored per category)
+  gates the circle at four points: the source in a container of its own before any copy, the tested copy before the
+  owner's store, the copy taken after it, and the owner's store at the end. A finding is fixed in the spec and the
+  source, or accepted by the owner, with its reason and its decision, in `schema/schema_consistency_accepted.toml`
+  (`tools/local/test_schema_consistency_check.py` proves every check on planted defects). Beside it at every gate,
+  `tools/local/spec_product_check.py` checks the product against the spec's decisions, each check named by its
+  decision (`tools/local/test_spec_product_check.py` breaks one thing per decision and proves each is named).
+
+  ```mermaid
+  flowchart TD
+    spec[1 · the spec<br/>specs/spec_root.xml: the decisions] --> source[2 · the source<br/>schema/: definitions, no ALTER]
+    source --> qa1{3 · QA of the source<br/>in a container of its own:<br/>28 checks + the spec's decisions}
+    qa1 -->|pass| before[4 · sf-store-before<br/>a copy of the owner's store, proved identical]
+    before --> tested[5 · sf-store-tested<br/>seed kept · erased · bare · source installed · drift 0]
+    tested --> qa2{6 · QA of the tested copy<br/>as its own reader}
+    qa2 -->|pass| local[7 · the owner's store<br/>proved still before · drop typed · the same deploy]
+    local --> after[8 · sf-store-after<br/>a fresh dump of the store, identical to tested;<br/>before against after: exactly the change tested]
+    after --> qa3{9 · QA of the copy and of the store<br/>28 checks + the spec's decisions}
+    qa3 -->|pass| next([after becomes before<br/>for the next change])
+    qa1 -->|a finding| fix[fix the spec · fix the source<br/>or the owner accepts it by a decision]
+    qa2 -->|a finding| fix
+    qa3 -->|a finding| fix
+    fix --> spec
+  ```
 - **The schema designed from its two structures.** The source, MySQL itself: every catalog table of 5.7, 8.0, 8.4
   and 9.7 (360) is classed in `engines/mysql/catalog_map.toml`, and `tools/mysql/catalog_map_check.py` proves
   engine_mysql holds all of it (61 tables). The destination, the locked screens: every element of the 19 screens is
@@ -421,16 +447,17 @@ The 2,608-object design opens and draws in about a fifth of a second, and no fra
 17 ms. The same proofs pass on the owner's own production schema, also of 2,608 objects, which opens and draws in
 about 0.8 seconds. Relations: every procedure, function, trigger,
 event and view is read for what it calls, reads, writes, makes, changes and drops, each fact with its line and
-statement, into `insight`, an owner whose rows are worked out from the design and never logged (the cortex's version
-5); on the samples, a procedure shows the table it writes with the statement that writes it, and the impact chart of
+statement, into `insight`, an owner whose rows are worked out from the design and never logged; on the samples, a procedure shows the table it writes with the statement that writes it, and the impact chart of
 a table shows the procedure, function, triggers and view that reach it.
 
 What is on main today is the store, installed and proven in containers, with no app on it yet:
 
 ```
 python3 tools/local/schema_forge_install.py              # a store on a PostgreSQL 18 server with pgvector
+python3 tools/local/schema_consistency_check.py --source # schema QA of the source, in a container of its own
 python3 tools/local/schema_update.py --test              # after a merge, Claude: deployed to a copy of the store
 python3 tools/local/schema_update.py                     # then the owner: deployed to the store, its copy compared
+python3 tools/local/schema_update.py --verify            # the owner, any time: a fresh dump of the store against before, QA, the spec
 python3 tools/cortex/cortex_proofs.py                    # every cortex proof, in fresh containers
 python3 tools/knowledge/knowledge_refresh_proof.py       # the knowledge harvested from MySQL 5.7 and 8.0, twice, and stored
 ```

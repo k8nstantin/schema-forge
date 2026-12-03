@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
-"""The schema deployment (the owner, 2026-12-03): spec → source → container → the owner's local store → container →
-spec; the same steps on the container and on the store. A deployment does not migrate a store: it dumps the seed
+"""The schema deployment, the circle of trust (the owner, 2026-12-03): spec → source → container → the owner's local
+store → container → compared with the source and the spec; the same steps on the container and on the store. A deployment does not migrate a store: it dumps the seed
 (schema/deployment_seed.toml, the only data kept), erases everything but the server's own superuser and dba and
 verifies the server bare, installs the source, loads the seed back, checks the store against the repository object by
-object, and ends with the spec against the schema (tools/spec_schema_check.py). Three containers roll, each an exact
-copy of a store:
+object, and ends with the spec against the schema (tools/spec_schema_check.py). The same deep QA gates the circle at
+four points, the schema QA (tools/local/schema_consistency_check.py) and the product against the spec
+(tools/local/spec_product_check.py) each time: the source, installed into a container of its own, before any copy is
+made; the tested copy before the owner's store is touched; the copy taken after it; the owner's store at the end. A
+finding is fixed in the spec and the source, or accepted by the owner, with its reason and its decision, in
+schema/schema_consistency_accepted.toml.
+Three containers roll, each an exact copy of a store:
 
   before  the local store as it is now, copied from it and proved identical
   tested  before, copied again, deployed to, every check run on it
@@ -29,10 +34,13 @@ seed or a deployment writes.
   python3 tools/local/schema_update.py --copy     the owner: the local store copied into before afresh (reads the
                                                   store only, applies nothing); tested and after dropped
   python3 tools/local/schema_update.py --status   the containers, their ports and what each was made from
+  python3 tools/local/schema_update.py --verify   the owner, any time: a fresh dump of the local store into after,
+                                                  compared with before in every way, then after's schema QA and
+                                                  the spec; deploys nothing, keeps both containers
 
 For its proof only (tools/local/test_schema_update.py): --local-host H --local-port P (another store as the local
 one, its dba password from SF_LOCAL_PASSWORD, SF_CONFIRM=DROP for its install), --state DIR, --prefix NAME,
---accounts-file FILE, --seed FILE, --any-branch.
+--accounts-file FILE, --seed FILE, --any-branch, --qa-accepted FILE (the schema QA's accepted findings from FILE).
 The containers' dba passwords and the state live in ~/schema-forge-lab-private/schema-update/ (mode 600); every run's
 log, every difference whole and every store's fingerprint, in its logs/ folder.
 """
@@ -78,14 +86,19 @@ def free_port():
 
 # what may differ between a store and its copy, named in every report: the connection, the file places of each server,
 # and the operating system it runs on
+# the extensions the schema uses (schema/extensions/<name>.sql): each available on both at the same version, or the
+# comparison fails; any other is the system's packaging, named
+SCHEMA_EXTENSIONS = {f[:-4] for f in os.listdir(os.path.join(os.path.dirname(os.path.dirname(HERE)), "schema", "extensions"))
+                     if f.endswith(".sql") and f != "schema.sql"} | {"plpgsql"}
 PLACES = {"data_directory", "config_file", "hba_file", "ident_file", "external_pid_file", "unix_socket_directories",
           "port", "listen_addresses"}
 
 # the server: its version, every parameter, every database, every role, how it sorts; one line each, "section|key|value"
 SERVER_SQL = r"""
-SELECT 'version|server|' || current_setting('server_version')
+SELECT 'version|server|' || current_setting('server_version_num')
 UNION ALL SELECT 'platform|version()|' || version()
 UNION ALL SELECT 'setting|' || name || '|' || coalesce(setting, '') FROM pg_settings
+UNION ALL SELECT 'setting-context|' || name || '|' || context FROM pg_settings
 UNION ALL SELECT 'available|' || name || '|' || coalesce(default_version, '-') FROM pg_available_extensions
 UNION ALL SELECT 'collations|' || collprovider::text || '|' || count(*) FROM pg_collation GROUP BY collprovider
 UNION ALL SELECT 'database|' || d.datname || '|' || concat_ws(' ', 'owner=' || d.datdba::regrole::text, 'encoding=' || pg_encoding_to_char(d.encoding),
@@ -154,6 +167,20 @@ def log(line):
 def say(line):
     print(line, flush=True)
     log(line)
+
+
+def schema_qa(where, extra):
+    """The same deep QA at every gate of the circle of trust, the source's or a store's, each output in the log: the
+    schema QA (tools/local/schema_consistency_check.py, 28 checks) and the product against the spec
+    (tools/local/spec_product_check.py, the spec's decisions); True when both pass."""
+    say(f"== schema QA of {where} (tools/local/schema_consistency_check.py)")
+    cmd = [sys.executable, os.path.join(HERE, "schema_consistency_check.py"), *extra]
+    if arg("--qa-accepted", None):
+        cmd += ["--accepted", arg("--qa-accepted", None)]
+    qa_ok = program(cmd, dict(os.environ)) == 0
+    say(f"== {where} against the spec (tools/local/spec_product_check.py)")
+    spec_ok = program([sys.executable, os.path.join(HERE, "spec_product_check.py"), *extra], dict(os.environ)) == 0
+    return qa_ok and spec_ok
 
 
 def program(cmd, env):
@@ -244,6 +271,12 @@ def compare(a, b, a_name, b_name, fresh=False):
                     if not l.startswith(("---", "+++"))]
         elif section == "setting" and name in PLACES:
             named.append(f"place  {line}")
+        elif section == "setting" and "internal" in (a.get(("setting-context", name)), b.get(("setting-context", name))):
+            named.append(f"system {line} (fixed when PostgreSQL was built or the server started: no one can set it)")
+        elif section == "setting-context":
+            continue  # a setting's context is how it may be set, compared through the setting itself
+        elif section == "available" and name not in SCHEMA_EXTENSIONS:
+            named.append(f"system {line} (an extension the schema does not use, packaged by the system or not)")
         elif section in ("platform", "collations"):
             named.append(f"system {line}")
         elif section == "password" and name == "dba":
@@ -254,7 +287,10 @@ def compare(a, b, a_name, b_name, fresh=False):
             named.append(f"time   rows {name}: the same rows but for when they were written (their timestamp columns)")
         elif section == "rows" and fresh and x and y and (x.split()[0], x.split()[3]) == (y.split()[0], y.split()[3]):
             named.append(f"ids    rows {name}: the same rows but for the ids and times each install makes (compared by name in the object list)")
-        elif section == "database" and x and y and locale_only(x, y) and a.get(("sorts", "text")) == b.get(("sorts", "text")):
+        # a locale's name may differ only between two systems (the owner's macOS and the image's Linux) that sort alike;
+        # two copies on one system are made with the same locale, or they differ
+        elif (section == "database" and x and y and locale_only(x, y) and a.get(("sorts", "text")) == b.get(("sorts", "text"))
+              and a.get(("platform", "version()")) != b.get(("platform", "version()"))):
             named.append(f"locale database {name}: {a_name} {locale_of(x)}, {b_name} {locale_of(y)}: the same sorting, proved on the same strings "
                          "(a libc locale's name sorts by other rules on Linux than on macOS)")
         elif section == "database-acl":
@@ -264,7 +300,7 @@ def compare(a, b, a_name, b_name, fresh=False):
     return differ + dump, named
 
 
-LOCALE_KEYS = ("collate", "ctype", "locale")
+LOCALE_KEYS = ("provider", "collate", "ctype", "locale")
 
 
 def _fields(line):
@@ -308,17 +344,30 @@ def wait_ready(name, boot):
     raise SystemExit(f"FAIL  container {name} did not become ready")
 
 
-def initdb_args(fp):
-    """initdb's arguments for a server made as the store's: its encoding and locale. A libc locale's name may sort by
-    other rules on Linux than on the store's macOS, so a libc store is made with C; the sorting compared after decides."""
+def initdb_candidates(fp):
+    """initdb's arguments a server made as the store's may take, in the order they are tried: its encoding, and the
+    locales that may sort as the store's does. macOS's libc sorts a language's locale (en_US.UTF-8) as ICU's collation
+    of that language does, which Linux's libc does not (tools/local/server_match_check.py's step 4 shows them side by
+    side), so a libc store other than C tries ICU's for its language first (the libc name kept), then the libc name
+    itself, then C; the copy keeps the first whose server sorts the probe exactly as the store does."""
     t = dict(kv.split("=", 1) for kv in fp[("database", "template1")].split(" "))
+    enc = f"--encoding={t['encoding']}"
+    # a builtin or ICU store (a copy is one) keeps its own collate and ctype: a copy of a copy is made as the copy was
     if t["provider"] == "b":
-        loc = f"--locale-provider=builtin --builtin-locale={t['locale']} --locale=C"
-    elif t["provider"] == "i":
-        loc = f"--locale-provider=icu --icu-locale={t['locale']} --locale=C"
-    else:
-        loc = "--locale=C"
-    return f"--encoding={t['encoding']} {loc}"
+        return [f"{enc} --locale-provider=builtin --builtin-locale={t['locale']} --locale={t['collate']}"]
+    if t["provider"] == "i":
+        return [f"{enc} --locale-provider=icu --icu-locale={t['locale']} --locale={t['collate']}"]
+    if t["collate"] in ("C", "POSIX"):
+        return [f"{enc} --locale=C"]
+    language = t["collate"].split(".")[0].replace("_", "-")
+    return [f"{enc} --locale-provider=icu --icu-locale={language} --locale={t['collate']}", f"{enc} --locale={t['collate']}", f"{enc} --locale=C"]
+
+
+def sorts_in(name, boot):
+    """How a container's server sorts the probe, under its own default collation."""
+    q = ("SELECT string_agg(s, ' ' ORDER BY s) FROM (VALUES ('=U/a'), ('a=UC/a'), ('_x'), ('X'), ('x'), ('a_b'), ('ab'), ('a-c'), ('B'), ('é'), ('e'), "
+         "('1'), ('Z'), ('z')) v(s);")
+    return docker("exec", "-i", name, "psql", "-X", "-At", "-U", boot, "-d", "postgres", stdin=q).stdout.strip()
 
 
 def copy(source, which, state):
@@ -334,13 +383,22 @@ def copy(source, which, state):
             r = run(cmd, source)
             if r.returncode:
                 raise SystemExit(f"FAIL  copying {what} from {source['name']}: {r.stderr.strip()[:400]}: nothing changed")
-        docker("rm", "-f", "-v", name)
         boot_pw = secrets.token_urlsafe(24)
-        r = docker("run", "-d", "--name", name, "-p", f"127.0.0.1:{port}:5432", "-e", f"POSTGRES_USER={boot}", "-e", f"POSTGRES_PASSWORD={boot_pw}",
-                   "-e", "POSTGRES_DB=postgres", "-e", f"POSTGRES_INITDB_ARGS={initdb_args(fp)}", IMAGE)
-        if r.returncode:
-            raise SystemExit(f"FAIL  docker run {name}: {r.stderr.strip()}")
-        wait_ready(name, boot)
+        want, tried = fp.get(("sorts", "text")), []
+        for args in initdb_candidates(fp):
+            docker("rm", "-f", "-v", name)
+            r = docker("run", "-d", "--name", name, "-p", f"127.0.0.1:{port}:5432", "-e", f"POSTGRES_USER={boot}", "-e", f"POSTGRES_PASSWORD={boot_pw}",
+                       "-e", "POSTGRES_DB=postgres", "-e", f"POSTGRES_INITDB_ARGS={args}", IMAGE)
+            if r.returncode:
+                raise SystemExit(f"FAIL  docker run {name}: {r.stderr.strip()}")
+            wait_ready(name, boot)
+            got = sorts_in(name, boot)
+            tried.append(f"{args}: {got}")
+            if got == want:
+                say(f"  the server made with {args}: it sorts as {source['name']} does ({got})")
+                break
+        else:
+            raise SystemExit(f"FAIL  no locale the image has sorts as {source['name']} does ({want}); tried: " + "; ".join(tried))
         # the roles made in the order the source made them; the bootstrap superuser's own line last, since it may close
         # its login (the steps after it sign in as dba)
         order = fp[("role-order", "made")].split(",")
@@ -354,7 +412,9 @@ def copy(source, which, state):
             raise SystemExit(f"FAIL  making the roles in {name}: {out.stderr.strip()[:400]}")
         dba_pw = secrets.token_urlsafe(24)
         sql_dba = lambda sql, db="postgres": docker("exec", "-i", name, "psql", "-X", "-U", "dba", "-d", db, "-q", "-v", "ON_ERROR_STOP=1", stdin=sql)
-        out = sql_dba("\n".join(own) + f"\nALTER ROLE dba PASSWORD '{dba_pw}';\n")
+        # the bootstrap superuser with no password where the source's has none (the image gives it one to start)
+        boot_none = f"\nALTER ROLE \"{boot}\" PASSWORD NULL;" if fp.get(("password", boot)) == "-" else ""
+        out = sql_dba("\n".join(own) + boot_none + f"\nALTER ROLE dba PASSWORD '{dba_pw}';\n")
         if out.returncode:
             raise SystemExit(f"FAIL  the bootstrap superuser's and dba's settings in {name}: {out.stderr.strip()[:400]}")
         # schema_forge made with the server's own locale (the dump names the source's by its own name), then restored
@@ -369,6 +429,13 @@ def copy(source, which, state):
         out = sql_dba(made[0])
         if out.returncode:
             raise SystemExit(f"FAIL  restoring schema_forge into {name}: {out.stderr.strip()[:400]}")
+        # the default databases owned as the source's are (the owner's are dba's, the image's its superuser's)
+        for (section, db), line in fp.items():
+            if section == "database" and db in ("postgres", "template0", "template1"):
+                owner = dict(kv.split("=", 1) for kv in line.split(" ") if "=" in kv)["owner"]
+                out = sql_dba(f'ALTER DATABASE {db} OWNER TO "{owner}";')
+                if out.returncode:
+                    raise SystemExit(f"FAIL  the owner of database {db} in {name}: {out.stderr.strip()[:300]}")
         # every database's grants as the source holds them, in their order
         for (section, db), acl in fp.items():
             if section == "database-acl" and db in ("postgres", "template1", "template0", "schema_forge"):
@@ -379,17 +446,22 @@ def copy(source, which, state):
         server = {"name": name, "host": "127.0.0.1", "port": port, "user": "dba", "password": dba_pw}
         # every parameter the source has, set where the copy's differs, then the server restarted to take them
         mine = {k: v for k, v in fingerprint_settings(server).items()}
-        sets = []
+        sets, refused = [], []
         for (section, key), value in fp.items():
             if section == "setting" and key not in PLACES and mine.get(key, (None,))[0] != value and mine.get(key, (None, "internal"))[1] != "internal":
-                sets.append(f"ALTER SYSTEM SET \"{key}\" TO '{value.replace(chr(39), chr(39) * 2)}';")
+                # one at a time: a setting this server refuses is named, and the comparison after fails on it by name
+                out = sql_dba(f"ALTER SYSTEM SET \"{key}\" TO '{value.replace(chr(39), chr(39) * 2)}';\n")
+                if out.returncode:
+                    refused.append(f"{key} = {value}: {out.stderr.strip().splitlines()[0] if out.stderr.strip() else 'refused'}")
+                else:
+                    sets.append(key)
         if sets:
-            out = sql_dba("\n".join(sets) + "\n")
-            if out.returncode:
-                raise SystemExit(f"FAIL  the parameters of {name}: {out.stderr.strip()[:400]}")
             docker("restart", name)
             wait_ready_dba(server)
-        say(f"  made: {len(order)} roles in the source's order, schema_forge restored, {len(sets)} parameters set as the source's")
+        for r in refused:
+            say(f"  FAIL  the copy's server refuses a setting of the source: {r}")
+        say(f"  made: {len(order)} roles in the source's order, schema_forge restored, {len(sets)} parameters set as the source's"
+            + (f", {len(refused)} refused" if refused else "") + (f" ({', '.join(sets)})" if sets else ""))
     finally:
         shutil.rmtree(work, ignore_errors=True)
     # the copy's accounts file is the source's: the service accounts' passwords are the same
@@ -508,9 +580,10 @@ BARE_DATABASES = {"postgres", "template0", "template1"}
 
 
 def erase(server):
-    """Everything the server holds beyond what initdb made, erased: schema_forge, and every role but the server's own
-    superuser (oid 10) and dba, what each owns or was granted going with it; the default databases' grants put back as
-    initdb makes them. A database the server holds beyond those is never dropped: erase stops naming it."""
+    """What the deployment owns, erased: schema_forge, and every role but the server's own superuser (oid 10) and dba,
+    what each owns or was granted going with it. The server's default databases (postgres, template0, template1) are
+    never touched: they are the server's, as its install made them. A database the server holds beyond those is never
+    dropped: erase stops naming it."""
     other = [d for d in psql(server, "SELECT datname FROM pg_database ORDER BY 1;", db="postgres").split() if d not in BARE_DATABASES | {"schema_forge"}]
     if other:
         raise SystemExit(f"FAIL  {server['name']} holds databases this deployment does not own ({', '.join(other)}): nothing erased; move them off this server first")
@@ -520,14 +593,12 @@ def erase(server):
         for d in ("postgres", "template1"):
             psql(server, f'DROP OWNED BY "{r}" CASCADE;', db=d)
         psql(server, f'DROP ROLE "{r}";', db="postgres")
-    # initdb leaves a database's grants unset (NULL: PUBLIC may connect and make temporary tables), so they are unset
-    psql(server, "UPDATE pg_database SET datacl = NULL WHERE datname IN ('postgres', 'template1');", db="postgres")
-    say(f"  erased: schema_forge and {len(roles)} roles ({', '.join(roles) or 'none'}); the default databases' grants as initdb makes them")
+    say(f"  erased: schema_forge and {len(roles)} roles ({', '.join(roles) or 'none'}); the default databases untouched")
 
 
 def verify_bare(server):
-    """The server as initdb made it, plus dba: its own superuser and dba the only roles, postgres, template0 and
-    template1 the only databases; each listed in the log."""
+    """Nothing of the deployment's left: the server's own superuser and dba the only roles, its default databases the
+    only databases (as its install made them, never touched); each listed in the log."""
     roles = psql(server, "SELECT string_agg(rolname, ' ' ORDER BY oid) FROM pg_roles WHERE rolname !~ '^pg_';", db="postgres").split()
     boot = psql(server, "SELECT rolname FROM pg_authid WHERE oid = 10;", db="postgres").strip()
     dbs = set(psql(server, "SELECT datname FROM pg_database;", db="postgres").split())
@@ -537,14 +608,20 @@ def verify_bare(server):
         raise SystemExit(f"FAIL  {server['name']} is not bare after the erase: nothing installed")
 
 
+def confirm_drop(ask=getpass.getpass):
+    """The owner's go for the erase: read without echo, so a password typed here by mistake is never shown; drop
+    alone goes on."""
+    return ask("type drop to go on (not shown): ").strip().upper() == "DROP"
+
+
 def apply(server, confirm):
     """The deployment on a store, step by step, each logged: the seed dumped; everything erased and the server verified
     bare; the source installed whole; the seed loaded; the store checked against the repository."""
     say(f"== deploying the source to {server['name']}: the seed kept, everything else erased and made afresh")
     if not confirm:
         say(f"  everything on {server['name']} but its own superuser and dba is erased, schema_forge with it (the seed is dumped first)")
-        if input("type drop to go on: ").strip().upper() != "DROP":
-            raise SystemExit("nothing dropped")
+        if not confirm_drop():
+            raise SystemExit("nothing dropped: the answer was not drop")
     seed = os.path.join(STATE_DIR, f"seed-{secrets.token_hex(4)}.sql")
     had_store = psql(server, "SELECT count(*) FROM pg_database WHERE datname = 'schema_forge';", db="postgres").strip() == "1"
     counts = seed_dump(server, seed) if had_store else {}
@@ -628,9 +705,17 @@ def main():
         before = container(state, "before")
         if not before:
             raise SystemExit("FAIL  no before container: the owner's first run of python3 tools/local/schema_update.py makes it")
+        # the circle's first gate: the source itself, installed into a container of its own, before any copy is made
+        if not schema_qa("the source", ["--source"]):
+            raise SystemExit("FAIL  the source has schema QA findings open: nothing copied, nothing deployed. Fix the source, or the owner "
+                             "accepts a finding, with its reason, in schema/schema_consistency_accepted.toml")
         drop(state, "tested")
         tested = copy(before, "tested", state)
         apply(tested, confirm=True)
+        # the second gate: the tested copy, as its own reader, before the owner's store is touched
+        t = state["tested"]
+        if not schema_qa(t["name"], ["--host", "127.0.0.1", "--port", str(t["port"]), "--accounts-file", t["accounts"]]):
+            raise SystemExit(f"FAIL  {t['name']} has schema QA findings open: it is not marked tested, the owner's run refuses to deploy")
         state["tested"].update(applied=True, commit=head)
         save_state(state)
         say(f"pass  tested: before with the change of {head[:7]} applied, every check passed; the owner may run python3 tools/local/schema_update.py")
@@ -638,7 +723,32 @@ def main():
     head = on_main_clean()
     local = local_store()
     before = container(state, "before")
+    if "--verify" in ARGS:
+        # the owner's check, any time, deploying nothing: a fresh dump of the local store into after, compared with
+        # before in every way, then after read by the same deep QA and against the spec; both containers kept
+        if not before:
+            raise SystemExit("FAIL  no before container to compare with: the owner's first run of python3 tools/local/schema_update.py makes it")
+        drop(state, "after")
+        after = copy(local, "after", state)
+        b, f = fingerprint(before), fingerprint(after)
+        differ, named = compare(b, f, before["name"], after["name"])
+        same = report(differ, named, before["name"], after["name"])
+        qa_ok = schema_qa(after["name"], ["--host", "127.0.0.1", "--port", str(after["port"]), "--accounts-file", after["accounts"]])
+        say("== the spec against the schema (tools/spec_schema_check.py)")
+        spec_ok = program([sys.executable, os.path.join(os.path.dirname(HERE), "spec_schema_check.py")], dict(os.environ)) == 0
+        save_state(state)
+        ok = same and qa_ok and spec_ok
+        say(f"{'pass' if ok else 'FAIL'}  verify: {after['name']} is a fresh dump of the local store; "
+            f"{'identical to' if same else 'NOT identical to'} {before['name']}; schema QA and the spec {'pass' if qa_ok and spec_ok else 'FAIL'}; "
+            f"both containers kept ({before['name']} 127.0.0.1:{before['port']}, {after['name']} 127.0.0.1:{after['port']})")
+        return 0 if ok else 1
     if not before or "--copy" in ARGS:
+        if "--local-port" not in ARGS:
+            # the owner's own server: the image can be made it in every way that can be set, checked before anything is
+            # made (its proof stands a container in for the local store, so the Homebrew install is not its local one)
+            say("== the container's server against the local one (tools/local/server_match_check.py)")
+            if program([sys.executable, os.path.join(HERE, "server_match_check.py")], dict(os.environ)):
+                raise SystemExit("FAIL  the container cannot be made the local server: nothing copied")
         drop(state, "tested")
         drop(state, "after")
         copy(local, "before", state)
@@ -662,13 +772,39 @@ def main():
     differ, named = compare(t, f, tested["name"], after["name"], fresh=True)
     if not report(differ, named, tested["name"], after["name"]):
         raise SystemExit("FAIL  the local store after the change is not what was tested: every container kept to read")
+    # the owner's step: before (the store as it was, copied before the deploy) against after (a fresh dump of the store
+    # now): they differ by the change alone, so before against after must differ exactly as before against tested did:
+    # the store took the change tested took, and nothing else (none at all when the source did not change)
+    bf = fingerprint(before)
+    by_tested, _ = compare(bf, t, before["name"], tested["name"], fresh=True)
+    by_after, _ = compare(bf, f, before["name"], after["name"], fresh=True)
+
+    def plain(lines):
+        return sorted(l.replace(tested["name"], "<the copy>").replace(after["name"], "<the copy>") for l in lines)
+
+    say(f"== {before['name']}, the store before, against {after['name']}, the store after: {len(by_after)} differences "
+        f"(against {tested['name']}, the tested change: {len(by_tested)})")
+    for l in by_after:
+        say(f"  {l}")
+    if plain(by_tested) != plain(by_after):
+        for l in sorted(set(plain(by_after)) ^ set(plain(by_tested))):
+            say(f"  FAIL  {l}")
+        raise SystemExit(f"FAIL  {before['name']} against {after['name']} is not the change tested: every container kept to read")
+    say(f"pass  {before['name']} against {after['name']}: exactly the change tested, nothing else")
+    # the same deep QA on the copy taken after local, before it becomes before for the next change
+    if not schema_qa(after["name"], ["--host", "127.0.0.1", "--port", str(after["port"]), "--accounts-file", after["accounts"]]):
+        raise SystemExit(f"FAIL  {after['name']} has schema QA findings open: it is not made before; every container kept to read")
     promote(state)
     # the chain's last link: the spec against the schema the store now holds (it is the source's: the drift check
     # proved the store the lock, and the copy proved identical to it)
     say("== the spec against the schema (tools/spec_schema_check.py)")
     if program([sys.executable, os.path.join(os.path.dirname(HERE), "spec_schema_check.py")], dict(os.environ)):
         raise SystemExit("FAIL  the spec says of the schema what the store does not hold: the store is deployed, the spec is not right; fix the spec")
-    say(f"pass  the local store has the change of {head[:7]}, identical to the tested copy and to the spec; {PREFIX}before is it now, for the next change")
+    # the last gate: the owner's store itself, as its own reader (it passed on tested; this proves the store too)
+    if not schema_qa(local["name"], ["--host", local["host"], "--port", str(local["port"]), "--accounts-file", local["accounts"]]):
+        raise SystemExit("FAIL  the local store is deployed and identical to the tested copy, but has schema QA findings open the tested copy did not")
+    say(f"pass  the local store has the change of {head[:7]}, identical to the tested copy, to the spec and clean of schema QA; "
+        f"{PREFIX}before is it now, for the next change")
     return 0
 
 

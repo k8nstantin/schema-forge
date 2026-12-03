@@ -1,6 +1,4 @@
---
--- Name: log_row(); Type: FUNCTION; Schema: cortex; Owner: cortex_owner
---
+SET ROLE cortex_owner;
 
 CREATE FUNCTION cortex.log_row() RETURNS trigger
     LANGUAGE plpgsql SECURITY DEFINER
@@ -27,18 +25,7 @@ BEGIN
   RETURN NULL;
 END $$;
 
-
-ALTER FUNCTION cortex.log_row() OWNER TO cortex_owner;
-
---
--- Name: FUNCTION log_row(); Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
 COMMENT ON FUNCTION cortex.log_row() IS 'writes every change of a model or plugin row to cortex.row_changes under the session''s operation; refuses a change made outside one';
-
---
--- Name: FUNCTION log_row(); Type: ACL; Schema: cortex; Owner: cortex_owner
---
 
 REVOKE ALL ON FUNCTION cortex.log_row() FROM PUBLIC;
 GRANT ALL ON FUNCTION cortex.log_row() TO insight_owner;
@@ -46,3 +33,4 @@ GRANT ALL ON FUNCTION cortex.log_row() TO knowledge_owner;
 GRANT ALL ON FUNCTION cortex.log_row() TO ui_owner;
 GRANT ALL ON FUNCTION cortex.log_row() TO engine_mysql_owner;
 
+RESET ROLE;

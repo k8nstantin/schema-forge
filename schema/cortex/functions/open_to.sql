@@ -1,6 +1,4 @@
---
--- Name: open_to(text); Type: FUNCTION; Schema: cortex; Owner: cortex_owner
---
+SET ROLE cortex_owner;
 
 CREATE FUNCTION cortex.open_to(plugin text) RETURNS void
     LANGUAGE plpgsql
@@ -22,18 +20,8 @@ BEGIN
   PERFORM cortex.open_globals(plugin);
 END $$;
 
-
-ALTER FUNCTION cortex.open_to(plugin text) OWNER TO cortex_owner;
-
---
--- Name: FUNCTION open_to(plugin text); Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
 COMMENT ON FUNCTION cortex.open_to(plugin text) IS 'what a plugin''s owner needs of the cortex to build on it: to see it, to reference the tables its own extend (a workspace''s connection, an extract, a connection''s test, the engines'' declarations and every other plugin''s global table among them)';
-
---
--- Name: FUNCTION open_to(plugin text); Type: ACL; Schema: cortex; Owner: cortex_owner
---
 
 REVOKE ALL ON FUNCTION cortex.open_to(plugin text) FROM PUBLIC;
 
+RESET ROLE;

@@ -1,6 +1,4 @@
---
--- Name: check_design(); Type: FUNCTION; Schema: cortex; Owner: cortex_owner
---
+SET ROLE cortex_owner;
 
 CREATE FUNCTION cortex.check_design() RETURNS trigger
     LANGUAGE plpgsql SECURITY DEFINER
@@ -15,18 +13,8 @@ BEGIN
   RETURN NULL;
 END $$;
 
-
-ALTER FUNCTION cortex.check_design() OWNER TO cortex_owner;
-
---
--- Name: FUNCTION check_design(); Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
 COMMENT ON FUNCTION cortex.check_design() IS 'refuses a design of a version its flavor does not run';
-
---
--- Name: FUNCTION check_design(); Type: ACL; Schema: cortex; Owner: cortex_owner
---
 
 REVOKE ALL ON FUNCTION cortex.check_design() FROM PUBLIC;
 
+RESET ROLE;

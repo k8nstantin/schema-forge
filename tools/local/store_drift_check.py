@@ -16,7 +16,13 @@ per kind. The terminal shows the counts and every object that is not the same.
   python3 tools/local/store_drift_check.py [--host H] [--port P] [--user U] [--db schema_forge] [--log FILE]
 
 With --host it signs in over TCP (the password from PGPASSWORD or a prompt); without, over the local socket
-(--socket, /tmp by default). The log goes to ~/schema-forge-lab-private/store-drift/ unless --log names a file.
+(--socket, /tmp by default). With --accounts-file FILE it signs in over TCP as the account --user names, with that
+account's password from the file; name a service account (cortex_reader, read only) to read the owner's store as the
+schema's own accounts do, not as a superuser:
+
+  python3 tools/local/store_drift_check.py --host 127.0.0.1 --user cortex_reader --accounts-file ~/schema-forge-lab-private/local-accounts.env
+
+The log goes to ~/schema-forge-lab-private/store-drift/ unless --log names a file.
 """
 import datetime
 import getpass
@@ -50,7 +56,14 @@ def connection():
     env = dict(os.environ)
     if "--host" in ARGS:
         args = ["-h", arg("--host", "127.0.0.1"), "-p", arg("--port", "5432")]
-        if "PGPASSWORD" not in env:
+        if "--accounts-file" in ARGS:
+            # a service account's own password, from the accounts file the install wrote (mode 600)
+            user, path = arg("--user", ""), os.path.expanduser(arg("--accounts-file", ""))
+            found = [l.split("=", 1)[1].strip() for l in open(path, encoding="utf-8") if l.startswith(f"{user.upper()}_PASSWORD=")]
+            if not found:
+                raise SystemExit(f"FAIL  {path} holds no password of {user}")
+            env["PGPASSWORD"] = found[0]
+        elif "PGPASSWORD" not in env:
             env["PGPASSWORD"] = getpass.getpass(f"password of {arg('--user', 'dba')}: ")
     else:
         args = ["-h", arg("--socket", "/tmp"), "-p", arg("--port", "5432")]

@@ -2,8 +2,7 @@
 -- and the owner's store make it alike), owned by cortex_owner, reached only by the service accounts. Run in the
 -- server's postgres database (tools/sf/source_loader.py).
 
-CREATE DATABASE schema_forge WITH TEMPLATE = template0 ENCODING = 'UTF8';
-ALTER DATABASE schema_forge OWNER TO cortex_owner;
+CREATE DATABASE schema_forge WITH OWNER = cortex_owner TEMPLATE = template0 ENCODING = 'UTF8';
 
 REVOKE CONNECT,TEMPORARY ON DATABASE schema_forge FROM PUBLIC;
 GRANT CONNECT ON DATABASE schema_forge TO cortex_service;

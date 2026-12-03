@@ -1,15 +1,4 @@
---
--- Name: knowledge; Type: SCHEMA; Schema: -; Owner: knowledge_owner
---
-
-CREATE SCHEMA knowledge;
-
-
-ALTER SCHEMA knowledge OWNER TO knowledge_owner;
-
---
--- Name: SCHEMA knowledge; Type: ACL; Schema: -; Owner: knowledge_owner
---
+CREATE SCHEMA knowledge AUTHORIZATION knowledge_owner;
 
 GRANT USAGE ON SCHEMA knowledge TO cortex_owner WITH GRANT OPTION;
 GRANT USAGE ON SCHEMA knowledge TO cortex_service;
@@ -34,4 +23,3 @@ RESET SESSION AUTHORIZATION;
 SET SESSION AUTHORIZATION cortex_owner;
 GRANT USAGE ON SCHEMA knowledge TO engine_mysql_service;
 RESET SESSION AUTHORIZATION;
-
