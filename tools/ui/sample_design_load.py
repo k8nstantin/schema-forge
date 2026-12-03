@@ -58,6 +58,19 @@ class LocalStore:
         return self.sql(query)[1].strip()
 
 
+class AsService:
+    """The container's store read as cortex_service, as the owner's run reads it: the proof signs in as the same account."""
+
+    def __init__(self, store):
+        self.store = store
+
+    def sql(self, script, check=True):
+        return self.store.sql(script, check=check)
+
+    def value(self, query, user=None):
+        return self.store.value(query, user="cortex_service")
+
+
 def password(user):
     path = os.path.expanduser(arg("--accounts-file", "~/schema-forge-lab-private/local-accounts.env"))
     key = f"{user.upper()}_PASSWORD="
@@ -108,10 +121,12 @@ def main():
         return 1
     bad = []
     store = installed("sf-sample-load") if "--container" in ARGS else LocalStore("cortex_service", password("cortex_service"))
+    # the writes are SET ROLE cortex_service in the script itself; the checks and the read back sign in as it
+    account = AsService(store) if "--container" in ARGS else store
     try:
-        load(store, "sample-mysql-8.0", "the repository's MySQL 8.0 sample: every kind of object MySQL 5.7 and 8.0 can hold", read_sample(), bad)
+        load(account, "sample-mysql-8.0", "the repository's MySQL 8.0 sample: every kind of object MySQL 5.7 and 8.0 can hold", read_sample(), bad)
         if os.path.exists(os.path.join(PRIVATE, "mysql-baseline.sql")):
-            load(store, "mysql-baseline", "the owner's private MySQL schema, read from a MySQL 8.0 server", read_private(), bad)
+            load(account, "mysql-baseline", "the owner's private MySQL schema, read from a MySQL 8.0 server", read_private(), bad)
         else:
             print("  note  mysql-baseline: the private file is not on this machine, not loaded")
         if "--container" in ARGS:

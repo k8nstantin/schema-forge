@@ -38,13 +38,12 @@ function MakeUp({ d, engines, height }: { d: Design; engines: Engine[]; height: 
   );
 }
 
-function open(d: Design) {
-  window.location.hash = `#/schema/${d.id}`;
-}
+// a schema opens with one click: each card is a link to its place
+const href = (d: Design) => `#/schema/${d.id}`;
 
 function MainCard({ d, engines }: { d: Design; engines: Engine[] }) {
   return (
-    <button type="button" className="card col pick" style={{ gap: 12, borderColor: "var(--act)" }} onClick={() => open(d)}>
+    <a className="card col pick" style={{ gap: 12, borderColor: "var(--act)" }} href={href(d)}>
       <div className="row" style={{ justifyContent: "space-between" }}>
         <div className="row" style={{ gap: 8 }}>
           <h3 className="mono" style={{ fontSize: 17 }}>{d.name}</h3>
@@ -63,23 +62,23 @@ function MainCard({ d, engines }: { d: Design; engines: Engine[] }) {
       <div className="row small" style={{ gap: 18 }}>
         <span><b className="mono">{n(d.objects)}</b> <span className="muted">objects</span></span>
         <span><b className="mono">{n(d.foreign_keys)}</b> <span className="muted">declared foreign keys</span></span>
-        <span className="muted">imported {d.created_at.slice(0, 10)} · definitions only</span>
+        <span className="muted">made {d.created_at.slice(0, 10)}</span>
         <span className="fact" style={{ marginLeft: "auto" }}>fact</span>
       </div>
-    </button>
+    </a>
   );
 }
 
 function SmallCard({ d, engines }: { d: Design; engines: Engine[] }) {
   return (
-    <button type="button" className="card col pick" style={{ gap: 10 }} onClick={() => open(d)}>
+    <a className="card col pick" style={{ gap: 10 }} href={href(d)}>
       <div className="row" style={{ justifyContent: "space-between" }}>
         <h3 className="mono">{d.name}</h3>
         <span className="kindtag">{d.engine.name} {d.version.name}</span>
       </div>
       <MakeUp d={d} engines={engines} height={10} />
       <span className="xs muted">{d.kinds.map((k) => `${n(k.count)} ${k.name}`).join(" · ")}</span>
-    </button>
+    </a>
   );
 }
 
