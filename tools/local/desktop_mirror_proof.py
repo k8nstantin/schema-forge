@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """A mirror of the owner's desktop store in a container, and the upgrade proven on it before it runs on the real one
 (rule container-before-prod): a PostgreSQL 18 with pgvector, as Homebrew's is; a superuser named dba, as the owner's,
-with a password that exists in this container alone; the store installed by the commit that installed the owner's
-store (default: main before PR #202, 94f8517) as dba; then the upgrade the owner ran on 2026-12-03 (main at a3ab132)
+with a password that exists in this container alone; the store installed as dba by the commit whose versions the
+owner's store held before its last upgrade (default: main before PR #202, 94f8517; the owner's own store reached them
+through earlier installs and upgrades, which tools/local/test_install.py replays from each earlier release); then the
+upgrade the owner ran on 2026-12-03 (main at a3ab132)
 as dba, which must fail as it did on the desktop (the extensions schema owned by dba); then this checkout's
 tools/local/desktop_store_upgrade.py as dba, which must bring the store to the locked dump with no drift, and a
 second run, which must change nothing. Each step's output kept; the container and worktrees dropped after.
