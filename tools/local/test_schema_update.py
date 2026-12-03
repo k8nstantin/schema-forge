@@ -14,6 +14,8 @@ changed from its default, an extension the image does not package, as the owner'
   4. --test, then the local store changed by hand: the owner's run names it and deploys nothing
   5. --copy: the store copied into before afresh; --test and the owner's run pass on it
   6. a log for every run, in the state's logs/ folder
+  0. (after 1) the schema QA's gate: with findings open in the source, --test copies nothing; the proof then accepts
+     every finding in a file of its own (never the repository's) and the circle runs through the QA's three gates
 Every run of the deployment prints its whole output to the screen, step by step, as it ran. Its state, its logs and the
 proof's own log are kept in ~/schema-forge-lab-private/schema-update/proofs/<time>/ (mode 700). The worktree goes
 after; the containers go too, unless --keep: then they stay, named with their ports, to read and compare.
@@ -137,12 +139,28 @@ def main():
             check(out.returncode == 0 and "pass  before:" in said and f"pass  {PREFIX}before is identical to" in said
                   and "available sf_only_here" in said,
                   "1. the owner's first run: the local store copied into before, identical; nothing deployed", said)
+            # the schema QA's gate: while the source has findings open, --test copies nothing; then the proof accepts every
+            # finding in a file of its own (never the repository's), to go on through the circle
+            qa_accepted = os.path.join(tmp, "qa_accepted.toml")
+            qa = subprocess.run([sys.executable, os.path.join(HERE, "schema_consistency_check.py"), "--source", "--no-log",
+                                 "--accepted", os.path.join(tmp, "none.toml"), "--accept-all-into", qa_accepted], capture_output=True, text=True)
+            say("    " + (qa.stdout + qa.stderr).rstrip().replace("\n", "\n    "))
+            if qa.returncode:
+                out, said = step(["--test"])
+                check(out.returncode != 0 and "the source has schema QA findings open: nothing copied" in said
+                      and f"{PREFIX}tested" not in docker("ps", "-a", "--format", "{{.Names}}").stdout,
+                      "0. the schema QA's gate: with findings open in the source, --test copies nothing, deploys nothing", said)
+            else:
+                check(True, "0. the source has no schema QA finding open: the gate lets --test through")
+            tool += ["--qa-accepted", qa_accepted]
             for n in range(1, circles + 1):
                 out, said = step(["--test"])
                 check(out.returncode == 0 and "pass  tested:" in said and f"pass  {PREFIX}tested is identical to {PREFIX}before" in said
-                      and "the seed loaded: 2 rows" in said, f"2. circle {n}: --test: before copied into tested, deployed to, the seed's 2 rows loaded", said)
+                      and "the seed loaded: 2 rows" in said and "== schema QA of the source" in said and f"== schema QA of {PREFIX}tested" in said,
+                      f"2. circle {n}: --test: the source's QA, before copied into tested, deployed to, the seed's 2 rows loaded, tested's QA", said)
                 out, said = step()
-                ran = out.returncode == 0 and "pass  the local store has the change of" in said and f"pass  {PREFIX}after is identical to {PREFIX}tested" in said
+                ran = (out.returncode == 0 and "pass  the local store has the change of" in said and f"pass  {PREFIX}after is identical to {PREFIX}tested" in said
+                       and "== schema QA of the local store" in said)
                 check(ran, f"2. circle {n}: the owner's run: deployed to the local store, after identical to tested, after made before", said)
                 names = sorted(x for x in docker("ps", "-a", "--format", "{{.Names}}").stdout.split() if x.startswith(PREFIX))
                 check(ran and names == [f"{PREFIX}before", f"{PREFIX}local"], f"2. circle {n}: the containers roll: {names}")

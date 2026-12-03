@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""The schema deployment (the owner, 2026-12-03): spec → source → container → the owner's local store → container →
-spec; the same steps on the container and on the store. A deployment does not migrate a store: it dumps the seed
+"""The schema deployment, the circle of trust (the owner, 2026-12-03): spec → source → container → the owner's local
+store → container → compared with the source and the spec; the same steps on the container and on the store. A deployment does not migrate a store: it dumps the seed
 (schema/deployment_seed.toml, the only data kept), erases everything but the server's own superuser and dba and
 verifies the server bare, installs the source, loads the seed back, checks the store against the repository object by
-object, and ends with the spec against the schema (tools/spec_schema_check.py). Three containers roll, each an exact
-copy of a store:
+object, and ends with the spec against the schema (tools/spec_schema_check.py). The schema QA
+(tools/local/schema_consistency_check.py) gates the circle three times: the source, installed into a container of its
+own, before any copy is made; the tested copy before the owner's store is touched; the owner's store at the end. A
+finding is fixed in the source or accepted by the owner, with its reason, in schema/schema_consistency_accepted.toml.
+Three containers roll, each an exact copy of a store:
 
   before  the local store as it is now, copied from it and proved identical
   tested  before, copied again, deployed to, every check run on it
@@ -32,7 +35,7 @@ seed or a deployment writes.
 
 For its proof only (tools/local/test_schema_update.py): --local-host H --local-port P (another store as the local
 one, its dba password from SF_LOCAL_PASSWORD, SF_CONFIRM=DROP for its install), --state DIR, --prefix NAME,
---accounts-file FILE, --seed FILE, --any-branch.
+--accounts-file FILE, --seed FILE, --any-branch, --qa-accepted FILE (the schema QA's accepted findings from FILE).
 The containers' dba passwords and the state live in ~/schema-forge-lab-private/schema-update/ (mode 600); every run's
 log, every difference whole and every store's fingerprint, in its logs/ folder.
 """
@@ -159,6 +162,16 @@ def log(line):
 def say(line):
     print(line, flush=True)
     log(line)
+
+
+def schema_qa(where, extra):
+    """The schema QA (tools/local/schema_consistency_check.py) of the source or of a store, its output in the log;
+    True when no finding is open."""
+    say(f"== schema QA of {where} (tools/local/schema_consistency_check.py)")
+    cmd = [sys.executable, os.path.join(HERE, "schema_consistency_check.py"), *extra]
+    if arg("--qa-accepted", None):
+        cmd += ["--accepted", arg("--qa-accepted", None)]
+    return program(cmd, dict(os.environ)) == 0
 
 
 def program(cmd, env):
@@ -683,9 +696,17 @@ def main():
         before = container(state, "before")
         if not before:
             raise SystemExit("FAIL  no before container: the owner's first run of python3 tools/local/schema_update.py makes it")
+        # the circle's first gate: the source itself, installed into a container of its own, before any copy is made
+        if not schema_qa("the source", ["--source"]):
+            raise SystemExit("FAIL  the source has schema QA findings open: nothing copied, nothing deployed. Fix the source, or the owner "
+                             "accepts a finding, with its reason, in schema/schema_consistency_accepted.toml")
         drop(state, "tested")
         tested = copy(before, "tested", state)
         apply(tested, confirm=True)
+        # the second gate: the tested copy, as its own reader, before the owner's store is touched
+        t = state["tested"]
+        if not schema_qa(t["name"], ["--host", "127.0.0.1", "--port", str(t["port"]), "--accounts-file", t["accounts"]]):
+            raise SystemExit(f"FAIL  {t['name']} has schema QA findings open: it is not marked tested, the owner's run refuses to deploy")
         state["tested"].update(applied=True, commit=head)
         save_state(state)
         say(f"pass  tested: before with the change of {head[:7]} applied, every check passed; the owner may run python3 tools/local/schema_update.py")
@@ -729,7 +750,11 @@ def main():
     say("== the spec against the schema (tools/spec_schema_check.py)")
     if program([sys.executable, os.path.join(os.path.dirname(HERE), "spec_schema_check.py")], dict(os.environ)):
         raise SystemExit("FAIL  the spec says of the schema what the store does not hold: the store is deployed, the spec is not right; fix the spec")
-    say(f"pass  the local store has the change of {head[:7]}, identical to the tested copy and to the spec; {PREFIX}before is it now, for the next change")
+    # the last gate: the owner's store itself, as its own reader (it passed on tested; this proves the store too)
+    if not schema_qa(local["name"], ["--host", local["host"], "--port", str(local["port"]), "--accounts-file", local["accounts"]]):
+        raise SystemExit("FAIL  the local store is deployed and identical to the tested copy, but has schema QA findings open the tested copy did not")
+    say(f"pass  the local store has the change of {head[:7]}, identical to the tested copy, to the spec and clean of schema QA; "
+        f"{PREFIX}before is it now, for the next change")
     return 0
 
 

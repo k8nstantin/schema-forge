@@ -52,7 +52,13 @@ install it, prove it and fill its knowledge:
   to a container copy of that store: `tools/local/schema_update.py` dumps the seed (`schema/deployment_seed.toml`, the only
   data kept), erases everything and verifies the server bare, installs the source, loads the seed back, then copies the store into a new
   container and proves it identical to the tested copy in every way (server, parameters, locale and sorting, roles,
-  schema, objects, rows), each run logged whole (`tools/local/test_schema_update.py` proves the circle, three times).
+  schema, objects, rows), each run logged whole: the circle of trust, spec to source to container to the owner's store
+  to container, compared with the source and the spec (`tools/local/test_schema_update.py` proves it, three times).
+  Schema QA (`tools/local/schema_consistency_check.py`: keys and indexes, data types, naming, design, security,
+  integrity and the source, 28 checks scored per category) gates the circle three times: the source in a container of
+  its own before any copy, the tested copy before the owner's store, and the owner's store at the end. A finding is
+  fixed in the source or accepted by the owner, with its reason, in `schema/schema_consistency_accepted.toml`
+  (`tools/local/test_schema_consistency_check.py` proves every check on planted defects).
 - **The schema designed from its two structures.** The source, MySQL itself: every catalog table of 5.7, 8.0, 8.4
   and 9.7 (360) is classed in `engines/mysql/catalog_map.toml`, and `tools/mysql/catalog_map_check.py` proves
   engine_mysql holds all of it (61 tables). The destination, the locked screens: every element of the 19 screens is
@@ -429,6 +435,7 @@ What is on main today is the store, installed and proven in containers, with no 
 
 ```
 python3 tools/local/schema_forge_install.py              # a store on a PostgreSQL 18 server with pgvector
+python3 tools/local/schema_consistency_check.py --source # schema QA of the source, in a container of its own
 python3 tools/local/schema_update.py --test              # after a merge, Claude: deployed to a copy of the store
 python3 tools/local/schema_update.py                     # then the owner: deployed to the store, its copy compared
 python3 tools/cortex/cortex_proofs.py                    # every cortex proof, in fresh containers

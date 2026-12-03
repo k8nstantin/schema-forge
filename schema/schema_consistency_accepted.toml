@@ -1,0 +1,10 @@
+# Schema QA findings the owner decided are by design (decision schema-qa-gates; tools/local/schema_consistency_check.py).
+# Every finding not listed here stops the circle of trust at its gate. Only the owner adds an entry, one per finding:
+#
+#   [[accepted]]
+#   check = 24                                   # the check's number, as the QA prints it
+#   finding = "cortex.objects.position"          # the finding's first field, exactly as printed
+#   reason = "a row put between two takes their midpoint"
+#   decided = "the owner, 2026-12-03"
+#
+# An entry whose finding is no longer found is itself a finding: remove it.
