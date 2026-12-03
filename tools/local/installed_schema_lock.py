@@ -76,7 +76,7 @@ def main():
         made = install_all(store)
         dump = normal(store.dump())
         objects = inventory.parse(store.sql(inventory.lines_sql(), user="cortex_reader")[1])
-    print(f"  built from the source (schema/manifest.txt): {len(made)} roles; the dump {len(dump.splitlines())} lines, {len(objects)} objects")
+    print(f"  built from the source (schema/schema_load_order.txt): {len(made)} roles; the dump {len(dump.splitlines())} lines, {len(objects)} objects")
     if "--write" in sys.argv:
         os.makedirs(os.path.dirname(KEPT), exist_ok=True)
         open(KEPT, "w", encoding="utf-8").write(dump)

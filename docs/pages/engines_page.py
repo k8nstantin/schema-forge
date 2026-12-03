@@ -178,7 +178,7 @@ event triggers, foreign data wrappers and servers, publications and subscription
 Aurora, AlloyDB, Spanner and CockroachDB fall into it as subsets. Objective <a href="{REPO_URL}/issues/141">#141</a>.</p></section>
 
 <section id="plug"><p class="kicker">How an engine is installed</p><h2>Its files, loaded with the rest of the source.</h2>
-<p class="lede">An engine is its namespace's folder of the source: one file per table and per function (<a href="{GH}/schema/engine_mysql">schema/engine_mysql</a>), its two roles, and its rows in the cortex's tables (its versions, flavors, kinds and tables), all loaded in the order <a href="{GH}/schema/manifest.txt">schema/manifest.txt</a> gives. A table that is not a plug is refused (cortex.check_plugin). No versions, no migrations: every deployment drops the store and installs the source afresh.</p></section>
+<p class="lede">An engine is its namespace's folder of the source: one file per table and per function (<a href="{GH}/schema/engine_mysql">schema/engine_mysql</a>), its two roles, and its rows in the cortex's tables (its versions, flavors, kinds and tables), all loaded in the order <a href="{GH}/schema/schema_load_order.txt">schema/schema_load_order.txt</a> gives. A table that is not a plug is refused (cortex.check_plugin). No versions, no migrations: every deployment drops the store and installs the source afresh.</p></section>
 
 <section id="roles"><p class="kicker">Who writes what</p><h2>No cross-engine writes, ever.</h2>
 <figure>{roles_svg}<figcaption>Every namespace has two roles named after it: &lt;namespace&gt;_owner owns it and never signs in; &lt;namespace&gt;_service is its service account,

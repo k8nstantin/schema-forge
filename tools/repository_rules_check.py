@@ -26,7 +26,7 @@ GENERIC = {"sql", "show", "build", "read", "load", "rows", "store", "types", "qu
            "catalog", "helpers", "misc", "data", "config", "index", "main", "lib", "check", "test", "tests", "mod", "owner"}
 # the names a tool or a hook finds by name, kept as they are
 NAMED_BY_TOOLS = {"lib.rs", "main.rs", "mod.rs", "__init__.py", "owner.toml", "README.md", "README.xml"}
-NAMED_PATHS = {"tools/repository_rules_check.py", ".github/ISSUE_TEMPLATE/config.yml"}
+NAMED_PATHS = {".github/ISSUE_TEMPLATE/config.yml"}
 
 
 def brief_problems():
@@ -162,7 +162,7 @@ def main():
         fail("\n".join(f"a generic name: {f}" for f in bad) + "\nname it for what it holds, with tools/rename_files.py")
     print("every file named for what it holds")
 
-    step("The schema's source: every part of schema/manifest.txt held by its file, every file's part named (tools/sf/source_loader.py)")
+    step("The schema's source: every part of schema/schema_load_order.txt held by its file, every file's part named (tools/sf/source_loader.py)")
     sys.path.insert(0, os.path.join(ROOT, "tools"))
     from sf.source_loader import manifest
     print(f"{len(manifest())} parts, each in its file and in the manifest")

@@ -129,7 +129,7 @@ def main():
             mode = oct(os.stat(accounts).st_mode & 0o777)
             names = set(re.findall(r"^([A-Z_]+)_PASSWORD=", open(accounts).read(), re.M))
             want = {s.upper() for s in services()}
-            check(mode == "0o600" and names == want, f"the accounts file is mode {mode}, with {len(names)} service accounts' passwords ({len(want)} in schema/roles.sql)")
+            check(mode == "0o600" and names == want, f"the accounts file is mode {mode}, with {len(names)} service accounts' passwords ({len(want)} in schema/schema_forge_roles.sql)")
             out = subprocess.run([sys.executable, os.path.join(HERE, "installed_schema_qa.py"), "--port", port, "--accounts-file", accounts], capture_output=True, text=True)
             passed = len(re.findall(r"^  pass ", out.stdout, re.M))
             check(out.returncode == 0 and last(out).startswith("pass"), f"tools/local/installed_schema_qa.py on the installed database: {passed} probes passed; {last(out)}",

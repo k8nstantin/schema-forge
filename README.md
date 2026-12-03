@@ -45,11 +45,11 @@ install it, prove it and fill its knowledge:
   tables and 4,199 objects, every column commented in the database (checked at install), every change of a design
   logged and undoable (the cortex's history proof).
 - **A store that always matches the repository.** The source (`schema/`) is the schema as it is now, one file per
-  table and per function, loaded in the order `schema/manifest.txt` gives; git is its only history, and there are no
+  table and per function, loaded in the order `schema/schema_load_order.txt` gives; git is its only history, and there are no
   versions and no migrations. `tools/local/schema_forge_install.py` installs it; a store never upgrades in place. Every object (tables, columns, keys, indexes, functions, triggers, policies, grants, comments and the rows the
   repository writes) is compared with a fresh install's, and `tools/local/store_drift_check.py` logs any that differs,
   is missing or is extra. After a merge, one command deploys the schema to the owner's store, after Claude deployed it
-  to a container copy of that store: `tools/local/schema_update.py` dumps the seed (`schema/seed/seed.toml`, the only
+  to a container copy of that store: `tools/local/schema_update.py` dumps the seed (`schema/deployment_seed.toml`, the only
   data kept), erases everything and verifies the server bare, installs the source, loads the seed back, then copies the store into a new
   container and proves it identical to the tested copy in every way (server, parameters, locale and sorting, roles,
   schema, objects, rows), each run logged whole (`tools/local/test_schema_update.py` proves the circle, three times).

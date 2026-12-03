@@ -95,7 +95,7 @@ def main():
             check(made.returncode == 0, "a design kept as seed written to the stand-in local store", made.stderr)
             seed_rows = "SELECT d.id || ' ' || d.name || ' ' || b.id || ' ' || b.name FROM cortex.designs d JOIN cortex.branches b ON b.design = d.id ORDER BY 1;"
             kept = local_sql(seed_rows).stdout.strip()
-            seed = os.path.join(tmp, "seed.toml")
+            seed = os.path.join(tmp, "deployment_seed.toml")
             open(seed, "w").write('designs = ["shop"]\ntables = []\n')
             state = os.path.join(tmp, "state")
 

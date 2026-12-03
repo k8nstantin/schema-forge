@@ -1,6 +1,6 @@
 # the files of the schema's source, in the order they load within each phase: schemas and extensions, functions,
 # tables, rows, keys and indexes, foreign keys, triggers and policies, grants (tools/sf/source_loader.py);
-# kept by tools/local/schema_manifest.py
+# kept by tools/local/schema_load_order_update.py
 cortex/schema.sql
 engine_mysql/schema.sql
 extensions/schema.sql

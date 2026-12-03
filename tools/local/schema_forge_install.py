@@ -6,10 +6,10 @@ tools tested.
   1. asks the superuser's password (never stored, never printed); checks the server is PostgreSQL 18, the user a
      superuser, and the extensions the schema uses available (pgvector); stops before changing anything if
      schema_forge or any of its roles already exist, unless --fresh
-  2. --fresh: drops schema_forge and every role an install makes (schema/roles.sql), after you type drop (in any case)
+  2. --fresh: drops schema_forge and every role an install makes (schema/schema_forge_roles.sql), after you type drop (in any case)
   3. loads the source (tools/sf/source_loader.py): the roles, each service account with a strong random password
      written only to the accounts file (mode 600), never printed; the server's changes; the database; every file of
-     schema/manifest.txt, in one transaction
+     schema/schema_load_order.txt, in one transaction
   4. checks it: each service account signs in to schema_forge and reaches no other database; pg_dump --schema-only of
      the installed database equals schema/dump/schema_forge.sql, and every object equals
      schema/dump/schema_forge_inventory.tsv, both written from a fresh install of the same source
@@ -114,7 +114,7 @@ def main():
         f.write("".join(f"{r.upper()}_PASSWORD={p}\n" for r, p in secrets_out.items()))
     print(f"  the service accounts' passwords are in {ACCOUNTS_FILE} (mode 600): {', '.join(secrets_out)}")
     source_loader.install_all(db, secrets_out)
-    print(f"  installed the source: {len(made)} roles, {len(source_loader.files())} files of schema/manifest.txt")
+    print(f"  installed the source: {len(made)} roles, {len(source_loader.files())} files of schema/schema_load_order.txt")
     return finish(db, secrets_out)
 
 

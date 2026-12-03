@@ -1,6 +1,6 @@
 """The schema's source loaded into a server, the same for the installer and every container proof: the roles
-(schema/roles.sql, each service account given the password the caller makes), what the install changes outside
-schema_forge (schema/server.sql), the database schema_forge (schema/database.sql), then every file schema/manifest.txt
+(schema/schema_forge_roles.sql, each service account given the password the caller makes), what the install changes outside
+schema_forge (schema/server_changes.sql), the database schema_forge (schema/schema_forge_database.sql), then every file schema/schema_load_order.txt
 lists, in one transaction, in PostgreSQL's own phases across all of them, so a file is edited alone and never its
 neighbours or the manifest: schemas and extensions; functions; tables; the rows the install writes; keys and indexes;
 foreign keys; triggers, row security and policies; grants. No plug steps, no versions: the source is the schema as it
@@ -18,9 +18,9 @@ PHASES = {"SCHEMA": 1, "EXTENSION": 1, "FUNCTION": 2, "TABLE": 3, "TABLE DATA": 
 
 
 def roles():
-    """[(role, logs_in)] in the order schema/roles.sql makes them."""
+    """[(role, logs_in)] in the order schema/schema_forge_roles.sql makes them."""
     out = []
-    for line in open(os.path.join(SCHEMA, "roles.sql"), encoding="utf-8"):
+    for line in open(os.path.join(SCHEMA, "schema_forge_roles.sql"), encoding="utf-8"):
         m = re.match(r"^ALTER ROLE (\S+) WITH .*?\b(NOLOGIN|LOGIN)\b", line)
         if m:
             out.append((m.group(1), m.group(2) == "LOGIN"))
@@ -32,14 +32,14 @@ def services():
 
 
 def roles_sql(passwords=None):
-    """schema/roles.sql, each service account given its password when passwords names it (a container proof's sign in
+    """schema/schema_forge_roles.sql, each service account given its password when passwords names it (a container proof's sign in
     with none)."""
-    text = open(os.path.join(SCHEMA, "roles.sql"), encoding="utf-8").read()
+    text = open(os.path.join(SCHEMA, "schema_forge_roles.sql"), encoding="utf-8").read()
     return text + "".join(f"ALTER ROLE {r} PASSWORD '{p}';\n" for r, p in (passwords or {}).items())
 
 
 def server_sql():
-    return open(os.path.join(SCHEMA, "server.sql"), encoding="utf-8").read()
+    return open(os.path.join(SCHEMA, "server_changes.sql"), encoding="utf-8").read()
 
 
 def parts(path):
@@ -71,17 +71,17 @@ def phase(header):
 
 
 def files():
-    """The files schema/manifest.txt lists, in its order; refuses a listed file that is missing, and a file of a
+    """The files schema/schema_load_order.txt lists, in its order; refuses a listed file that is missing, and a file of a
     schema's folder the manifest does not list."""
-    listed = [l.strip() for l in open(os.path.join(SCHEMA, "manifest.txt"), encoding="utf-8") if l.strip() and not l.startswith("#")]
+    listed = [l.strip() for l in open(os.path.join(SCHEMA, "schema_load_order.txt"), encoding="utf-8") if l.strip() and not l.startswith("#")]
     missing = [f for f in listed if not os.path.exists(os.path.join(SCHEMA, f))]
     if missing:
-        raise SystemExit(f"FAIL  schema/manifest.txt lists files that are not there: {', '.join(missing)}")
+        raise SystemExit(f"FAIL  schema/schema_load_order.txt lists files that are not there: {', '.join(missing)}")
     held = sorted(os.path.relpath(f, SCHEMA) for f in glob.glob(os.path.join(SCHEMA, "*", "**", "*.sql"), recursive=True)
-                  if not os.path.relpath(f, SCHEMA).startswith(("dump/", "baseline/", "seed/")))
+                  if not os.path.relpath(f, SCHEMA).startswith("dump/"))
     unlisted = [f for f in held if f not in listed]
     if unlisted:
-        raise SystemExit(f"FAIL  files of the source schema/manifest.txt does not list: {', '.join(unlisted)}")
+        raise SystemExit(f"FAIL  files of the source schema/schema_load_order.txt does not list: {', '.join(unlisted)}")
     return listed
 
 
@@ -106,7 +106,7 @@ def plugin(namespace):
 
 def database_sql():
     """CREATE DATABASE schema_forge and its owner, run in the server's postgres database."""
-    return open(os.path.join(SCHEMA, "database.sql"), encoding="utf-8").read()
+    return open(os.path.join(SCHEMA, "schema_forge_database.sql"), encoding="utf-8").read()
 
 
 def schema_sql():

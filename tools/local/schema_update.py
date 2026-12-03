@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The schema deployment (the owner, 2026-12-03): one source, the repository; two destinations, a container first and
 the owner's local store second; the same steps on both. A deployment does not migrate a store: it dumps the seed
-(schema/seed/seed.toml, the only data kept), drops schema_forge and every role an install made, installs the schema
+(schema/deployment_seed.toml, the only data kept), drops schema_forge and every role an install made, installs the schema
 afresh from the repository, loads the seed back, and checks the store against the repository object by object.
 Three containers roll, each an exact copy of a store:
 
@@ -328,7 +328,7 @@ def copy(source, which, state):
     boot = fp[("bootstrap", "superuser")]
     work = tempfile.mkdtemp(prefix="sf-copy-", dir=STATE_DIR)
     try:
-        roles, data = os.path.join(work, "roles.sql"), os.path.join(work, "schema_forge.dump")
+        roles, data = os.path.join(work, "schema_forge_roles.sql"), os.path.join(work, "schema_forge.dump")
         for cmd, what in ((["pg_dumpall", "--roles-only", "-f", roles], "the roles"), (["pg_dump", "-Fc", "-f", data], "schema_forge")):
             r = run(cmd, source)
             if r.returncode:
@@ -429,7 +429,7 @@ def container(state, which):
     return {"name": s["name"], "host": "127.0.0.1", "port": s["port"], "user": "dba", "password": s["password"], "accounts": s["accounts"]}
 
 
-SEED_FILE = os.path.expanduser(arg("--seed", os.path.join(os.path.dirname(os.path.dirname(HERE)), "schema", "seed", "seed.toml")))
+SEED_FILE = os.path.expanduser(arg("--seed", os.path.join(os.path.dirname(os.path.dirname(HERE)), "schema", "deployment_seed.toml")))
 
 # the tables that hold a design's rows: every table with a design column, whatever plugin made it
 DESIGN_TABLES = r"""

@@ -140,7 +140,7 @@ pre{margin:8px 0 0;background:var(--raised);border:1px solid var(--line);border-
         server; test_install runs on a byte-order UTF8 server.</li><li><strong>The source cleaned:</strong> each plugin&#x27;s schema defined as it is now, a file per table and a file per
         object; every migration folded in and deleted, with the six old ui tables, schema/ui/seeds/feature.sql,
         schema/version_1_frozen.sha256 and the installer&#x27;s --upgrade path. Proved: a fresh install from the cleaned
-        source gives the locked dump and every one of the 4,242 objects unchanged.</li><li><strong>The deployment, one process, two destinations:</strong> the seed dumped (schema/seed/seed.toml, empty today);
+        source gives the locked dump and every one of the 4,242 objects unchanged.</li><li><strong>The deployment, one process, two destinations:</strong> the seed dumped (schema/deployment_seed.toml, empty today);
         everything erased; the server verified bare (only what PostgreSQL makes, its bootstrap superuser and dba); the
         source loaded whole; the seed loaded back; on a container copy of the local store first, then on the local store
         by the owner; the local store copied into a new container; the two containers compared with each other and with
