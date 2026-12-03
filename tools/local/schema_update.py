@@ -662,7 +662,12 @@ def main():
     if not report(differ, named, tested["name"], after["name"]):
         raise SystemExit("FAIL  the local store after the change is not what was tested: every container kept to read")
     promote(state)
-    say(f"pass  the local store has the change of {head[:7]}, identical to the tested copy; {PREFIX}before is it now, for the next change")
+    # the chain's last link: the spec against the schema the store now holds (it is the source's: the drift check
+    # proved the store the lock, and the copy proved identical to it)
+    say("== the spec against the schema (tools/spec_schema_check.py)")
+    if program([sys.executable, os.path.join(os.path.dirname(HERE), "spec_schema_check.py")], dict(os.environ)):
+        raise SystemExit("FAIL  the spec says of the schema what the store does not hold: the store is deployed, the spec is not right; fix the spec")
+    say(f"pass  the local store has the change of {head[:7]}, identical to the tested copy and to the spec; {PREFIX}before is it now, for the next change")
     return 0
 
 
