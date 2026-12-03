@@ -43,7 +43,10 @@ export function App() {
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
 
-  const [place, id, sub] = path;
+  return <main className="page">{screen(path)}</main>;
+}
+
+function screen([place, id, sub]: string[]) {
   if (!place) return <HomeScreen />;
   if (place === "new") return <NewSchemaScreen />;
   if (place === "schema" && id && !sub) return <SchemaScreen id={id} />;
