@@ -6,7 +6,7 @@
     turned into rules that cross dimensions. No single source holds this: a manual describes one version at a time, a
     server knows only itself. Stored side by side and correlated across builds, the knowledge answers what no source
     answers alone (what changes for this schema if the server goes from 8.0 to 8.4 and its settings and accounts move
-    with it), and it rolls forward: every new release is gathered, compared with what came before and added, never
+    with it), and it rolls forward: a new release, once asked for, is gathered, compared with what came before and added, never
     written over. This is a design for review (decisions knowledge-owner, knowledge-proven, knowledge-builds,
     knowledge-vectors and knowledge-answers, all open); the tables are built by a task once they close.</p>
 
@@ -156,13 +156,16 @@
         versions) and loads it into a store</cell><cell>the pack file; the store's knowledge rows</cell><cell>a store loaded from
         the pack holds exactly the pack; rebuilding the pack from scratch with the same tools and builds gives the same
         pack</cell></row>
-      <row><cell>9 · Roll forward</cell><cell>on a schedule, runs stages 1 to 8 for what is new, and proposes the differences
-        for review as one change</cell><cell>a new pack version, never an edit of an old one</cell><cell>a fact is superseded,
+      <row><cell>9 · Roll forward</cell><cell>when asked, runs stages 2 to 8 for the builds chosen (new ones stage 1 reported,
+        or one again), and proposes the differences for review as one change</cell><cell>a new pack version, never an edit of an old one</cell><cell>a fact is superseded,
         never changed; every refresh is recorded with its tools' versions</cell></row>
     </table>
     <part title="One process runs it all, verifies itself and logs every run">
-      <p>The stages are not run by hand. One process, the refresher (tools/knowledge/knowledge_refresh.py), owns the whole
-        pipeline: a new release found by stage 1 starts it, or a schedule, or a person asking for one build again. It calls
+      <p>The stages are not run one by one by hand. One process, the refresher (tools/knowledge/knowledge_refresh.py), owns
+        the whole pipeline, and it runs on demand only: harvesting starts servers of every build and is costly, so nothing
+        starts it on its own, no schedule and no trigger. Stage 1 alone may look for new releases at any time, since it only
+        reads tags and release notes, and it reports what it found; a person then asks for a refresh of the builds they
+        choose. The refresher calls
         each harvester and every other stage in order, verifies each stage's output before the next starts, and writes the
         schema itself, as knowledge_service and engine_mysql_service. Nothing else writes knowledge.</p>
       <list>
@@ -216,8 +219,9 @@
     </part>
     <part title="Keep current: rolling forward">
       <list>
-        <item>A watcher finds new releases (the official images' new tags, the release notes) and opens a new build.</item>
-        <item>The new build is gathered whole, inferred against its line's previous build, and its differences proposed;
+        <item>Stage 1 finds new releases (the official images' new tags, the release notes) and reports them; it starts
+          nothing, since harvesting is costly and runs on demand only.</item>
+        <item>A build someone asks for is gathered whole, inferred against its line's previous build, and its differences proposed;
           nothing already stored is written over: a fact is superseded by a newer one, never edited.</item>
         <item>Each refresh is recorded with its tools' versions, so any fact can be traced to the run that made it, and
           rebuilt from scratch by running the tools again.</item>

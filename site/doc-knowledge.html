@@ -101,7 +101,7 @@ pre{margin:8px 0 0;background:var(--raised);border:1px solid var(--line);border-
     turned into rules that cross dimensions. No single source holds this: a manual describes one version at a time, a
     server knows only itself. Stored side by side and correlated across builds, the knowledge answers what no source
     answers alone (what changes for this schema if the server goes from 8.0 to 8.4 and its settings and accounts move
-    with it), and it rolls forward: every new release is gathered, compared with what came before and added, never
+    with it), and it rolls forward: a new release, once asked for, is gathered, compared with what came before and added, never
     written over. This is a design for review (decisions knowledge-owner, knowledge-proven, knowledge-builds,
     knowledge-vectors and knowledge-answers, all open); the tables are built by a task once they close.</p><h2 id="five-layers">Five layers</h2><div class="scroll"><table class="t"><tr><th>Layer</th><th>What it holds</th><th>Owner</th></tr><tr><td>1 · Sources</td><td>the server builds known (the official image of each, with its digest), the
         documents and source files read, the probes written, the dimensions, the subjects facts are about, and the
@@ -176,10 +176,13 @@ pre{margin:8px 0 0;background:var(--raised);border:1px solid var(--line);border-
         loaded</td></tr><tr><td>8 · Pack</td><td>writes the versioned pack for an engine (the builds, every row above, the tools&#x27;
         versions) and loads it into a store</td><td>the pack file; the store&#x27;s knowledge rows</td><td>a store loaded from
         the pack holds exactly the pack; rebuilding the pack from scratch with the same tools and builds gives the same
-        pack</td></tr><tr><td>9 · Roll forward</td><td>on a schedule, runs stages 1 to 8 for what is new, and proposes the differences
-        for review as one change</td><td>a new pack version, never an edit of an old one</td><td>a fact is superseded,
-        never changed; every refresh is recorded with its tools&#x27; versions</td></tr></table></div><h3 id="one-process-runs-it-all-verifies-itself-and-logs-every-run">One process runs it all, verifies itself and logs every run</h3><p>The stages are not run by hand. One process, the refresher (tools/knowledge/knowledge_refresh.py), owns the whole
-        pipeline: a new release found by stage 1 starts it, or a schedule, or a person asking for one build again. It calls
+        pack</td></tr><tr><td>9 · Roll forward</td><td>when asked, runs stages 2 to 8 for the builds chosen (new ones stage 1 reported,
+        or one again), and proposes the differences for review as one change</td><td>a new pack version, never an edit of an old one</td><td>a fact is superseded,
+        never changed; every refresh is recorded with its tools&#x27; versions</td></tr></table></div><h3 id="one-process-runs-it-all-verifies-itself-and-logs-every-run">One process runs it all, verifies itself and logs every run</h3><p>The stages are not run one by one by hand. One process, the refresher (tools/knowledge/knowledge_refresh.py), owns
+        the whole pipeline, and it runs on demand only: harvesting starts servers of every build and is costly, so nothing
+        starts it on its own, no schedule and no trigger. Stage 1 alone may look for new releases at any time, since it only
+        reads tags and release notes, and it reports what it found; a person then asks for a refresh of the builds they
+        choose. The refresher calls
         each harvester and every other stage in order, verifies each stage&#x27;s output before the next starts, and writes the
         schema itself, as knowledge_service and engine_mysql_service. Nothing else writes knowledge.</p><ul><li><strong>Its own log, in the schema:</strong> <code>knowledge.refreshes</code> (one row per run of the process: what started
           it, the build or builds, the tools&#x27; versions, when it began and ended, and its outcome), <code>knowledge.stage_runs</code>
@@ -207,7 +210,8 @@ pre{margin:8px 0 0;background:var(--raised);border:1px solid var(--line);border-
           mismatch marks it contradicted and keeps both.</li><li><strong>Into rules:</strong> each difference proposes a rule (for example a default that flips between two lines
           proposes a rule over the objects that depend on it). A proposed rule is only a proposal until its conditions
           rest on proven facts and the owner accepts it.</li><li><strong>Across dimensions:</strong> crossings are worked out from the hops (a move by dump and load starts a fresh
-          server, so its defaults apply to the objects loaded).</li></ul><h3 id="keep-current-rolling-forward">Keep current: rolling forward</h3><ul><li>A watcher finds new releases (the official images&#x27; new tags, the release notes) and opens a new build.</li><li>The new build is gathered whole, inferred against its line&#x27;s previous build, and its differences proposed;
+          server, so its defaults apply to the objects loaded).</li></ul><h3 id="keep-current-rolling-forward">Keep current: rolling forward</h3><ul><li>Stage 1 finds new releases (the official images&#x27; new tags, the release notes) and reports them; it starts
+          nothing, since harvesting is costly and runs on demand only.</li><li>A build someone asks for is gathered whole, inferred against its line&#x27;s previous build, and its differences proposed;
           nothing already stored is written over: a fact is superseded by a newer one, never edited.</li><li>Each refresh is recorded with its tools&#x27; versions, so any fact can be traced to the run that made it, and
           rebuilt from scratch by running the tools again.</li><li>The knowledge is shipped as a versioned pack per engine (decision knowledge-proven), which the installer
           loads and a refresh extends.</li></ul><h2 id="a-trace-through-facts-proven-on-2026-12-02">A trace through facts proven on 2026-12-02</h2><ol><li><strong>Gathered:</strong> the variables harvest started 5.7.44, 8.0.46, 8.4.13 and 9.7.4 fresh; one complete harvest of
