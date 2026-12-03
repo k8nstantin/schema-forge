@@ -43,6 +43,10 @@ def main(argv):
             po_null = sum(1 for v in ro if isinstance(v.get("persist_only"), dict) and "NULL" in v["persist_only"]["message"])
             po_none = sum(1 for v in ro if "persist_only" not in v)
             assert po + cfg + po_null + po_none == len(ro)
+            if "--list" in argv and po_none and image != "mysql:5.7":
+                names = sorted(n for n, v in h["variables"].items() if v in ro and "persist_only" not in v)
+                print(f"  {h['version'][0]} PERSIST_ONLY not tried: " + "; ".join(
+                    f"{n} (SET GLOBAL: {h['variables'][n]['set_global']['message'] if isinstance(h['variables'][n].get('set_global'), dict) else h['variables'][n].get('set_global')})" for n in names))
             unsettled = len(vs) - runtime - len(ro)
             sc = Counter(v["scope"] for v in vs)
             assert runtime + len(ro) + unsettled == len(vs)
