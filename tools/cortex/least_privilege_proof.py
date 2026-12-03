@@ -19,7 +19,7 @@ from sf.cortex_test_fixture import in_turn, installed, new_design, plugin_turn  
 from sf.plugin_installer import plug  # noqa: E402
 
 DECLARED = ("plugins", "plugin_tables", "engines", "engine_versions", "engine_flavors", "object_kinds", "schema_migrations")
-MODEL = ("namespaces", "objects", "columns", "indexes", "index_parts", "constraints", "constraint_columns", "dependencies")
+MODEL = ("namespaces", "objects", "columns", "indexes", "index_parts", "constraints", "constraint_columns", "dependencies", "instance_settings")
 ENGINE_ACCOUNTS = ("engine_mysql_service", "engine_postgresql_service")
 ACCOUNTS = ("cortex_service", "cortex_agent", "cortex_reader") + ENGINE_ACCOUNTS
 OWNERS = ("cortex_owner", "engine_mysql_owner", "engine_postgresql_owner")
@@ -28,12 +28,18 @@ OWNERS = ("cortex_owner", "engine_mysql_owner", "engine_postgresql_owner")
 PLUGIN_READS = ("engines", "engine_versions", "engine_flavors", "object_kinds", "designs")
 # the cortex's version 6 (task SF-88, step 1): a workspace's connections, their tests, a read's choice, and the reads
 TESTS_CHOICES_READS = ("connection_tests", "connection_test_steps", "read_scopes", "read_scope_kinds", "read_scope_objects",
-                       "workspace_design_connections", "source_reads", "source_read_steps", "source_read_counts")
-READ_TABLES = ("workspace_design_connections", "source_reads", "source_read_steps", "source_read_counts")
+                       "workspace_design_connections", "source_reads", "source_read_steps", "source_read_counts",
+                       # version 9: the statements an extract sends, an account's rights, live changes, the layers
+                       "source_read_statements", "connection_test_rights", "live_changes", "live_change_statements",
+                       "object_sizes", "object_activity", "index_activity", "statement_digests")
+READ_TABLES = ("workspace_design_connections", "source_reads", "source_read_steps", "source_read_counts",
+               "source_read_statements", "live_changes", "live_change_statements", "object_sizes", "object_activity", "index_activity", "statement_digests")
 # the columns cortex_service updates, table by table, and an engine's account of a connection; no other column of them
 UPDATES = {"cortex_service": {"workspace_design_connections": {"connection", "scope", "updated_at"},
                               "source_reads": {"turn", "ended_at", "outcome", "source_version", "flavor", "source_identity", "objects", "statements", "error"},
-                              "source_read_steps": {"state", "why", "statements", "last_statement", "ended_at"}},
+                              "source_read_steps": {"state", "why", "statements", "last_statement", "ended_at"},
+                              "source_read_statements": {"outcome", "rows_returned", "errno", "sqlstate", "message", "answered_at"},
+                              "live_changes": {"outcome", "errno", "sqlstate", "message", "turn", "ended_at"}},
            "engine_mysql_service": {"workspace_connections": {"name", "comment"}},
            "engine_postgresql_service": {"workspace_connections": {"name", "comment"}}}
 

@@ -1,6 +1,7 @@
 -- engine_mysql's version 4: the design tables its catalog map (engines/mysql/catalog_map.toml) needs and version 3 lacked
--- (rule structures-first): the plugins installed on an instance, its settings, the column histograms of its tables, and
--- its replication (channels, filters, failover sources, the group's member actions). Each column is a column of MySQL's
+-- (rule structures-first): the plugins installed on an instance, the column histograms of its tables, and its
+-- replication (channels, filters, failover sources, the group's member actions); an instance's settings are every
+-- engine's, in cortex.instance_settings (the cortex's version 9). Each column is a column of MySQL's
 -- own catalog on 5.7, 8.0, 8.4 or 9.7 (tools/knowledge/catalog_columns_report.py), NULL on a version without it. No
 -- column holds a secret: a replication channel's password is never kept.
 
@@ -23,32 +24,6 @@ COMMENT ON COLUMN engine_mysql.plugins.installed_by IS 'install_plugin: INSTALL 
 -- each table registered as soon as it is made: the cortex checks every table of the namespace is registered
 SELECT cortex.register_table('mysql', 'plugins', 'objects', 'a plugin installed on the instance');
 SELECT cortex.register_object_kind('mysql', 'plugin', 'Plugin', false, 'plugins', NULL);
-
--- a setting the instance is configured with, one row per system variable not left at the build's default
-CREATE TABLE engine_mysql.instance_settings (
-  id           UUID NOT NULL PRIMARY KEY DEFAULT uuidv7() CHECK (uuid_extract_version(id) = 7),
-  design       UUID NOT NULL REFERENCES cortex.designs (id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
-  instance     UUID NOT NULL,
-  name         TEXT NOT NULL CHECK (name ~ '^[a-z][a-z0-9_]*(\.[a-z0-9_]+)?$'),
-  value        TEXT,
-  how          TEXT NOT NULL CHECK (how IN ('persist', 'persist_only', 'config_file', 'command_line', 'set_global')),
-  config_path  TEXT CHECK (length(config_path) >= 1),
-  attributes   JSONB NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(attributes) = 'object'),
-  UNIQUE (design, id),
-  UNIQUE (design, instance, name) DEFERRABLE INITIALLY DEFERRED,
-  CHECK ((how = 'config_file') = (config_path IS NOT NULL)),
-  FOREIGN KEY (design, instance) REFERENCES engine_mysql.instances (design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED
-);
-COMMENT ON TABLE engine_mysql.instance_settings IS 'a system variable the instance is configured with, not left at its build''s default: its value and how it is set (SET PERSIST, SET PERSIST_ONLY, an option file, the command line, or SET GLOBAL until the next start)';
-COMMENT ON COLUMN engine_mysql.instance_settings.id IS 'a UUIDv7 made with its row';
-COMMENT ON COLUMN engine_mysql.instance_settings.design IS 'the design';
-COMMENT ON COLUMN engine_mysql.instance_settings.instance IS 'the instance it is a setting of';
-COMMENT ON COLUMN engine_mysql.instance_settings.name IS 'the variable, as the server names it (innodb_buffer_pool_size; a component''s with its prefix, validate_password.length)';
-COMMENT ON COLUMN engine_mysql.instance_settings.value IS 'its value as the server gives it (persisted_variables.VARIABLE_VALUE, or the global value); NULL where the server gives NULL';
-COMMENT ON COLUMN engine_mysql.instance_settings.how IS 'how it is set, from performance_schema.variables_info.VARIABLE_SOURCE: persist (PERSISTED, SET PERSIST), persist_only (SET PERSIST_ONLY, taking effect at the next start), config_file (EXPLICIT), command_line (COMMAND_LINE), set_global (DYNAMIC: SET GLOBAL, lost at the next start)';
-COMMENT ON COLUMN engine_mysql.instance_settings.config_path IS 'the option file it is set in (variables_info.VARIABLE_PATH), exactly when it is set in one';
-COMMENT ON COLUMN engine_mysql.instance_settings.attributes IS 'its attributes (performance_schema.global_variable_attributes, 9.7: SET GLOBAL ... with attributes), by name; empty where it has none';
-SELECT cortex.register_table('mysql', 'instance_settings', NULL, 'a system variable the instance is configured with');
 
 -- a column's histogram (ANALYZE TABLE ... UPDATE HISTOGRAM, 8.0 and later): how it is asked for, not its buckets
 CREATE TABLE engine_mysql.histograms (

@@ -8,8 +8,8 @@ id = "insight"
 kind = "feature"
 namespace = "insight"
 name = "Insight"
-version = 1
-requires_cortex = 5            # version 5 lets a plugin be derived: fenced, never logged
+version = 2
+requires_cortex = 5            # version 5 lets a plugin be derived: fenced, never logged (version 2's tables need nothing later)
 logged = false
 
 tables = [

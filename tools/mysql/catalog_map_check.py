@@ -45,7 +45,9 @@ def main(argv):
             bad.append(f"unclassed: {t} (on {', '.join(v for v in sorted(versions) if t in versions[v])})")
             continue
         classes[e["class"]] += 1
-        if e["class"] in ("design", "knowledge") and not e.get("to"):
+        if e["class"] not in ("design", "knowledge", "live", "derived", "layer"):
+            bad.append(f"{t}: no such class {e['class']}")
+        if e["class"] in ("design", "knowledge", "layer") and not e.get("to"):
             bad.append(f"{t}: {e['class']} with no table it goes to")
         if e["class"] in ("live", "derived") and not e.get("why"):
             bad.append(f"{t}: {e['class']} with no reason")

@@ -247,10 +247,10 @@ def main():
             last = (out.stdout.strip().splitlines() or ["(nothing)"])[-1]
             check(out.returncode == 0 and last.startswith("pass") and "pass  locked in" in out.stdout, f"owner's refresh: --fresh on that store: {last}", out.stdout + out.stderr)
             drift("owner's refresh, after --fresh", True)
-            sf("COMMENT ON FUNCTION cortex.undo(uuid) IS 'changed by hand'; GRANT INSERT ON ui.pinned_notes TO cortex_reader; "
+            sf("COMMENT ON FUNCTION cortex.undo(uuid) IS 'changed by hand'; GRANT INSERT ON ui.categories TO cortex_reader; "
                "UPDATE cortex.engine_versions SET name = name || ' (by hand)' WHERE id = 'mysql/8.0';")
             drift("a store changed by hand (a function's comment, a grant, a row the repository writes)", False,
-                  names=("function cortex.undo(turn uuid)", "table ui.pinned_notes", "row cortex.engine_versions.mysql/8.0"))
+                  names=("function cortex.undo(turn uuid)", "table ui.categories", "row cortex.engine_versions.mysql/8.0"))
 
             # C: a store installed by main after PR #181 (the cortex at version 2, ui plugged in), upgraded
             before = earlier_store("after-181")
@@ -259,14 +259,15 @@ def main():
                 WITH t AS (INSERT INTO cortex.turns (design, branch, kind, author) SELECT d.id, b.id, 'edit', 'test' FROM cortex.designs d JOIN cortex.branches b ON b.design = d.id WHERE d.name = 'kept' RETURNING id, design)
                 SELECT set_config('sf.turn', id::text, true), set_config('sf.design', design::text, true) FROM t;
                 SET ROLE ui_service;
-                WITH o AS (INSERT INTO cortex.operations (design, turn, position, kind, summary) VALUES (current_setting('sf.design')::uuid, current_setting('sf.turn')::uuid, 1, 'edit', 'a pin') RETURNING id)
+                WITH o AS (INSERT INTO cortex.operations (design, turn, position, kind, summary) VALUES (current_setting('sf.design')::uuid, current_setting('sf.turn')::uuid, 1, 'edit', 'a category') RETURNING id)
                 SELECT set_config('schema_forge.operation', id::text, true) FROM o;
-                INSERT INTO ui.layout_pins (design, object, drawing, family, x, y) SELECT design, id, 'family', 'shop', 10, 20 FROM cortex.objects WHERE name = 'orders';
+                INSERT INTO ui.categories (design, name, colour, made_by, position) VALUES (current_setting('sf.design')::uuid, 'Sales', '#0E7C86', 'lasso', 1);
+                INSERT INTO ui.category_members (design, category, object) SELECT o.design, c.id, o.id FROM cortex.objects o, ui.categories c WHERE o.name = 'orders' AND c.design = o.design;
                 SET ROLE cortex_service;
                 UPDATE cortex.turns SET state = 'committed', ended_at = now() WHERE id = current_setting('sf.turn')::uuid;
                 COMMIT;
-                SELECT count(*) FROM ui.layout_pins;""")
-            check(pinned.returncode == 0 and pinned.stdout.split()[-1] == "1", "after the upgrade, ui_service reads the design and pins a table of it", pinned.stdout + pinned.stderr)
+                SELECT count(*) FROM ui.category_members;""")
+            check(pinned.returncode == 0 and pinned.stdout.split()[-1] == "1", "after the upgrade (ui's old tables gone, its categories made), ui_service reads the design and puts a table of it in a category", pinned.stdout + pinned.stderr)
             out = install("--upgrade")
             check(out.returncode == 0 and "nothing to do" in out.stdout and "migrated" not in out.stdout and "plugged in ui" not in out.stdout,
                   "a second --upgrade changes nothing", out.stdout + out.stderr)

@@ -30,12 +30,13 @@ def check(store, card):
     bad, lines = [], []
     ns = card["namespace"]
     tables = store.value(f"SELECT string_agg(relname, ' ' ORDER BY relname) FROM pg_class WHERE relnamespace = '{ns}'::regnamespace AND relkind = 'r'").split()
-    lines.append(f"tables: {len(tables)} made, {len(card['tables'])} in owner.toml")
-    if sorted(tables) != sorted(card["tables"]):
-        bad.append(f"tables differ: missing {sorted(set(card['tables']) - set(tables))}, extra {sorted(set(tables) - set(card['tables']))}")
-    plugs = store.value(f"SELECT count(*) FROM cortex.plugin_tables WHERE plugin = '{card['id']}'")
-    if plugs != str(len(card["tables"])):
-        bad.append(f"plugs: {plugs} in cortex.plugin_tables, {len(card['tables'])} tables")
+    # what insight is at its card's version: its version-1 files and every table its migrations added, each a plug
+    plugs = store.value(f"SELECT coalesce(string_agg(name, ' ' ORDER BY name), '') FROM cortex.plugin_tables WHERE plugin = '{card['id']}'").split()
+    lines.append(f"tables: {len(tables)} made, {len(card['tables'])} in owner.toml's version 1, {len(plugs)} plugs")
+    if not set(card["tables"]) <= set(tables):
+        bad.append(f"version 1's tables missing: {sorted(set(card['tables']) - set(tables))}")
+    if sorted(tables) != sorted(plugs):
+        bad.append(f"tables and plugs differ: not plugs {sorted(set(tables) - set(plugs))}, plugs with no table {sorted(set(plugs) - set(tables))}")
     nocomment = store.value(f"""SELECT coalesce(string_agg(c.relname || coalesce('.' || a.attname, ''), ' '), '')
         FROM pg_class c LEFT JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
         WHERE c.relnamespace = '{ns}'::regnamespace AND c.relkind = 'r'

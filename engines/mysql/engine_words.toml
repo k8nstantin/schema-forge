@@ -1,0 +1,4 @@
+# Words that are MySQL's alone: none may name a column, a checked value or a function of a shared namespace (the
+# cortex, knowledge, insight, ui), so another engine plugs in without the shared schema changing
+# (tools/cortex/engine_neutral_check.py). A comment may use them, to say what an engine calls a thing.
+words = ["mysql", "innodb", "myisam", "definer", "binlog", "gtid", "sql_mode", "set_global", "auto_increment", "mariadb", "percona", "aurora"]

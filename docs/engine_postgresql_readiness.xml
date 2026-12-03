@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<doc id="engine-postgresql-readiness" title="The next engine: engine_postgresql plugs in without the shared schema changing">
+  <p>The owner, 2026-12-03: when the next engine, engine_postgresql, plugs in, nothing shared is redesigned: not the
+    cortex, not knowledge, not insight, not ui, not the screens. This is how that is designed for now and how it is
+    proved before engine_postgresql is built (rule structures-first).</p>
+
+  <section title="What is designed for it now">
+    <list>
+      <item><b>Whatever every engine has is the cortex's, in neutral words:</b> an instance's settings
+        (cortex.instance_settings: runtime, persist, persist_only, config_file, command_line; MySQL's SET GLOBAL and
+        SET PERSIST, PostgreSQL's ALTER SYSTEM), an extract's size and activity layers (cortex.object_sizes,
+        object_activity, index_activity, statement_digests: MySQL's information_schema and performance_schema,
+        PostgreSQL's pg_class sizes, pg_stat_user_tables and pg_stat_statements), the statements an extract sends, an
+        account's rights, a change applied live (owner, not MySQL's definer).</item>
+      <item><b>What only one engine has is its own namespace's:</b> engine_mysql's plugins, histograms and replication;
+        PostgreSQL will bring its own (extensions, publications and subscriptions, row-level security policies).</item>
+      <item><b>Knowledge is shared machinery with typed facts per engine:</b> an engine declares its kinds, traits, probes,
+        sweeps and flavors (engines/&lt;engine&gt;/knowledge_declaration.toml) and brings its k_ tables; a new release is
+        rows (a build, its subjects, their facts), never a new table.</item>
+      <item><b>The screens read shared tables:</b> ui/screen_map.toml names no engine's table for a shared element; an
+        engine's own facts (screen 19's parameters) reach the screens through the engine's plug-in.</item>
+    </list>
+  </section>
+
+  <section title="How it is proved, before engine_postgresql is built">
+    <steps>
+      <item><b>No engine word in the shared schema:</b> tools/cortex/engine_neutral_check.py, in CI. engine_postgresql adds
+        its own engines/postgresql/engine_words.toml (pg_, oid, tablespace's spcname, ...) and the same check covers it.</item>
+      <item><b>Every screen still met:</b> tools/ui/screen_map_check.py, in CI, unchanged by the new engine.</item>
+      <item><b>PostgreSQL's own catalog mapped, as MySQL's is:</b> harvest pg_catalog and information_schema of each
+        supported version (13 to 18) with the PostgreSQL harvester, kept in the harvest folder
+        (engine=postgresql/flavor=postgresql/version=018.000.000/...), and write engines/postgresql/catalog_map.toml:
+        every catalog table classed design, knowledge, layer, live or derived. Its check passes only when every design
+        and layer target is a cortex table or one of engine_postgresql's: a target that would need a cortex change is
+        the design failing, found before any code.</item>
+      <item><b>Plugged in beside engine_mysql, in containers:</b> the least-privilege and load proofs already plug a test
+        PostgreSQL engine beside MySQL (tools/cortex/least_privilege_proof.py); with engine_postgresql's real tables,
+        each engine's account writes its own designs and only those, and every design and the instance settings of
+        both engines are read by the same shared queries.</item>
+      <item><b>Upgraded, not reinstalled:</b> tools/local/test_install.py plugs engine_postgresql into stores installed by
+        earlier releases' own commits, each equal to a fresh install's dump, with every MySQL design unchanged.</item>
+    </steps>
+  </section>
+</doc>

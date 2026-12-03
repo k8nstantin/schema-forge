@@ -12,11 +12,16 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from sf.owner_install_sql import cortex_sql, migrations, owner, script  # noqa: E402
 from sf.store_container import Failed, Store  # noqa: E402
 
-# the fenced tables: every table of a design (version 1's fourteen, by cortex.plug_in; the read's four, by version 6),
-# fenced by design; and the workspace's connections, fenced by engine (version 6)
+# the fenced tables: every table of a design (version 1's fourteen, by cortex.plug_in; the read's four, by version 6;
+# version 9's statements, live changes, layers and an instance's settings), fenced by design; and the workspace's
+# connections, fenced by engine (version 6)
 FENCED = {"designs", "branches", "turns", "operations", "row_changes", "locked_versions", "namespaces", "objects", "columns", "indexes",
           "index_parts", "constraints", "constraint_columns", "dependencies",
-          "workspace_design_connections", "source_reads", "source_read_steps", "source_read_counts", "workspace_connections"}
+          "workspace_design_connections", "source_reads", "source_read_steps", "source_read_counts", "workspace_connections",
+          "source_read_statements", "live_changes", "live_change_statements", "object_sizes", "object_activity", "index_activity",
+          "statement_digests", "instance_settings"}
+# the logged tables: the model, an instance's settings among it (version 9)
+LOGGED = 9
 
 
 def check(store):
@@ -47,8 +52,8 @@ def check(store):
     plugged = store.value("SELECT count(*) FROM pg_trigger WHERE tgname = 'log_row' AND tgrelid::regclass::text LIKE 'cortex.%'")
     fenced = set(store.value("SELECT string_agg(relname, ' ') FROM pg_class WHERE relnamespace = 'cortex'::regnamespace AND relrowsecurity").split())
     lines.append(f"plugged in: history on {plugged} tables (the model), the fence on {len(fenced)} (the design's tables and the workspace's connections)")
-    if plugged != "8" or fenced != FENCED:
-        bad.append(f"plug-in incomplete: history on {plugged} of 8; fenced {sorted(fenced)}, wanted {sorted(FENCED)}")
+    if plugged != str(LOGGED) or fenced != FENCED:
+        bad.append(f"plug-in incomplete: history on {plugged} of {LOGGED}; fenced {sorted(fenced)}, wanted {sorted(FENCED)}")
     return bad, lines
 
 

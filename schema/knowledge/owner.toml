@@ -20,7 +20,7 @@ tables = [
   # the dimensions and the builds, then the refresher's own log, then what facts are about
   "dimensions", "builds",
   "refreshes", "stage_runs", "verifications",
-  "subject_kinds", "subjects",
+  "subject_kinds", "subjects", "subject_categories",
   # the evidence, appended, never changed
   "sources", "passages", "harvests", "probes", "probe_runs",
   # the rules as rows, and the moves between builds

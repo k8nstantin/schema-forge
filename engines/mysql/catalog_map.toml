@@ -5,6 +5,8 @@
 #   knowledge  - what a build of MySQL is: the same on every fresh server of the build; to = engine_mysql's k_ table
 #   live       - the state of a running server (sessions, locks, counters, history, logs): never designed, never knowledge
 #   derived    - worked out by the server from other catalog tables or from the design; why = from what
+#   layer      - the running server's counters an extract reads into a design's size or activity layer, when the
+#                person asks for it; to = the cortex's layer tables, every engine's alike
 # t is a catalog table, or a pattern (sys.*) that an exact entry overrides. tools/mysql/catalog_map_check.py checks
 # every table of every kept harvest is classed here and every table named in to exists in the installed schema.
 
@@ -98,7 +100,7 @@ tables = [
   { t = "information_schema.ST_GEOMETRY_COLUMNS", class = "derived", why = "spatial columns, from the design's columns and their SRID" },
   { t = "information_schema.ST_SPATIAL_REFERENCE_SYSTEMS", class = "knowledge", to = ["engine_mysql.k_spatial_systems_at", "engine_mysql.spatial_reference_systems"], why = "the build's own systems are knowledge; one a person defines is the design's" },
   { t = "information_schema.ST_UNITS_OF_MEASURE", class = "knowledge", to = ["engine_mysql.k_units_at"] },
-  { t = "information_schema.TABLES", class = "design", to = ["cortex.objects", "engine_mysql.tables", "engine_mysql.views"] },
+  { t = "information_schema.TABLES", class = "design", to = ["cortex.objects", "engine_mysql.tables", "engine_mysql.views", "cortex.object_sizes"], why = "the design's tables and views; their TABLE_ROWS, DATA_LENGTH, INDEX_LENGTH and UPDATE_TIME read into the size layer" },
   { t = "information_schema.TABLESPACES", class = "design", to = ["engine_mysql.tablespaces"] },
   { t = "information_schema.TABLESPACES_EXTENSIONS", class = "design", to = ["engine_mysql.tablespaces"] },
   { t = "information_schema.TABLES_EXTENSIONS", class = "design", to = ["engine_mysql.tables"] },
@@ -163,8 +165,12 @@ tables = [
   { t = "performance_schema.session_variables", class = "knowledge", to = ["engine_mysql.k_variables_at"] },
   { t = "performance_schema.variables_info", class = "knowledge", to = ["engine_mysql.k_variables_at"] },
   { t = "performance_schema.variables_metadata", class = "knowledge", to = ["engine_mysql.k_variables_at"] },
-  { t = "performance_schema.persisted_variables", class = "design", to = ["engine_mysql.instance_settings"] },
-  { t = "performance_schema.global_variable_attributes", class = "design", to = ["engine_mysql.instance_settings"] },
+  { t = "performance_schema.persisted_variables", class = "design", to = ["cortex.instance_settings"] },
+  { t = "performance_schema.global_variable_attributes", class = "design", to = ["cortex.instance_settings"] },
+  { t = "performance_schema.table_io_waits_summary_by_table", class = "layer", to = ["cortex.object_activity"], why = "a table's reads and writes since start, read into the activity layer" },
+  { t = "performance_schema.table_io_waits_summary_by_index_usage", class = "layer", to = ["cortex.index_activity"], why = "an index's reads since start, read into the activity layer" },
+  { t = "performance_schema.events_statements_summary_by_digest", class = "layer", to = ["cortex.statement_digests"], why = "statement shapes and their cost since start, read into the activity layer" },
+  { t = "performance_schema.events_statements_summary_by_program", class = "layer", to = ["cortex.object_activity", "cortex.statement_digests"], why = "a routine's runs since start, read into the activity layer" },
   { t = "performance_schema.setup_actors", class = "knowledge", to = ["engine_mysql.k_ps_setup_at"] },
   { t = "performance_schema.setup_consumers", class = "knowledge", to = ["engine_mysql.k_ps_setup_at"] },
   { t = "performance_schema.setup_instruments", class = "knowledge", to = ["engine_mysql.k_ps_setup_at"] },

@@ -11,6 +11,7 @@ INSERT INTO cortex.plugin_tables (plugin, name, extends, global, comment) VALUES
   ('knowledge', 'verifications', NULL, true, 'one self-check of one stage run, passed or failed'),
   ('knowledge', 'subject_kinds', NULL, true, 'the kinds of thing an engine''s facts are about'),
   ('knowledge', 'subjects', NULL, true, 'one thing facts are about, as the engine names it'),
+  ('knowledge', 'subject_categories', NULL, true, 'what a subject governs, our grouping'),
   ('knowledge', 'sources', NULL, true, 'one document or source file read as evidence'),
   ('knowledge', 'passages', NULL, true, 'one passage of a source, with its embedding where vectors are on'),
   ('knowledge', 'harvests', NULL, true, 'one sweep of one kind on one build, and whether it was complete'),

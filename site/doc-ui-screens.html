@@ -129,7 +129,11 @@ pre{margin:8px 0 0;background:var(--raised);border:1px solid var(--line);border-
         named after it) says so instead of posing as a default. What is new in a version, and what it dropped, is marked.
         In super mode a value becomes editable, its impact is drawn on the schema with the same rules as screen 18, and
         Apply runs SET GLOBAL, SET PERSIST, SET PERSIST_ONLY or the config file, as the variable allows.</li><li><strong>Super mode</strong> is a key combination only (no button), on every screen at once; it marks the screens with an
-        orange band and lets a change run live on the server, each one drawn before it runs.</li></ul><h2 id="the-module">The module</h2><ul><li><strong>One folder, ui/,</strong> holds all of it: the pages, their build, their proofs and their CI job. Removing the UI
+        orange band and lets a change run live on the server, each one drawn before it runs.</li><li><strong>What every screen reads and keeps</strong> is mapped in ui/screen_map.toml, element by element, to the tables of
+        the cortex, the engine, knowledge, insight and ui, or marked worked out on demand or kept by the viewer alone;
+        tools/ui/screen_map_check.py fails on any element whose table or column the installed schema lacks, and on any ui
+        table no screen uses (rule structures-first). The schema was designed from it on 2026-12-03: the cortex&#x27;s version
+        9, insight&#x27;s 2 and ui&#x27;s 2.</li></ul><h2 id="the-module">The module</h2><ul><li><strong>One folder, ui/,</strong> holds all of it: the pages, their build, their proofs and their CI job. Removing the UI
         means deleting ui/ and its one CI job; the server, the core, the engines and the store keep every proof passing.</li><li><strong>The server never serves or names the UI.</strong> The UI talks to the server&#x27;s API alone, the same API the agent&#x27;s
         MCP uses.</li><li><strong>The colours are the site&#x27;s</strong> (site/index.html), light by default, dark with the system or by choice.
         <ul><li><strong>Light:</strong> bg #F8F4FB, surface #FFFFFF, raised #FBF8FD, ink #1F062A, ink2 #3B2447, muted #6B5A74, line

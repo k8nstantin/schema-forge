@@ -125,6 +125,7 @@
       <file path="docs/change_across_systems.xml" href="https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/change_across_systems.xml"/>
       <file path="docs/design_rules.xml" href="https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/design_rules.xml"/>
       <file path="docs/engine_knowledge.xml" href="https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/engine_knowledge.xml"/>
+      <file path="docs/engine_postgresql_readiness.xml" href="https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/engine_postgresql_readiness.xml"/>
       <file path="docs/engine_versions.xml" href="https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/engine_versions.xml"/>
       <file path="docs/live-mysql.xml" href="https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/live-mysql.xml"/>
       <file path="docs/market_scan.xml" href="https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/market_scan.xml"/>
