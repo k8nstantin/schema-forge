@@ -99,7 +99,19 @@
       <row><cell><c>k_storage_engines_at</c>, <c>k_plugins_at</c></cell><cell>support (default, yes, no, disabled), status</cell></row>
       <row><cell><c>k_errors_at</c></cell><cell>errno, SQLSTATE and the message as the server words it</cell></row>
       <row><cell><c>k_sql_mode_flags_at</c></cell><cell>there or not, part of the default mode or not</cell></row>
+      <row><cell><c>k_components_at</c></cell><cell>installed or not (mysql.component, 8.0 and later)</cell></row>
+      <row><cell><c>k_status_variables_at</c></cell><cell>scope: global, session or both (SHOW GLOBAL and SESSION STATUS)</cell></row>
+      <row><cell><c>k_accounts_at</c></cell><cell>the built-in accounts: authentication plugin, locked or not</cell></row>
+      <row><cell><c>k_time_zones_at</c></cell><cell>the named time zones loaded, with or without leap seconds</cell></row>
+      <row><cell><c>k_limits_at</c></cell><cell>a limit's value and unit (characters, bytes, columns, indexes, parts, levels,
+        items), with the probe run at the limit and the one past it</cell></row>
+      <row><cell><c>k_syntax_at</c></cell><cell>a statement or clause accepted or not, and its effect: enforced, parsed and
+        ignored, read back changed, or as written; never absent</cell></row>
+      <row><cell><c>k_catalog_columns_at</c></cell><cell>every column of information_schema, performance_schema, mysql and sys:
+        its type and position</cell></row>
     </table>
+    <p>engine_mysql's tables in all: 43. Its version 1 holds the 24 design tables, migration 2 adds connections (25), and
+      migration 3 adds these 18 k_ tables.</p>
     <p>Another engine adds its own k_ tables in its namespace on the same shared machine; the rules machinery does not
       change.</p>
   </section>
