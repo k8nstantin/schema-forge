@@ -62,6 +62,13 @@ class Store:
     def value(self, query, user="postgres"):
         return self.sql(query, user=user)[1].strip()
 
+    def data(self):
+        """Every row of schema_forge, as pg_dump writes it: what a search for a value that must not be stored reads."""
+        r = docker("exec", self.name, "pg_dump", "-U", "postgres", "--data-only", "schema_forge")
+        if r.returncode:
+            raise Failed(f"pg_dump --data-only: {r.stderr.strip()}")
+        return r.stdout
+
     def dump(self):
         r = docker("exec", self.name, "pg_dump", "-U", "postgres", "--schema-only", "schema_forge")
         if r.returncode:

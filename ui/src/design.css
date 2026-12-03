@@ -78,7 +78,7 @@ p { margin: 0; }
 .chip.engine { color: var(--engine); border-color: rgba(79,209,197,0.35); background: var(--engine-soft); }
 .chip.accent { color: var(--accent); border-color: var(--accent-glow); background: var(--accent-soft); }
 
-.badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 5px; font-size: 11px; font-weight: 600; font-family: 'JetBrains Mono', monospace; background: var(--raised); color: var(--ink-2); border: 1px solid var(--border); }
+.badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; white-space: nowrap; flex-shrink: 0; border-radius: 5px; font-size: 11px; font-weight: 600; font-family: 'JetBrains Mono', monospace; background: var(--raised); color: var(--ink-2); border: 1px solid var(--border); }
 .badge.pk { background: var(--log-soft); color: var(--log); border-color: rgba(232,176,74,0.4); }
 .badge.fk { background: var(--engine-soft); color: var(--engine); border-color: rgba(79,209,197,0.4); }
 .badge.uq { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-glow); }
@@ -112,6 +112,18 @@ table.list td.num, table.list th.num { text-align: right; font-variant-numeric: 
 .banner.warn { border-color: var(--log); background: var(--log-soft); }
 .banner.crit { border-color: var(--crit); background: var(--crit-soft); }
 .banner.ok { border-color: var(--ok); background: var(--ok-soft); }
+
+.field { display: flex; flex-direction: column; gap: 5px; }
+.field label { font-size: 12px; color: var(--ink-2); font-weight: 600; }
+.field .ctl { padding: 8px 11px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: var(--ink); font: 13px 'Inter', sans-serif; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.field .ctl.mono { font-family: 'JetBrains Mono', monospace; font-size: 12.5px; }
+.field .ctl input, .field .ctl select { border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; width: 100%; }
+.field .ctl:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.field .hint { font-size: 11.5px; color: var(--muted); }
+.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.grid-3 { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 12px; }
+.badge.warn { background: var(--log-soft); color: var(--log); border-color: rgba(232,176,74,0.4); }
+.badge.crit { background: var(--crit-soft); color: var(--crit); border-color: rgba(249,112,102,0.4); }
 
 kbd { font-family: 'JetBrains Mono', monospace; font-size: 11px; padding: 2px 6px; border-radius: 5px; background: var(--bg); border: 1px solid var(--border); color: var(--ink-2); }
 

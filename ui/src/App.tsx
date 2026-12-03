@@ -1,8 +1,10 @@
 // The app as the first cut draws it (docs/prototypes/ui_first_cut_screens_v2.html): one frame, its top bar (the SF
 // mark, where you are, each screen's own actions), the screen below. Places by the address: #/ (Schemas, screen 01),
-// #/new (New schema, screen 04), #/schema/<id> (a schema opened). A place not built yet says so plainly
+// #/new (New schema, screen 04), #/schema/<id> (a schema opened), #/connections (screen 11), #/connections/new
+// (screen 12), #/connections/<id>/test (screen 13). A place not built yet says so plainly
 // (specs/tasks/SF-208-ui-phases.xml, rule no-fake-data).
 import { useEffect, useState } from "react";
+import { AddConnectionScreen, ConnectionsScreen, TestConnectionScreen } from "./connections_screen";
 import { HomeScreen } from "./home_screen";
 import { NewSchemaScreen } from "./new_schema_screen";
 import { SchemaScreen } from "./schema_screen";
@@ -10,7 +12,7 @@ import { Topbar } from "./topbar";
 
 // what each place not built yet is, and what it waits for
 const NOT_BUILT: Record<string, string> = {
-  connections: "Connections, your live servers with their tests, come with the engine's reader.",
+  edit: "Editing a connection comes in its own step.",
   source: "Extracting from a live server comes with the engine's reader.",
   scratch: "A schema from scratch, its tables built by hand, comes with the engine's writer.",
   sql: "A schema's SQL comes with the engine's writer.",
@@ -50,5 +52,8 @@ function screen([place, id, sub]: string[]) {
   if (!place) return <HomeScreen />;
   if (place === "new") return <NewSchemaScreen />;
   if (place === "schema" && id && !sub) return <SchemaScreen id={id} />;
-  return <NotBuilt what={place === "schema" ? sub ?? "" : place} />;
+  if (place === "connections" && !id) return <ConnectionsScreen />;
+  if (place === "connections" && id === "new") return <AddConnectionScreen />;
+  if (place === "connections" && id && sub === "test") return <TestConnectionScreen id={id} />;
+  return <NotBuilt what={place === "schema" || place === "connections" ? sub ?? "" : place} />;
 }

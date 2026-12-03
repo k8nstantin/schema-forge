@@ -9,11 +9,14 @@ from sf.store_container import Failed, docker
 
 
 class MySQL:
-    def __init__(self, image="mysql:8.0", name="sf-mysql", options=()):
+    def __init__(self, image="mysql:8.0", name="sf-mysql", options=(), publish=False):
+        """publish: the server also listens on a free port of 127.0.0.1 (self.port), for a client outside the container."""
         self.image, self.name, self.options = image, f"{name}-{os.getpid()}", list(options)
+        self.publish, self.port = publish, None
 
     def __enter__(self):
-        r = docker("run", "-d", "--name", self.name, "-e", "MYSQL_ALLOW_EMPTY_PASSWORD=1", "-e", "MYSQL_ROOT_HOST=%", self.image,
+        ports = ["-p", "127.0.0.1::3306"] if self.publish else []
+        r = docker("run", "-d", "--name", self.name, *ports, "-e", "MYSQL_ALLOW_EMPTY_PASSWORD=1", "-e", "MYSQL_ROOT_HOST=%", self.image,
                    "--log-bin-trust-function-creators=1", *self.options)
         if r.returncode:
             raise SystemExit(f"docker run {self.image}: {r.stderr.strip()}")
@@ -23,6 +26,8 @@ class MySQL:
             text = "\n".join((lambda l: l.stdout + l.stderr)(docker("logs", self.name)).splitlines())
             ready = "ready for connections" in text and "port: 3306" in text
             if ready and docker("exec", self.name, "mysql", "-uroot", "-N", "-e", "SELECT 1").returncode == 0:
+                if self.publish:
+                    self.port = int(docker("port", self.name, "3306/tcp").stdout.strip().splitlines()[0].rsplit(":", 1)[1])
                 return self
             time.sleep(0.5)
         self.__exit__()

@@ -24,8 +24,26 @@ export type Design = {
 
 export type ObjectRow = { namespace: string; kind: string; kind_name: string; name: string; columns: number };
 
+export type Field = { key: string; label: string; kind: "text" | "number" | "choice"; required: boolean; default: string | null; hint: string | null; choices: { id: string; label: string }[] };
+export type Form = { title: string; fields: Field[] };
+export type TestStep = { step: string; outcome: "passed" | "warned" | "failed" | "skipped"; said: string };
+export type Test = { id: string; tested_at: string; passed: boolean; source_version: string | null; steps: TestStep[]; rights?: string[] };
+export type Connection = {
+  id: string; name: string; engine: Named; comment: string | null;
+  points_to: string; user: string; security: string; last_test: Test | null;
+};
+
 export async function get<T>(path: string): Promise<T> {
-  const r = await fetch(path, { headers: { Accept: "application/json" } });
+  return call<T>(path, { headers: { Accept: "application/json" } });
+}
+
+/** A JSON post to axon (axon takes JSON alone); answers what axon answered, or throws with what it said. */
+export async function post<T>(path: string, body?: unknown): Promise<T> {
+  return call<T>(path, { method: "POST", headers: { Accept: "application/json", "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}) });
+}
+
+async function call<T>(path: string, init: RequestInit): Promise<T> {
+  const r = await fetch(path, init);
   const body = await r.text();
   if (!r.ok) {
     let said = body;

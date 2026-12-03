@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """No engine named in axon's or the UI's code (specs/tasks/SF-208-ui-phases.xml, rule no-engine-name): every word an
 engine declares its own (engines/<engine>/engine_words.toml, the words tools/cortex/engine_neutral_check.py holds the
-shared schema to) is looked for, as a whole word and in any case, in every source file of crates/axon/src and ui/src.
+shared schema to) is looked for, as a whole word and in any case, in every source file of crates/axon/src, crates/engine_live/src (the
+contract every engine keeps) and ui/src; crates/engines_installed is the one place that names the installed engines.
 A comment may name an engine's word to say what an engine calls a thing; code and strings may not: engines, versions,
 flavours and kinds come from the store. Each hit is printed with its file and line; exit 1 on any.
 
@@ -15,7 +16,7 @@ import sys
 import tomllib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-SOURCES = [("crates/axon/src", (".rs",)), ("ui/src", (".ts", ".tsx", ".css"))]
+SOURCES = [("crates/axon/src", (".rs",)), ("crates/engine_live/src", (".rs",)), ("ui/src", (".ts", ".tsx", ".css"))]
 
 
 def code_of(line, ext):

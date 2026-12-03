@@ -9,9 +9,9 @@ use axum::{
     http::{StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{get, post},
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::AppState;
@@ -22,6 +22,9 @@ pub fn router(state: AppState, port: u16) -> Router {
         .route("/api/engines", get(engines))
         .route("/api/designs", get(designs))
         .route("/api/designs/{id}/objects", get(design_objects))
+        .route("/api/engines/{engine}/form", get(engine_form))
+        .route("/api/connections", get(connections).post(add_connection))
+        .route("/api/connections/{id}/test", post(test_connection))
         .with_state(state)
         .layer(middleware::from_fn(move |req: Request, next: Next| host_check(req, next, port)))
 }
@@ -219,6 +222,181 @@ async fn design_objects(State(s): State<AppState>, Path(id): Path<String>) -> Re
     Ok(Json(rows).into_response())
 }
 
+fn said(status: StatusCode, what: impl Into<String>) -> Response {
+    (status, Json(json!({"error": what.into()}))).into_response()
+}
+
+/// An installed engine's connection form, as the engine declares it; 404 when no installed engine has that id.
+async fn engine_form(Path(engine): Path<String>) -> Response {
+    match engines_installed::form(&engine) {
+        Some(form) => Json(form).into_response(),
+        None => said(StatusCode::NOT_FOUND, format!("no installed engine {engine} can connect")),
+    }
+}
+
+#[derive(Serialize)]
+struct LastTest {
+    id: String,
+    tested_at: String,
+    passed: bool,
+    source_version: Option<String>,
+    steps: Vec<StepRow>,
+}
+
+#[derive(Serialize)]
+struct StepRow {
+    step: String,
+    outcome: String,
+    said: String,
+}
+
+#[derive(Serialize)]
+struct ConnectionRow {
+    id: String,
+    name: String,
+    engine: Named,
+    comment: Option<String>,
+    points_to: String,
+    user: String,
+    security: String,
+    last_test: Option<LastTest>,
+}
+
+/// Every saved connection: its name and engine (cortex.workspace_connections), where it points, its account and its
+/// security as its engine says them, and its last test with its steps. Never a secret: no row holds one.
+async fn connections(State(s): State<AppState>) -> Result<Json<Vec<ConnectionRow>>, ApiError> {
+    let summaries = engines_installed::list(&s.pool).await.map_err(ApiError)?;
+    let db = s.pool.get().await?;
+    let rows = db
+        .query(
+            "SELECT c.id::text, c.name, c.engine, e.name, c.comment,
+                    t.id::text, to_char(t.tested_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'), t.passed, t.source_version
+             FROM cortex.workspace_connections c
+             JOIN cortex.engines e ON e.id = c.engine
+             LEFT JOIN LATERAL (SELECT * FROM cortex.connection_tests x WHERE x.connection = c.id ORDER BY x.tested_at DESC, x.id DESC LIMIT 1) t ON true
+             ORDER BY c.name",
+            &[],
+        )
+        .await?;
+    let mut out = Vec::with_capacity(rows.len());
+    for r in &rows {
+        let id: String = r.get(0);
+        let summary = summaries.iter().find(|(_, x)| x.id == id).map(|(_, x)| x);
+        let test_id: Option<String> = r.get(5);
+        let last_test = match test_id {
+            Some(t) => {
+                let steps = db
+                    .query("SELECT step, outcome, said FROM cortex.connection_test_steps WHERE test = $1::text::uuid ORDER BY position", &[&t])
+                    .await?
+                    .iter()
+                    .map(|x| StepRow { step: x.get(0), outcome: x.get(1), said: x.get(2) })
+                    .collect();
+                Some(LastTest { id: t, tested_at: r.get(6), passed: r.get(7), source_version: r.get(8), steps })
+            }
+            None => None,
+        };
+        out.push(ConnectionRow {
+            name: r.get(1),
+            engine: Named { id: r.get(2), name: r.get(3) },
+            comment: r.get(4),
+            points_to: summary.map(|x| x.points_to.clone()).unwrap_or_default(),
+            user: summary.map(|x| x.user.clone()).unwrap_or_default(),
+            security: summary.map(|x| x.security.clone()).unwrap_or_default(),
+            last_test,
+            id,
+        });
+    }
+    Ok(Json(out))
+}
+
+/// A new connection as the page sends it: the engine's form's values, and its secret either typed once (kept in the
+/// keychain) or named as an environment variable axon was started with. Not Debug: the secret is never printed.
+#[derive(Deserialize)]
+struct NewConnection {
+    engine: String,
+    name: String,
+    comment: Option<String>,
+    values: serde_json::Map<String, Value>,
+    secret: Option<String>,
+    secret_env: Option<String>,
+}
+
+/// Saves a connection through its engine, as the engine's own account; answers its id, never the secret. JSON alone
+/// is taken (axum's Json refuses any other content type), so a page of another site cannot post a form here
+/// without the browser first asking, which no CORS header answers.
+async fn add_connection(State(s): State<AppState>, Json(c): Json<NewConnection>) -> Response {
+    let name = c.name.trim().to_string();
+    if name.is_empty() || name.chars().count() > 100 {
+        return said(StatusCode::BAD_REQUEST, "a connection's name is 1 to 100 characters");
+    }
+    let kept = match (c.secret, c.secret_env) {
+        (Some(v), None) if !v.is_empty() => engines_installed::SecretKept::Keychain(v),
+        (None, Some(var)) if is_env_name(&var) => engines_installed::SecretKept::Env(var),
+        (None, Some(_)) => return said(StatusCode::BAD_REQUEST, "an environment variable's name is upper case letters, digits and _"),
+        _ => return said(StatusCode::BAD_REQUEST, "a password to keep in the keychain, or the environment variable that holds it: one of the two"),
+    };
+    let comment = c.comment.as_deref().map(str::trim).filter(|x| !x.is_empty());
+    match engines_installed::save(&c.engine, &s.engines, &name, comment, &c.values, kept).await {
+        Ok(id) => (StatusCode::CREATED, Json(json!({"id": id}))).into_response(),
+        Err(e) => said(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+fn is_env_name(s: &str) -> bool {
+    let mut chars = s.chars();
+    matches!(chars.next(), Some(c) if c.is_ascii_uppercase() || c == '_') && chars.all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+}
+
+/// Runs the connection's test through its engine and keeps it (cortex.connection_tests, its steps and the account's
+/// grants, in one transaction as cortex_service); answers the test as kept.
+async fn test_connection(State(s): State<AppState>, Path(id): Path<String>) -> Result<Response, ApiError> {
+    if !is_uuid(&id) {
+        return Ok(said(StatusCode::BAD_REQUEST, "not a connection's id"));
+    }
+    let engine: Option<String> = s
+        .pool
+        .get()
+        .await?
+        .query_opt("SELECT engine FROM cortex.workspace_connections WHERE id = $1::text::uuid", &[&id])
+        .await?
+        .map(|r| r.get(0));
+    let Some(engine) = engine else {
+        return Ok(said(StatusCode::NOT_FOUND, format!("no connection {id}")));
+    };
+    let result = match engines_installed::test(&engine, &s.pool, &id).await {
+        Ok(r) => r,
+        Err(e) => return Ok(said(StatusCode::BAD_REQUEST, e)),
+    };
+    let passed = result.passed();
+    let mut db = s.service.get().await?;
+    let tx = db.transaction().await?;
+    let row = tx
+        .query_one(
+            "INSERT INTO cortex.connection_tests (connection, passed, source_version) VALUES ($1::text::uuid, $2, $3)
+             RETURNING id::text, to_char(tested_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')",
+            &[&id, &passed, &result.source_version],
+        )
+        .await?;
+    let (test, tested_at): (String, String) = (row.get(0), row.get(1));
+    for (i, step) in result.steps.iter().enumerate() {
+        tx.execute(
+            "INSERT INTO cortex.connection_test_steps (test, position, step, outcome, said) VALUES ($1::text::uuid, $2, $3, $4, $5)",
+            &[&test, &(i as i32 + 1), &step.step, &step.outcome.as_str(), &step.said],
+        )
+        .await?;
+    }
+    for (i, grant) in result.rights.iter().filter(|g| !g.is_empty()).enumerate() {
+        tx.execute("INSERT INTO cortex.connection_test_rights (test, position, \"grant\") VALUES ($1::text::uuid, $2, $3)", &[&test, &(i as i32 + 1), grant])
+            .await?;
+    }
+    tx.commit().await?;
+    Ok(Json(json!({
+        "id": test, "tested_at": tested_at, "passed": passed, "source_version": result.source_version,
+        "steps": result.steps, "rights": result.rights,
+    }))
+    .into_response())
+}
+
 /// The UUID's written form: 8-4-4-4-12 hex digits.
 fn is_uuid(s: &str) -> bool {
     s.len() == 36
@@ -227,7 +405,17 @@ fn is_uuid(s: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::is_uuid;
+    use super::{is_env_name, is_uuid};
+
+    #[test]
+    fn environment_variable_names() {
+        assert!(is_env_name("SF_MYSQL_PASSWORD"));
+        assert!(is_env_name("_X1"));
+        assert!(!is_env_name("lower"));
+        assert!(!is_env_name("1ST"));
+        assert!(!is_env_name(""));
+        assert!(!is_env_name("A-B"));
+    }
 
     #[test]
     fn uuid_written_form() {
