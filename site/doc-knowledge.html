@@ -130,10 +130,15 @@ pre{margin:8px 0 0;background:var(--raised);border:1px solid var(--line);border-
         complete: a complete harvest that does not list a subject is what makes &quot;not on this build&quot; a fact</td></tr><tr><td><code>refreshes</code>, <code>stage_runs</code>, <code>verifications</code></td><td>the refresher&#x27;s own log: each run of the
         process, each stage within it, and each self-check with its result, so every fact traces to the run and the
         check that let it in</td></tr><tr><td><code>traits</code></td><td>the design columns a rule may test, registered by each engine (for example the
-        collation of a table, the sql_mode a routine was made under, an event&#x27;s time zone)</td></tr><tr><td><code>rules</code>, <code>rule_fact_conditions</code>, <code>rule_trait_conditions</code>, <code>rule_move_conditions</code></td><td>a
+        collation of a table, the sql_mode a routine was made under, an event&#x27;s time zone, a privilege an account holds, a
+        setting of the instance), each with how its table reaches what is judged (joins_by: id, object, grantee, or design
+        for the whole instance), so the evaluator joins every trait the same way</td></tr><tr><td><code>rules</code>, <code>rule_fact_conditions</code>, <code>rule_trait_conditions</code>, <code>rule_move_conditions</code></td><td>a
         rule (its engine, dimension, move, verdict of breaks, changes, clear or working it out, hard or soft, its sentence,
-        its state) and its conditions as typed rows: a fact that differs across the move, a design column compared with a
-        value, a parameter of the move. Conditions in one group all hold; any group holding fires the rule.</td></tr><tr><td><code>rule_evidence</code>, <code>rule_crossings</code></td><td>what a rule rests on, each a probe run, a passage or a
+        its state) and its conditions as typed rows: a fact of one subject, or of every subject a design trait&#x27;s value names
+        (one rule for every setting, privilege or collation a design uses, not one per subject), that differs across the
+        move or, on the design&#x27;s own build, is or is not a value; a design column compared with a value (equals, starts
+        with, holds an item of a comma list such as a sql_mode flag, matches a pattern); a parameter of the move (equals,
+        in, not in). Conditions in one group all hold; any group holding fires the rule.</td></tr><tr><td><code>rule_evidence</code>, <code>rule_crossings</code></td><td>what a rule rests on, each a probe run, a passage or a
         harvest; a rule that leads into another
         dimension (a version moved by dump and load starts a fresh server, whose defaults then apply)</td></tr><tr><td><code>hops</code></td><td>one build line to the next, up or down: how it is made (in place, dump and load,
         replication) and whether it is supported, a rollback only, not supported, or not said by the manual; each with

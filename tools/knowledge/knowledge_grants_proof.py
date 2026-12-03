@@ -100,6 +100,25 @@ def main():
         check(rc == 0, "knowledge_service writes passages with their embeddings", err)
         rc, out, err = as_role(store, "cortex_reader", "SELECT position FROM knowledge.passages ORDER BY embedding OPERATOR(extensions.<=>) '[0.9,0.1,0]' LIMIT 1;")
         check(rc == 0 and out.strip() == "1", "a reader finds the nearest passage by cosine distance", err or out)
+        # one rule for every subject a design uses: a fact condition named by a trait's value (an instance setting's
+        # name), the trait joined by design; and the shapes the database refuses
+        rc, out, err = as_role(store, "knowledge_service", """
+          INSERT INTO knowledge.traits (engine, object_kind, key, table_name, column_name, joins_by) VALUES ('mysql', NULL, 'setting', 'engine_mysql.instance_settings', 'name', 'design');
+          INSERT INTO knowledge.rules (engine, key, dimension, move, verdict, reach, sentence, state, proposed_by)
+            SELECT 'mysql', 'proof.setting_gone', d.id, 'upgrade', 'breaks', 'hard', 'a setting the design persists is gone after the upgrade', 'proposed', s.id
+            FROM knowledge.dimensions d, knowledge.stage_runs s;
+          INSERT INTO knowledge.rule_fact_conditions (rule, grp, subject_kind, by_trait, aspect, test)
+            SELECT r.id, 1, k.id, t.id, 'present', 'absent_after' FROM knowledge.rules r, knowledge.subject_kinds k, knowledge.traits t WHERE t.key = 'setting';
+          INSERT INTO knowledge.rule_trait_conditions (rule, grp, trait, test, value) SELECT r.id, 1, t.id, 'contains_item', 'NO_AUTO_CREATE_USER' FROM knowledge.rules r, knowledge.traits t;""")
+        check(rc == 0, "a rule for every setting a design persists: one fact condition named by a trait's value, the trait joined by design; a contains_item trait test", err)
+        for what, sql in (
+                ("a trait of the whole instance that names a kind of object", "INSERT INTO knowledge.traits (engine, object_kind, key, table_name, column_name, joins_by) VALUES ('mysql', 'mysql/table', 'x', 'engine_mysql.instances', 'sql_mode', 'design');"),
+                ("a fact condition naming both one subject and a trait", "INSERT INTO knowledge.rule_fact_conditions (rule, grp, subject, subject_kind, by_trait, aspect, test) "
+                 "SELECT r.id, 2, s.id, k.id, t.id, 'present', 'absent_after' FROM knowledge.rules r, knowledge.subjects s, knowledge.subject_kinds k, knowledge.traits t WHERE s.name = 'event_scheduler';"),
+                ("a fact condition is on one build without its value", "INSERT INTO knowledge.rule_fact_conditions (rule, grp, subject, aspect, test) SELECT r.id, 3, s.id, 'scope', 'is' FROM knowledge.rules r, knowledge.subjects s WHERE s.name = 'event_scheduler';"),
+                ("a contains_item trait test without its value", "INSERT INTO knowledge.rule_trait_conditions (rule, grp, trait, test) SELECT r.id, 2, t.id, 'contains_item' FROM knowledge.rules r, knowledge.traits t;")):
+            rc, out, err = as_role(store, "knowledge_service", sql)
+            check(rc != 0 and "check constraint" in err, f"refused: {what}", err or "it was let through")
         rc, out, err = as_role(store, "knowledge_owner", "CREATE TABLE extensions.v (i INT);")
         check(rc != 0 and "permission denied" in err, "no account but the superuser may create in the extensions schema", err or "it was let through")
     print(f"{'FAIL' if FAILS else 'pass'}  knowledge grants: {len(FAILS)} findings")

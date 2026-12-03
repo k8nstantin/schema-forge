@@ -11587,15 +11587,18 @@ CREATE TABLE knowledge.rule_fact_conditions (
     id uuid DEFAULT uuidv7() NOT NULL,
     rule uuid NOT NULL,
     grp integer NOT NULL,
-    subject uuid NOT NULL,
+    subject uuid,
+    subject_kind uuid,
+    by_trait uuid,
     aspect text NOT NULL,
     test text NOT NULL,
     value text,
     CONSTRAINT rule_fact_conditions_aspect_check CHECK ((aspect ~ '^[a-z][a-z0-9_]*$'::text)),
-    CONSTRAINT rule_fact_conditions_check CHECK (((test = ANY (ARRAY['becomes'::text, 'was'::text])) = (value IS NOT NULL))),
+    CONSTRAINT rule_fact_conditions_check CHECK (((test = ANY (ARRAY['becomes'::text, 'was'::text, 'is'::text, 'is_not'::text])) = (value IS NOT NULL))),
+    CONSTRAINT rule_fact_conditions_check1 CHECK ((((subject IS NOT NULL) AND (subject_kind IS NULL) AND (by_trait IS NULL)) OR ((subject IS NULL) AND (subject_kind IS NOT NULL) AND (by_trait IS NOT NULL)))),
     CONSTRAINT rule_fact_conditions_grp_check CHECK ((grp >= 1)),
     CONSTRAINT rule_fact_conditions_id_check CHECK ((uuid_extract_version(id) = 7)),
-    CONSTRAINT rule_fact_conditions_test_check CHECK ((test = ANY (ARRAY['differs'::text, 'becomes'::text, 'was'::text, 'absent_after'::text, 'absent_before'::text])))
+    CONSTRAINT rule_fact_conditions_test_check CHECK ((test = ANY (ARRAY['differs'::text, 'becomes'::text, 'was'::text, 'absent_after'::text, 'absent_before'::text, 'is'::text, 'is_not'::text])))
 );
 
 
@@ -11605,7 +11608,7 @@ ALTER TABLE knowledge.rule_fact_conditions OWNER TO knowledge_owner;
 -- Name: TABLE rule_fact_conditions; Type: COMMENT; Schema: knowledge; Owner: knowledge_owner
 --
 
-COMMENT ON TABLE knowledge.rule_fact_conditions IS 'a rule''s condition on a fact across the move: a subject''s aspect differs between the builds, becomes or was a value; conditions of one group all hold, and any group holding fires the rule.';
+COMMENT ON TABLE knowledge.rule_fact_conditions IS 'a rule''s condition on a fact: of one subject, or of every subject of a kind a design trait''s value names (the setting, privilege or collation the design uses); its aspect differs between the builds, becomes or was a value, is absent after or before, or, on the design''s own build, is or is not a value; conditions of one group all hold, and any group holding fires the rule.';
 
 
 --
@@ -11633,7 +11636,21 @@ COMMENT ON COLUMN knowledge.rule_fact_conditions.grp IS 'its group within the ru
 -- Name: COLUMN rule_fact_conditions.subject; Type: COMMENT; Schema: knowledge; Owner: knowledge_owner
 --
 
-COMMENT ON COLUMN knowledge.rule_fact_conditions.subject IS 'the subject (the system variable event_scheduler)';
+COMMENT ON COLUMN knowledge.rule_fact_conditions.subject IS 'the one subject (the system variable event_scheduler); NULL when the subject is named by a trait''s value';
+
+
+--
+-- Name: COLUMN rule_fact_conditions.subject_kind; Type: COMMENT; Schema: knowledge; Owner: knowledge_owner
+--
+
+COMMENT ON COLUMN knowledge.rule_fact_conditions.subject_kind IS 'the kind of subject a trait''s value names (system_variable); NULL with one subject';
+
+
+--
+-- Name: COLUMN rule_fact_conditions.by_trait; Type: COMMENT; Schema: knowledge; Owner: knowledge_owner
+--
+
+COMMENT ON COLUMN knowledge.rule_fact_conditions.by_trait IS 'the design trait whose value is the subject''s name (an instance setting''s name, a privilege, a table''s collation): one rule for every subject the design uses; NULL with one subject';
 
 
 --
@@ -11647,14 +11664,14 @@ COMMENT ON COLUMN knowledge.rule_fact_conditions.aspect IS 'its aspect (default_
 -- Name: COLUMN rule_fact_conditions.test; Type: COMMENT; Schema: knowledge; Owner: knowledge_owner
 --
 
-COMMENT ON COLUMN knowledge.rule_fact_conditions.test IS 'differs between the builds; becomes the value after; was the value before; is not on the build after; was not on the build before';
+COMMENT ON COLUMN knowledge.rule_fact_conditions.test IS 'across a move between builds: differs, becomes the value after, was the value before, is not on the build after, was not on the build before; on the design''s own build (a move on one server: set, grant, drop_account): is, or is not, the value';
 
 
 --
 -- Name: COLUMN rule_fact_conditions.value; Type: COMMENT; Schema: knowledge; Owner: knowledge_owner
 --
 
-COMMENT ON COLUMN knowledge.rule_fact_conditions.value IS 'the value for becomes and was; NULL otherwise';
+COMMENT ON COLUMN knowledge.rule_fact_conditions.value IS 'the value for becomes, was, is and is_not; NULL otherwise';
 
 
 --
@@ -11671,7 +11688,7 @@ CREATE TABLE knowledge.rule_move_conditions (
     CONSTRAINT rule_move_conditions_grp_check CHECK ((grp >= 1)),
     CONSTRAINT rule_move_conditions_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT rule_move_conditions_parameter_check CHECK ((parameter ~ '^[a-z][a-z0-9_]*$'::text)),
-    CONSTRAINT rule_move_conditions_test_check CHECK ((test = ANY (ARRAY['equals'::text, 'not_equals'::text, 'in'::text]))),
+    CONSTRAINT rule_move_conditions_test_check CHECK ((test = ANY (ARRAY['equals'::text, 'not_equals'::text, 'in'::text, 'not_in'::text]))),
     CONSTRAINT rule_move_conditions_value_check CHECK ((length(value) >= 1))
 );
 
@@ -11724,7 +11741,7 @@ COMMENT ON COLUMN knowledge.rule_move_conditions.test IS 'how it is compared';
 -- Name: COLUMN rule_move_conditions.value; Type: COMMENT; Schema: knowledge; Owner: knowledge_owner
 --
 
-COMMENT ON COLUMN knowledge.rule_move_conditions.value IS 'the value; for in, values separated by commas (OFF,DISABLED)';
+COMMENT ON COLUMN knowledge.rule_move_conditions.value IS 'the value; for in and not_in, values separated by commas (OFF,DISABLED)';
 
 
 --
@@ -11738,10 +11755,10 @@ CREATE TABLE knowledge.rule_trait_conditions (
     trait uuid NOT NULL,
     test text NOT NULL,
     value text,
-    CONSTRAINT rule_trait_conditions_check CHECK (((test = ANY (ARRAY['equals'::text, 'not_equals'::text, 'starts_with'::text])) = (value IS NOT NULL))),
+    CONSTRAINT rule_trait_conditions_check CHECK (((test = ANY (ARRAY['equals'::text, 'not_equals'::text, 'starts_with'::text, 'contains_item'::text, 'matches'::text])) = (value IS NOT NULL))),
     CONSTRAINT rule_trait_conditions_grp_check CHECK ((grp >= 1)),
     CONSTRAINT rule_trait_conditions_id_check CHECK ((uuid_extract_version(id) = 7)),
-    CONSTRAINT rule_trait_conditions_test_check CHECK ((test = ANY (ARRAY['equals'::text, 'not_equals'::text, 'starts_with'::text, 'is_null'::text, 'not_null'::text, 'any'::text])))
+    CONSTRAINT rule_trait_conditions_test_check CHECK ((test = ANY (ARRAY['equals'::text, 'not_equals'::text, 'starts_with'::text, 'contains_item'::text, 'matches'::text, 'is_null'::text, 'not_null'::text, 'any'::text])))
 );
 
 
@@ -11786,7 +11803,7 @@ COMMENT ON COLUMN knowledge.rule_trait_conditions.trait IS 'the trait tested';
 -- Name: COLUMN rule_trait_conditions.test; Type: COMMENT; Schema: knowledge; Owner: knowledge_owner
 --
 
-COMMENT ON COLUMN knowledge.rule_trait_conditions.test IS 'how it is compared; any: every object of the trait''s kind';
+COMMENT ON COLUMN knowledge.rule_trait_conditions.test IS 'how it is compared; contains_item: the value is one item of a comma-separated list (a flag of sql_mode); matches: the value, a POSIX regular expression, matches it (a body naming PASSWORD()); any: every object of the trait''s kind';
 
 
 --
@@ -12238,13 +12255,16 @@ COMMENT ON COLUMN knowledge.subjects.first_seen IS 'the stage run that first met
 CREATE TABLE knowledge.traits (
     id uuid DEFAULT uuidv7() NOT NULL,
     engine text NOT NULL,
-    object_kind text NOT NULL,
+    object_kind text,
     key text NOT NULL,
     table_name text NOT NULL,
     column_name text NOT NULL,
+    joins_by text DEFAULT 'id'::text NOT NULL,
     CONSTRAINT traits_check CHECK ((split_part(object_kind, '/'::text, 1) = engine)),
+    CONSTRAINT traits_check1 CHECK (((joins_by = 'design'::text) = (object_kind IS NULL))),
     CONSTRAINT traits_column_name_check CHECK ((column_name ~ '^[a-z][a-z0-9_]*$'::text)),
     CONSTRAINT traits_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT traits_joins_by_check CHECK ((joins_by = ANY (ARRAY['id'::text, 'object'::text, 'grantee'::text, 'design'::text]))),
     CONSTRAINT traits_key_check CHECK ((key ~ '^[a-z][a-z0-9_]*$'::text)),
     CONSTRAINT traits_table_name_check CHECK ((table_name ~ '^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$'::text))
 );
@@ -12256,7 +12276,7 @@ ALTER TABLE knowledge.traits OWNER TO knowledge_owner;
 -- Name: TABLE traits; Type: COMMENT; Schema: knowledge; Owner: knowledge_owner
 --
 
-COMMENT ON TABLE knowledge.traits IS 'a column of an engine''s design tables a rule may test (a table''s collation, the sql_mode a routine was made under, an event''s time zone, an object''s kind), registered by the engine so every trait condition names a real column of a real kind of object.';
+COMMENT ON TABLE knowledge.traits IS 'a column of an engine''s design tables a rule may test (a table''s collation, the sql_mode a routine was made under, an event''s time zone, a privilege an account holds, a setting of the instance), registered by the engine with how its table reaches what is judged, so every trait condition names a real column and the evaluator joins it without a special case.';
 
 
 --
@@ -12277,7 +12297,7 @@ COMMENT ON COLUMN knowledge.traits.engine IS 'the engine whose design tables hol
 -- Name: COLUMN traits.object_kind; Type: COMMENT; Schema: knowledge; Owner: knowledge_owner
 --
 
-COMMENT ON COLUMN knowledge.traits.object_kind IS 'the kind of object it belongs to (mysql/event)';
+COMMENT ON COLUMN knowledge.traits.object_kind IS 'the kind of object it belongs to (mysql/event); NULL for a trait of the whole instance (joins_by design)';
 
 
 --
@@ -12299,6 +12319,13 @@ COMMENT ON COLUMN knowledge.traits.table_name IS 'the table holding it (engine_m
 --
 
 COMMENT ON COLUMN knowledge.traits.column_name IS 'its column (time_zone)';
+
+
+--
+-- Name: COLUMN traits.joins_by; Type: COMMENT; Schema: knowledge; Owner: knowledge_owner
+--
+
+COMMENT ON COLUMN knowledge.traits.joins_by IS 'how a row of its table reaches what is judged: id (the row is the object, its id the object''s), object (its object column), grantee (its grantee column, the account), design (its design: one instance per design)';
 
 
 --
@@ -14459,11 +14486,11 @@ ALTER TABLE ONLY knowledge.rule_fact_conditions
 
 
 --
--- Name: rule_fact_conditions rule_fact_conditions_rule_grp_subject_aspect_test_key; Type: CONSTRAINT; Schema: knowledge; Owner: knowledge_owner
+-- Name: rule_fact_conditions rule_fact_conditions_rule_grp_subject_subject_kind_by_trait_key; Type: CONSTRAINT; Schema: knowledge; Owner: knowledge_owner
 --
 
 ALTER TABLE ONLY knowledge.rule_fact_conditions
-    ADD CONSTRAINT rule_fact_conditions_rule_grp_subject_aspect_test_key UNIQUE (rule, grp, subject, aspect, test);
+    ADD CONSTRAINT rule_fact_conditions_rule_grp_subject_subject_kind_by_trait_key UNIQUE NULLS NOT DISTINCT (rule, grp, subject, subject_kind, by_trait, aspect, test);
 
 
 --
@@ -14575,7 +14602,7 @@ ALTER TABLE ONLY knowledge.subjects
 --
 
 ALTER TABLE ONLY knowledge.traits
-    ADD CONSTRAINT traits_engine_object_kind_key_key UNIQUE (engine, object_kind, key);
+    ADD CONSTRAINT traits_engine_object_kind_key_key UNIQUE NULLS NOT DISTINCT (engine, object_kind, key);
 
 
 --
@@ -18657,6 +18684,14 @@ ALTER TABLE ONLY knowledge.rule_evidence
 
 
 --
+-- Name: rule_fact_conditions rule_fact_conditions_by_trait_fkey; Type: FK CONSTRAINT; Schema: knowledge; Owner: knowledge_owner
+--
+
+ALTER TABLE ONLY knowledge.rule_fact_conditions
+    ADD CONSTRAINT rule_fact_conditions_by_trait_fkey FOREIGN KEY (by_trait) REFERENCES knowledge.traits(id);
+
+
+--
 -- Name: rule_fact_conditions rule_fact_conditions_rule_fkey; Type: FK CONSTRAINT; Schema: knowledge; Owner: knowledge_owner
 --
 
@@ -18670,6 +18705,14 @@ ALTER TABLE ONLY knowledge.rule_fact_conditions
 
 ALTER TABLE ONLY knowledge.rule_fact_conditions
     ADD CONSTRAINT rule_fact_conditions_subject_fkey FOREIGN KEY (subject) REFERENCES knowledge.subjects(id);
+
+
+--
+-- Name: rule_fact_conditions rule_fact_conditions_subject_kind_fkey; Type: FK CONSTRAINT; Schema: knowledge; Owner: knowledge_owner
+--
+
+ALTER TABLE ONLY knowledge.rule_fact_conditions
+    ADD CONSTRAINT rule_fact_conditions_subject_kind_fkey FOREIGN KEY (subject_kind) REFERENCES knowledge.subject_kinds(id);
 
 
 --

@@ -114,7 +114,7 @@ def declarations(t, stage):
     sql = [f"INSERT INTO knowledge.dimensions (key, family, name, reach, position) VALUES ({q(d['key'])}, {q(d['family'])}, {q(d['name'])}, {q(d['reach'])}, {d['position']}) ON CONFLICT (key) DO NOTHING;" for d in dims]
     sql += [f"INSERT INTO knowledge.subject_kinds (engine, key, name, dimension, facts) SELECT {q(e)}, {q(k['key'])}, {q(k['name'])}, id, {q(k['facts'])} "
             f"FROM knowledge.dimensions WHERE key = {q(k['dimension'])} ON CONFLICT (engine, key) DO NOTHING;" for k in dec["kinds"]]
-    sql += [f"INSERT INTO knowledge.traits (engine, object_kind, key, table_name, column_name) VALUES ({q(e)}, {q(r['object_kind'])}, {q(r['key'])}, {q(r['table'])}, {q(r['column'])}) "
+    sql += [f"INSERT INTO knowledge.traits (engine, object_kind, key, table_name, column_name, joins_by) VALUES ({q(e)}, {q(r.get('object_kind'))}, {q(r['key'])}, {q(r['table'])}, {q(r['column'])}, {q(r.get('joins_by', 'id'))}) "
             f"ON CONFLICT (engine, object_kind, key) DO NOTHING;" for r in dec["traits"]]
     sql += [f"INSERT INTO knowledge.probes (key, kind, aspect, statements, accepted_means, refused_means) SELECT {q(p['key'])}, id, {q(p['aspect'])}, {q(p['statements'])}, "
             f"{q(p['accepted_means'])}, {q(p['refused_means'])} FROM knowledge.subject_kinds WHERE engine = {q(e)} AND key = {q(p['kind'])} ON CONFLICT (key) DO NOTHING;" for p in dec["probes"]]
@@ -172,14 +172,31 @@ def probe_run_sql(stage, digest, kind_id, name, probe, r):
             f"(SELECT id FROM knowledge.builds WHERE digest = {q(digest)}), {out});")
 
 
+def build_position(build):
+    """A build's place among its engine's builds, from its first three numbers only, so a flavor's suffix (Percona's
+    8.0.46-37) sorts with its version: 8.0.46 is 8000046000."""
+    import re
+    nums = [int(x) for x in re.findall(r"\d+", build.split("-")[0])[:3]]
+    nums += [0] * (3 - len(nums))
+    return sum(n * 1000 ** (3 - i) for i, n in enumerate(nums))
+
+
+def flavor_of(h, dec):
+    """The build's flavor, by the declaration's flavors: the first whose comment_contains is in the server's own
+    version comment (@@version_comment), else the engine's default flavor."""
+    comment = h["version"][1] if len(h["version"]) > 1 and h["version"][1] else ""
+    return next((f["id"] for f in dec.get("flavors", []) if f["comment_contains"] in comment), dec["default_flavor"])
+
+
 def evidence_sql(stage, image, digest, h, kind_ids):
     """The build, then for every kind harvested its subjects, its harvest (complete or not) and every probe run, as
     knowledge_service; then each kind's harvest id, one 'kind|id' line each."""
+    dec = tomllib.load(open(DECLARATION, "rb"))
     build = h["version"][0]
-    line = ".".join(build.split(".")[:2])
-    pos = sum(int(x) * 1000 ** (3 - i) for i, x in enumerate(build.split(".")[:3]))
+    line = ".".join(build.split("-")[0].split(".")[:2])
+    pos = build_position(build)
     bid = f"(SELECT id FROM knowledge.builds WHERE digest = {q(digest)})"
-    s = [f"INSERT INTO knowledge.builds (engine_version, flavor, build, image, digest, position) VALUES ('mysql/{line}', 'mysql/mysql', {q(build)}, {q(image)}, {q(digest)}, {pos}) ON CONFLICT (digest) DO NOTHING;",
+    s = [f"INSERT INTO knowledge.builds (engine_version, flavor, build, image, digest, position) VALUES ({q(dec['engine'] + '/' + line)}, {q(flavor_of(h, dec))}, {q(build)}, {q(image)}, {q(digest)}, {pos}) ON CONFLICT (digest) DO NOTHING;",
          f"UPDATE knowledge.stage_runs SET build = {bid} WHERE id = {q(stage)};"]
     subject = lambda kid, n: f"INSERT INTO knowledge.subjects (kind, name, first_seen) VALUES ({q(kid)}, {q(n)}, {q(stage)}) ON CONFLICT (kind, name) DO NOTHING;"
     harvest = lambda kid, rows, complete: f"INSERT INTO knowledge.harvests (stage_run, build, kind, rows, complete) VALUES ({q(stage)}, {bid}, {q(kid)}, {rows}, {q(complete)});"

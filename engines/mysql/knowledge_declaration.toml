@@ -5,6 +5,12 @@
 
 engine = "mysql"
 
+# a build's flavor, from the server's own @@version_comment: the first entry whose text it contains, else the default
+default_flavor = "mysql/mysql"
+flavors = [
+  { comment_contains = "Percona Server", id = "mysql/percona" },
+]
+
 # key: as the engine names the kind; dimension: the dimension a change of it belongs to (schema/knowledge/
 # knowledge_dimensions.toml); facts: the typed table of engine_mysql holding its facts
 kinds = [
@@ -40,7 +46,9 @@ kinds = [
   { key = "startup_option",  name = "Startup option",   dimension = "server.settings",      facts = "engine_mysql.k_startup_options_at" },
 ]
 
-# a design column a rule may test, each a real column of engine_mysql's design tables
+# a design column a rule may test, each a real column of engine_mysql's design tables, with how its table reaches
+# what is judged (joins_by, knowledge.traits): id when omitted (the row is the object); grantee (the account); design
+# (the instance: no object_kind)
 traits = [
   { key = "time_zone",            object_kind = "mysql/event",     table = "engine_mysql.events",   column = "time_zone" },
   { key = "status",               object_kind = "mysql/event",     table = "engine_mysql.events",   column = "status" },
@@ -58,6 +66,9 @@ traits = [
   { key = "definer",              object_kind = "mysql/view",      table = "engine_mysql.views",    column = "definer" },
   { key = "security",             object_kind = "mysql/view",      table = "engine_mysql.views",    column = "security" },
   { key = "collation",            object_kind = "mysql/table",     table = "engine_mysql.tables",   column = "collation" },
+  { key = "privilege",            object_kind = "mysql/account",   table = "engine_mysql.privileges", column = "privilege", joins_by = "grantee" },
+  { key = "sql_mode",                                              table = "engine_mysql.instances", column = "sql_mode", joins_by = "design" },
+  { key = "setting",                                               table = "engine_mysql.instance_settings", column = "name", joins_by = "design" },
 ]
 
 # a probe: its statements with {subject} for the subject's name, and what each outcome means

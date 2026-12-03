@@ -60,11 +60,16 @@
         process, each stage within it, and each self-check with its result, so every fact traces to the run and the
         check that let it in</cell></row>
       <row><cell><c>traits</c></cell><cell>the design columns a rule may test, registered by each engine (for example the
-        collation of a table, the sql_mode a routine was made under, an event's time zone)</cell></row>
+        collation of a table, the sql_mode a routine was made under, an event's time zone, a privilege an account holds, a
+        setting of the instance), each with how its table reaches what is judged (joins_by: id, object, grantee, or design
+        for the whole instance), so the evaluator joins every trait the same way</cell></row>
       <row><cell><c>rules</c>, <c>rule_fact_conditions</c>, <c>rule_trait_conditions</c>, <c>rule_move_conditions</c></cell><cell>a
         rule (its engine, dimension, move, verdict of breaks, changes, clear or working it out, hard or soft, its sentence,
-        its state) and its conditions as typed rows: a fact that differs across the move, a design column compared with a
-        value, a parameter of the move. Conditions in one group all hold; any group holding fires the rule.</cell></row>
+        its state) and its conditions as typed rows: a fact of one subject, or of every subject a design trait's value names
+        (one rule for every setting, privilege or collation a design uses, not one per subject), that differs across the
+        move or, on the design's own build, is or is not a value; a design column compared with a value (equals, starts
+        with, holds an item of a comma list such as a sql_mode flag, matches a pattern); a parameter of the move (equals,
+        in, not in). Conditions in one group all hold; any group holding fires the rule.</cell></row>
       <row><cell><c>rule_evidence</c>, <c>rule_crossings</c></cell><cell>what a rule rests on, each a probe run, a passage or a
         harvest; a rule that leads into another
         dimension (a version moved by dump and load starts a fresh server, whose defaults then apply)</cell></row>

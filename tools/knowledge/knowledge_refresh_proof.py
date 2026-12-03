@@ -32,6 +32,15 @@ def check(ok, what, detail=""):
 
 
 def main(argv):
+    # a build's place and flavor, from the server's own words: a flavor's suffix sorts with its version
+    sys.path.insert(0, HERE)
+    from knowledge_refresh import build_position, flavor_of
+    dec0 = tomllib.load(open(DECLARATION, "rb"))
+    check(build_position("8.0.46-37") == build_position("8.0.46") == 8000046000 and build_position("9.7.4") > build_position("8.4.13"),
+          "a build's position from its version's numbers only: Percona's 8.0.46-37 sorts as 8.0.46", (build_position("8.0.46-37"), build_position("8.0.46")))
+    check(flavor_of({"version": ["8.0.46-37", "Percona Server (GPL), Release 37"]}, dec0) == "mysql/percona"
+          and flavor_of({"version": ["8.0.46", "MySQL Community Server - GPL"]}, dec0) == "mysql/mysql",
+          "a build's flavor from its own @@version_comment, by the declaration's flavors")
     builds = argv[argv.index("--builds") + 1] if "--builds" in argv else "mysql:5.7,mysql:8.0"
     images = builds.split(",")
     with Store(name="sf-knowledge-refresh") as store:
