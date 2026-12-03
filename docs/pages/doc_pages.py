@@ -1,4 +1,4 @@
-"""Renders every doc of the design (docs/*.xml, docs/owner-template/README.xml, engines/*/README.xml) as a page of the
+"""Renders every doc of the design (docs/*.xml, engines/*/README.xml) as a page of the
 site, doc-<id>.html. The XML is the one source: agents read it as it is, people read these pages; nothing is written
 twice (decision xml-for-agents). This file only lays them out."""
 import glob
@@ -10,7 +10,7 @@ from page_shared import BRANCH, REPO, REPO_URL, SITE_URL, e, page
 
 def sources():
     """Every doc, as (path from the repository's root, its root element), in path order."""
-    paths = sorted(glob.glob(f"{REPO}/docs/*.xml")) + [f"{REPO}/docs/owner-template/README.xml"] + sorted(
+    paths = sorted(glob.glob(f"{REPO}/docs/*.xml")) + sorted(
         glob.glob(f"{REPO}/engines/*/README.xml"))
     return [(os.path.relpath(p, REPO), ET.parse(p).getroot()) for p in paths if os.path.exists(p)]
 

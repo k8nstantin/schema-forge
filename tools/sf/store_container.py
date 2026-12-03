@@ -1,5 +1,5 @@
-"""A PostgreSQL 18 store in a Docker container, made for one tool run and dropped after it (its volume with it): the
-roles made as the installer makes them, the one database schema_forge, and psql into it as any role."""
+"""A PostgreSQL 18 server in a Docker container, made for one tool run and dropped after it (its volume with it), and
+psql into it as any role; the schema loaded into it from the source (tools/sf/source_loader.py install_all)."""
 import os
 import subprocess
 import time
@@ -44,10 +44,7 @@ class Store:
         else:
             self.__exit__(None, None, None)
             raise SystemExit("the store did not answer within a minute")
-        from sf.owner_install_sql import DATABASE_SQL, IN_DATABASE_SQL
-        self.sql("CREATE ROLE cortex_owner NOLOGIN; CREATE ROLE cortex_service LOGIN; CREATE ROLE cortex_agent LOGIN; CREATE ROLE cortex_reader LOGIN;", db="postgres")
-        self.sql(DATABASE_SQL, db="postgres")
-        self.sql(IN_DATABASE_SQL)
+        # an empty server: the roles, the database and the schema come from the source (tools/sf/source_loader.py)
         return self
 
     def __exit__(self, *exc):

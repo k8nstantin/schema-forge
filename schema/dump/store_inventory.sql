@@ -117,8 +117,8 @@ WITH ns AS (
     FROM pg_default_acl da
   UNION ALL
   -- the rows the repository itself writes: the plugins and their tables, the engines with their versions, flavors and
-  -- kinds, the migrations applied with their checksums (times of install left out)
-  SELECT 'row', 'cortex.plugins.' || id, (to_jsonb(t) - 'installed_at')::text FROM cortex.plugins t
+  -- kinds
+  SELECT 'row', 'cortex.plugins.' || id, to_jsonb(t)::text FROM cortex.plugins t
   UNION ALL
   SELECT 'row', 'cortex.plugin_tables.' || plugin || '.' || name, to_jsonb(t)::text FROM cortex.plugin_tables t
   UNION ALL
@@ -129,7 +129,5 @@ WITH ns AS (
   SELECT 'row', 'cortex.engine_flavors.' || id, to_jsonb(t)::text FROM cortex.engine_flavors t
   UNION ALL
   SELECT 'row', 'cortex.object_kinds.' || id, to_jsonb(t)::text FROM cortex.object_kinds t
-  UNION ALL
-  SELECT 'row', 'cortex.schema_migrations.' || plugin || '.' || version, (to_jsonb(t) - 'applied_at')::text FROM cortex.schema_migrations t
 )
 SELECT kind, name, regexp_replace(detail, '[\t\n\r]+', ' ', 'g') AS detail FROM inv ORDER BY kind, name

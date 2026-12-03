@@ -1,0 +1,678 @@
+#!/usr/bin/env python3
+"""The schema deployment (the owner, 2026-12-03): one source, the repository; two destinations, a container first and
+the owner's local store second; the same steps on both. A deployment does not migrate a store: it dumps the seed
+(schema/seed/seed.toml, the only data kept), drops schema_forge and every role an install made, installs the schema
+afresh from the repository, loads the seed back, and checks the store against the repository object by object.
+Three containers roll, each an exact copy of a store:
+
+  before  the local store as it is now, copied from it and proved identical
+  tested  before, copied again, deployed to, every check run on it
+  after   the local store copied again once the owner deployed to it, compared with tested; when the two are
+          identical it becomes before for the next change, and before and tested are dropped
+
+Identical means in every way: the server's version, every parameter, the template and every database's encoding,
+locale and grants, how text sorts, every role with its attributes, membership, settings, password hash and the order
+it was made in, schema_forge's whole schema-only dump, every object of it and every row of every table and sequence.
+What differs is named by every run, never hidden: the connection (host, port), the dba password, the server's file
+places, the operating system each server runs on (its version string, its catalog of locales), and what each install
+makes for itself: the service accounts' passwords, the ids and times of the rows it writes (those rows compared by
+name in the object list).
+
+  python3 tools/local/schema_update.py            the owner, on main after a merge: the dba password asked once,
+                                                  never stored or printed. The first run only copies the local store
+                                                  into before; every later run proves the local store is before still,
+                                                  deploys the commit tested (the install asks to type drop), copies
+                                                  the store into after and compares it with tested
+  python3 tools/local/schema_update.py --test     Claude, on main after a merge: before copied into tested, deployed
+                                                  to, the commit recorded
+  python3 tools/local/schema_update.py --copy     the owner: the local store copied into before afresh (reads the
+                                                  store only, applies nothing); tested and after dropped
+  python3 tools/local/schema_update.py --status   the containers, their ports and what each was made from
+
+For its proof only (tools/local/test_schema_update.py): --local-host H --local-port P (another store as the local
+one, its dba password from SF_LOCAL_PASSWORD, SF_CONFIRM=DROP for its install), --state DIR, --prefix NAME,
+--accounts-file FILE, --seed FILE, --any-branch.
+The containers' dba passwords and the state live in ~/schema-forge-lab-private/schema-update/ (mode 600); every run's
+log, every difference whole and every store's fingerprint, in its logs/ folder.
+"""
+import difflib
+import getpass
+import json
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+from sf import store_inventory  # noqa: E402
+from installed_schema_lock import policy_roles_sorted  # noqa: E402
+from sf.store_container import IMAGE, docker  # noqa: E402
+
+BIN = "/opt/homebrew/opt/postgresql@18/bin"
+ARGS = sys.argv[1:]
+
+
+def arg(name, default):
+    return ARGS[ARGS.index(name) + 1] if name in ARGS and ARGS.index(name) + 1 < len(ARGS) else default
+
+
+STATE_DIR = os.path.expanduser(arg("--state", "~/schema-forge-lab-private/schema-update"))
+STATE = os.path.join(STATE_DIR, "state.json")
+PREFIX = arg("--prefix", "sf-store-")
+ACCOUNTS = os.path.expanduser(arg("--accounts-file", "~/schema-forge-lab-private/local-accounts.env"))
+
+
+def free_port():
+    """A port of 127.0.0.1 no one listens on: each container gets its own when it is made, kept in the state with it,
+    so after, once made before, keeps its port and the next after takes another."""
+    import socket
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+# what may differ between a store and its copy, named in every report: the connection, the file places of each server,
+# and the operating system it runs on
+PLACES = {"data_directory", "config_file", "hba_file", "ident_file", "external_pid_file", "unix_socket_directories",
+          "port", "listen_addresses"}
+
+# the server: its version, every parameter, every database, every role, how it sorts; one line each, "section|key|value"
+SERVER_SQL = r"""
+SELECT 'version|server|' || current_setting('server_version')
+UNION ALL SELECT 'platform|version()|' || version()
+UNION ALL SELECT 'setting|' || name || '|' || coalesce(setting, '') FROM pg_settings
+UNION ALL SELECT 'available|' || name || '|' || coalesce(default_version, '-') FROM pg_available_extensions
+UNION ALL SELECT 'collations|' || collprovider::text || '|' || count(*) FROM pg_collation GROUP BY collprovider
+UNION ALL SELECT 'database|' || d.datname || '|' || concat_ws(' ', 'owner=' || d.datdba::regrole::text, 'encoding=' || pg_encoding_to_char(d.encoding),
+       'provider=' || d.datlocprovider::text, 'collate=' || d.datcollate, 'ctype=' || d.datctype, 'locale=' || coalesce(d.datlocale, '-'),
+       'icu_rules=' || coalesce(d.daticurules, '-'), 'template=' || d.datistemplate, 'connect=' || d.datallowconn, 'limit=' || d.datconnlimit,
+       'acl=' || coalesce((SELECT string_agg(a::text, ',' ORDER BY a::text COLLATE "C") FROM unnest(d.datacl) a), '-'))
+  FROM pg_database d
+UNION ALL SELECT 'database-acl|' || datname || '|' || coalesce(datacl::text, '-') FROM pg_database
+UNION ALL SELECT 'role|' || rolname || '|' || concat_ws(' ', 'super=' || rolsuper, 'inherit=' || rolinherit, 'createrole=' || rolcreaterole,
+       'createdb=' || rolcreatedb, 'login=' || rolcanlogin, 'replication=' || rolreplication, 'bypassrls=' || rolbypassrls,
+       'limit=' || rolconnlimit, 'until=' || coalesce(rolvaliduntil::text, '-'))
+  FROM pg_authid WHERE rolname !~ '^pg_'
+UNION ALL SELECT 'password|' || rolname || '|' || coalesce(rolpassword, '-') FROM pg_authid WHERE rolname !~ '^pg_'
+UNION ALL SELECT 'role-order|made|' || string_agg(rolname, ',' ORDER BY oid) FROM pg_authid WHERE rolname !~ '^pg_'
+UNION ALL SELECT 'bootstrap|superuser|' || rolname FROM pg_authid WHERE oid = 10
+UNION ALL SELECT 'member|' || m.member::regrole::text || '|' || m.roleid::regrole::text || ' admin=' || m.admin_option || ' inherit=' || m.inherit_option
+       || ' set=' || m.set_option || ' grantor=' || m.grantor::regrole::text FROM pg_auth_members m
+UNION ALL SELECT 'role-setting|' || coalesce(s.setrole::regrole::text, '-') || '@' || coalesce((SELECT datname FROM pg_database WHERE oid = s.setdatabase), '-')
+       || '|' || array_to_string(s.setconfig, ',') FROM pg_db_role_setting s
+UNION ALL SELECT 'sorts|text|' || string_agg(s, ' ' ORDER BY s)
+  FROM (VALUES ('=U/a'), ('a=UC/a'), ('_x'), ('X'), ('x'), ('a_b'), ('ab'), ('a-c'), ('B'), ('é'), ('e'), ('1'), ('Z'), ('z')) v(s)
+"""
+
+# every table's rows and every sequence's place, read as the superuser (row security does not hide them): each table
+# its count, the hash of its rows whole, without their timestamp columns, and without their timestamp and uuid columns
+# (two installs write the same rows at two times with ids of their own; the report names a table that differs only
+# there, and the object list compares those rows by name)
+ROWS_SQL = r"""
+SELECT format($q$SELECT %L || '|' || count(*) || ' ' || coalesce(md5(string_agg(t::text, E'\n' ORDER BY t::text COLLATE "C")), '-')
+                  || ' ' || coalesce(md5(string_agg(%s, E'\n' ORDER BY %s COLLATE "C")), '-')
+                  || ' ' || coalesce(md5(string_agg(%s, E'\n' ORDER BY %s COLLATE "C")), '-') FROM %s t$q$,
+              'rows|' || c.oid::regclass::text, u.cols, u.cols, v.cols, v.cols, c.oid::regclass)
+  FROM pg_class c
+  CROSS JOIN LATERAL (SELECT 'ROW(' || coalesce(string_agg('t.' || quote_ident(a.attname), ', ' ORDER BY a.attnum), 'NULL') || ')::text' AS cols
+                        FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+                         AND a.atttypid NOT IN ('timestamp'::regtype, 'timestamptz'::regtype)) u
+  CROSS JOIN LATERAL (SELECT 'ROW(' || coalesce(string_agg('t.' || quote_ident(a.attname), ', ' ORDER BY a.attnum), 'NULL') || ')::text' AS cols
+                        FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+                         AND a.atttypid NOT IN ('timestamp'::regtype, 'timestamptz'::regtype, 'uuid'::regtype)) v
+ WHERE c.relkind = 'r' AND c.relnamespace NOT IN ('pg_catalog'::regnamespace, 'information_schema'::regnamespace)
+UNION ALL
+SELECT format('SELECT %L || ''|'' || coalesce(last_value::text, ''-'') FROM pg_sequences WHERE schemaname = %L AND sequencename = %L',
+              'sequence|' || schemaname || '.' || sequencename, schemaname, sequencename)
+  FROM pg_sequences
+\gexec
+"""
+
+
+LOG_DIR = os.path.join(STATE_DIR, "logs")
+RUN = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-" + ("test" if "--test" in ARGS else "copy" if "--copy" in ARGS else
+                                                             "status" if "--status" in ARGS else "deploy")
+LOG = None
+
+
+def log(line):
+    """The run's log: every line, every difference whole, every program's output (LOG_DIR, one file a run)."""
+    global LOG
+    if LOG is None:
+        os.makedirs(LOG_DIR, mode=0o700, exist_ok=True)
+        LOG = open(os.path.join(LOG_DIR, f"{RUN}.log"), "a", encoding="utf-8")
+        os.chmod(LOG.name, 0o600)
+    LOG.write(time.strftime("%H:%M:%S ", time.gmtime()) + line + "\n")
+    LOG.flush()
+
+
+def say(line):
+    print(line, flush=True)
+    log(line)
+
+
+def program(cmd, env):
+    """A program run with its output shown and kept in the log, line by line; its exit code."""
+    log("$ " + " ".join(os.path.relpath(c, os.getcwd()) if c.endswith(".py") else c for c in cmd))
+    p = subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    for line in p.stdout:
+        print("  " + line.rstrip("\n"), flush=True)
+        log("  " + line.rstrip("\n"))
+    return p.wait()
+
+
+def keep_fingerprint(fp, name):
+    """A store's whole fingerprint beside the run's log, to compare by hand later (no passwords' hashes in it)."""
+    os.makedirs(LOG_DIR, mode=0o700, exist_ok=True)
+    path = os.path.join(LOG_DIR, f"{RUN}-{name.replace(' ', '_').replace(':', '_').replace('/', '_')}.fingerprint")
+    secret_write(path, "".join(f"{s}\t{k}\t{'(hash)' if s == 'password' else v}\n" for (s, k), v in sorted(fp.items())))
+    log(f"  the fingerprint of {name}: {path}")
+
+
+def secret_write(path, text):
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(text)
+
+
+def load_state():
+    return json.load(open(STATE)) if os.path.exists(STATE) else {}
+
+
+def save_state(state):
+    os.makedirs(STATE_DIR, mode=0o700, exist_ok=True)
+    secret_write(STATE, json.dumps(state, indent=1, sort_keys=True))
+
+
+def run(cmd, server, stdin=None, db="schema_forge"):
+    """A client program of the desktop's PostgreSQL against a store, as its dba: the same client for every store."""
+    env = dict({k: v for k, v in os.environ.items() if k not in ("PGPASSWORD", "SF_ROOT_PASSWORD", "SF_LOCAL_PASSWORD")},
+               PGPASSWORD=server["password"], PGTZ="UTC", PGCLIENTENCODING="UTF8")
+    full = [f"{BIN}/{cmd[0]}", "-h", server["host"], "-p", str(server["port"]), "-U", server["user"]] + cmd[1:]
+    if cmd[0] in ("psql", "pg_dump"):
+        full += ["-d", db]
+    return subprocess.run(full, input=stdin, capture_output=True, text=True, env=env)
+
+
+def psql(server, sql, db="schema_forge"):
+    r = run(["psql", "-X", "-At", "-v", "ON_ERROR_STOP=1"], server, stdin=sql, db=db)
+    if r.returncode:
+        raise SystemExit(f"FAIL  reading {server['name']}: {r.stderr.strip()[:500]}")
+    return r.stdout
+
+
+def fingerprint(server):
+    """Everything compared, as {(section, key): value}."""
+    out = {}
+    for line in (psql(server, SERVER_SQL + ";") + psql(server, ROWS_SQL)).splitlines():
+        if line.count("|") >= 2:
+            section, key, value = line.split("|", 2)
+            out[(section, key)] = value
+    for (kind, name), detail in store_inventory.parse(psql(server, store_inventory.lines_sql())).items():
+        out[("object", f"{kind} {name}")] = detail
+    r = run(["pg_dump", "--schema-only"], server)
+    if r.returncode:
+        raise SystemExit(f"FAIL  dumping {server['name']}: {r.stderr.strip()[:500]}")
+    # a policy's roles in name order (the one thing pg_dump prints by the role catalog's row order); all else as dumped
+    dump = [policy_roles_sorted(l) for l in r.stdout.splitlines() if not l.startswith(("-- Dumped from", "-- Dumped by", "\\restrict", "\\unrestrict"))]
+    out[("dump", "schema_forge")] = "\n".join(dump)
+    keep_fingerprint(out, server["name"])
+    return out
+
+
+def compare(a, b, a_name, b_name, fresh=False):
+    """(differences, named): each difference as text; named are the allowed ones, said in every report. fresh: a and b
+    are two stores each installed afresh, so each made its own service passwords and its own rows' ids and times."""
+    installed = {n.split(" ", 1)[1] for (s, n) in a if s == "object" and n.startswith("role ")}
+    differ, named, dump = [], [], []
+    for key in sorted(set(a) | set(b)):
+        x, y = a.get(key), b.get(key)
+        if x == y:
+            continue
+        section, name = key
+        # a password's hash is never printed or logged: only that it differs
+        show = (lambda v: "(a hash)" if v not in (None, "-") else v) if section == "password" else (lambda v: v)
+        line = f"{section} {name}: {a_name} {show(x)!r}, {b_name} {show(y)!r}"
+        if section == "dump":
+            # the schema-only dump, as a diff: one line added reads as one line
+            dump = [f"dump {l}" for l in difflib.unified_diff((x or "").splitlines(), (y or "").splitlines(), a_name, b_name, lineterm="", n=0)
+                    if not l.startswith(("---", "+++"))]
+        elif section == "setting" and name in PLACES:
+            named.append(f"place  {line}")
+        elif section in ("platform", "collations"):
+            named.append(f"system {line}")
+        elif section == "password" and name == "dba":
+            named.append(f"dba    password: each store's own")
+        elif section == "password" and fresh and name in installed:
+            named.append(f"made   password of {name}: each install makes its own")
+        elif section == "rows" and x and y and x.split()[0::2] == y.split()[0::2]:
+            named.append(f"time   rows {name}: the same rows but for when they were written (their timestamp columns)")
+        elif section == "rows" and fresh and x and y and (x.split()[0], x.split()[3]) == (y.split()[0], y.split()[3]):
+            named.append(f"ids    rows {name}: the same rows but for the ids and times each install makes (compared by name in the object list)")
+        elif section == "database" and x and y and locale_only(x, y) and a.get(("sorts", "text")) == b.get(("sorts", "text")):
+            named.append(f"locale database {name}: {a_name} {locale_of(x)}, {b_name} {locale_of(y)}: the same sorting, proved on the same strings "
+                         "(a libc locale's name sorts by other rules on Linux than on macOS)")
+        elif section == "database-acl":
+            continue  # the same grants as in the database line, kept to copy them in their order
+        else:
+            differ.append(line)
+    return differ + dump, named
+
+
+LOCALE_KEYS = ("collate", "ctype", "locale")
+
+
+def _fields(line):
+    return dict(kv.split("=", 1) for kv in line.split(" ") if "=" in kv)
+
+
+def locale_of(line):
+    f = _fields(line)
+    return " ".join(f"{k}={f.get(k)}" for k in LOCALE_KEYS)
+
+
+def locale_only(x, y):
+    """True when two databases' lines differ in their locale's name alone."""
+    fx, fy = _fields(x), _fields(y)
+    return {k: v for k, v in fx.items() if k not in LOCALE_KEYS} == {k: v for k, v in fy.items() if k not in LOCALE_KEYS}
+
+
+def report(differ, named, a_name, b_name):
+    for n in sorted(set(named)):
+        say(f"  differs by design: {n}")
+    if differ:
+        say(f"FAIL  {b_name} is not identical to {a_name}: {len(differ)} differences")
+        for i, d in enumerate(differ):
+            (say if i < 200 else log)(f"    {d}")
+        if len(differ) > 200:
+            print(f"    ... {len(differ) - 200} more, every one in {LOG.name}", flush=True)
+        return False
+    say(f"pass  {b_name} is identical to {a_name}")
+    return True
+
+
+def wait_ready(name, boot):
+    """Ready once the image's first start is over (it runs initdb on a temporary server, then restarts it: a server
+    that answers before that line may be the temporary one) and the server answers."""
+    for _ in range(480):
+        logs = docker("logs", name)
+        if "PostgreSQL init process complete" in logs.stdout + logs.stderr and docker("exec", name, "pg_isready", "-U", boot).returncode == 0 and \
+                docker("exec", name, "psql", "-U", boot, "-d", "postgres", "-Atc", "SELECT 1").stdout.strip() == "1":
+            return
+        time.sleep(0.25)
+    raise SystemExit(f"FAIL  container {name} did not become ready")
+
+
+def initdb_args(fp):
+    """initdb's arguments for a server made as the store's: its encoding and locale. A libc locale's name may sort by
+    other rules on Linux than on the store's macOS, so a libc store is made with C; the sorting compared after decides."""
+    t = dict(kv.split("=", 1) for kv in fp[("database", "template1")].split(" "))
+    if t["provider"] == "b":
+        loc = f"--locale-provider=builtin --builtin-locale={t['locale']} --locale=C"
+    elif t["provider"] == "i":
+        loc = f"--locale-provider=icu --icu-locale={t['locale']} --locale=C"
+    else:
+        loc = "--locale=C"
+    return f"--encoding={t['encoding']} {loc}"
+
+
+def copy(source, which, state):
+    """A container made an exact copy of source and proved so; returns its server."""
+    name, port = PREFIX + which, free_port()
+    say(f"== copying {source['name']} into {name} (127.0.0.1:{port})")
+    fp = fingerprint(source)
+    boot = fp[("bootstrap", "superuser")]
+    work = tempfile.mkdtemp(prefix="sf-copy-", dir=STATE_DIR)
+    try:
+        roles, data = os.path.join(work, "roles.sql"), os.path.join(work, "schema_forge.dump")
+        for cmd, what in ((["pg_dumpall", "--roles-only", "-f", roles], "the roles"), (["pg_dump", "-Fc", "-f", data], "schema_forge")):
+            r = run(cmd, source)
+            if r.returncode:
+                raise SystemExit(f"FAIL  copying {what} from {source['name']}: {r.stderr.strip()[:400]}: nothing changed")
+        docker("rm", "-f", "-v", name)
+        boot_pw = secrets.token_urlsafe(24)
+        r = docker("run", "-d", "--name", name, "-p", f"127.0.0.1:{port}:5432", "-e", f"POSTGRES_USER={boot}", "-e", f"POSTGRES_PASSWORD={boot_pw}",
+                   "-e", "POSTGRES_DB=postgres", "-e", f"POSTGRES_INITDB_ARGS={initdb_args(fp)}", IMAGE)
+        if r.returncode:
+            raise SystemExit(f"FAIL  docker run {name}: {r.stderr.strip()}")
+        wait_ready(name, boot)
+        # the roles made in the order the source made them; the bootstrap superuser's own line last, since it may close
+        # its login (the steps after it sign in as dba)
+        order = fp[("role-order", "made")].split(",")
+        lines = open(roles).read().splitlines()
+        creates = {l.split()[2].rstrip(";").strip('"'): l for l in lines if l.startswith("CREATE ROLE ")}
+        script = [creates[r] for r in order if r in creates and r != boot]
+        own = [l for l in lines if l.startswith(f"ALTER ROLE {boot} ") or l.startswith(f'ALTER ROLE "{boot}" ')]
+        script += [l for l in lines if not l.startswith("CREATE ROLE ") and l not in own and not l.startswith(("--", "\\"))]
+        out = docker("exec", "-i", name, "psql", "-X", "-U", boot, "-d", "postgres", "-q", "-v", "ON_ERROR_STOP=1", stdin="\n".join(script) + "\n")
+        if out.returncode:
+            raise SystemExit(f"FAIL  making the roles in {name}: {out.stderr.strip()[:400]}")
+        dba_pw = secrets.token_urlsafe(24)
+        sql_dba = lambda sql, db="postgres": docker("exec", "-i", name, "psql", "-X", "-U", "dba", "-d", db, "-q", "-v", "ON_ERROR_STOP=1", stdin=sql)
+        out = sql_dba("\n".join(own) + f"\nALTER ROLE dba PASSWORD '{dba_pw}';\n")
+        if out.returncode:
+            raise SystemExit(f"FAIL  the bootstrap superuser's and dba's settings in {name}: {out.stderr.strip()[:400]}")
+        # schema_forge made with the server's own locale (the dump names the source's by its own name), then restored
+        docker("cp", data, f"{name}:/tmp/schema_forge.dump")
+        script = docker("exec", name, "pg_restore", "--create", "-f", "-", "/tmp/schema_forge.dump")
+        docker("exec", name, "rm", "-f", "/tmp/schema_forge.dump")
+        if script.returncode:
+            raise SystemExit(f"FAIL  reading the copied schema_forge: {script.stderr.strip()[:400]}")
+        made = re.subn(r"^(CREATE DATABASE schema_forge WITH TEMPLATE = template0 ENCODING = '[^']+')[^;]*;", r"\1;", script.stdout, count=1, flags=re.M)
+        if not made[1]:
+            raise SystemExit("FAIL  the copied schema_forge has no CREATE DATABASE line in the form expected")
+        out = sql_dba(made[0])
+        if out.returncode:
+            raise SystemExit(f"FAIL  restoring schema_forge into {name}: {out.stderr.strip()[:400]}")
+        # every database's grants as the source holds them, in their order
+        for (section, db), acl in fp.items():
+            if section == "database-acl" and db in ("postgres", "template1", "template0", "schema_forge"):
+                value = "NULL" if acl == "-" else "'" + acl.replace("'", "''") + "'::aclitem[]"
+                out = sql_dba(f"UPDATE pg_database SET datacl = {value} WHERE datname = '{db}';")
+                if out.returncode:
+                    raise SystemExit(f"FAIL  the grants of database {db} in {name}: {out.stderr.strip()[:300]}")
+        server = {"name": name, "host": "127.0.0.1", "port": port, "user": "dba", "password": dba_pw}
+        # every parameter the source has, set where the copy's differs, then the server restarted to take them
+        mine = {k: v for k, v in fingerprint_settings(server).items()}
+        sets = []
+        for (section, key), value in fp.items():
+            if section == "setting" and key not in PLACES and mine.get(key, (None,))[0] != value and mine.get(key, (None, "internal"))[1] != "internal":
+                sets.append(f"ALTER SYSTEM SET \"{key}\" TO '{value.replace(chr(39), chr(39) * 2)}';")
+        if sets:
+            out = sql_dba("\n".join(sets) + "\n")
+            if out.returncode:
+                raise SystemExit(f"FAIL  the parameters of {name}: {out.stderr.strip()[:400]}")
+            docker("restart", name)
+            wait_ready_dba(server)
+        say(f"  made: {len(order)} roles in the source's order, schema_forge restored, {len(sets)} parameters set as the source's")
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    # the copy's accounts file is the source's: the service accounts' passwords are the same
+    accounts = os.path.join(STATE_DIR, f"{which}-accounts.env")
+    shutil.copyfile(source["accounts"], accounts)
+    os.chmod(accounts, 0o600)
+    server["accounts"] = accounts
+    state[which] = {"name": name, "port": port, "password": dba_pw, "accounts": accounts, "made_from": source["name"],
+                    "made_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    save_state(state)
+    differ, named = compare(fp, fingerprint(server), source["name"], name)
+    if not report(differ, named, source["name"], name):
+        raise SystemExit(f"FAIL  the copy {name} is not exact; it is kept to read")
+    return server
+
+
+def fingerprint_settings(server):
+    out = {}
+    for line in psql(server, "SELECT name || '|' || coalesce(setting, '') || '|' || context FROM pg_settings;", db="postgres").splitlines():
+        name, setting, context = line.split("|")
+        out[name] = (setting, context)
+    return out
+
+
+def wait_ready_dba(server):
+    for _ in range(480):
+        r = run(["psql", "-X", "-At", "-c", "SELECT 1"], server, db="postgres")
+        if r.returncode == 0 and r.stdout.strip() == "1":
+            return
+        time.sleep(0.25)
+    raise SystemExit(f"FAIL  {server['name']} did not come back after its restart")
+
+
+def container(state, which):
+    s = state.get(which)
+    if not s or docker("inspect", "-f", "{{.State.Running}}", s["name"]).stdout.strip() != "true":
+        return None
+    return {"name": s["name"], "host": "127.0.0.1", "port": s["port"], "user": "dba", "password": s["password"], "accounts": s["accounts"]}
+
+
+SEED_FILE = os.path.expanduser(arg("--seed", os.path.join(os.path.dirname(os.path.dirname(HERE)), "schema", "seed", "seed.toml")))
+
+# the tables that hold a design's rows: every table with a design column, whatever plugin made it
+DESIGN_TABLES = r"""
+SELECT c.oid::regclass::text FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid
+ WHERE c.relkind = 'r' AND a.attname = 'design' AND a.attnum > 0 AND NOT a.attisdropped
+   AND c.relnamespace NOT IN ('pg_catalog'::regnamespace, 'information_schema'::regnamespace)
+ ORDER BY 1;
+"""
+
+
+def seed_spec():
+    import tomllib
+    spec = tomllib.load(open(SEED_FILE, "rb"))
+    return list(spec.get("designs", [])), list(spec.get("tables", []))
+
+
+def columns(server, table):
+    return psql(server, f"SELECT string_agg(quote_ident(attname), ', ' ORDER BY attnum) FROM pg_attribute "
+                        f"WHERE attrelid = '{table}'::regclass AND attnum > 0 AND NOT attisdropped;").strip()
+
+
+def seed_dump(server, path):
+    """The seed read from a store into a script that loads it back: (the script's path, {table: rows})."""
+    designs, tables = seed_spec()
+    parts, counts = ["SET session_replication_role = replica;"], {}
+    if designs:
+        names = ", ".join("'" + d.replace("'", "''") + "'" for d in designs)
+        found = psql(server, f"SELECT string_agg(id::text, ',') || '|' || count(*) FROM cortex.designs WHERE name IN ({names});").strip()
+        ids, n = found.split("|")
+        if int(n) != len(designs):
+            raise SystemExit(f"FAIL  the seed names {len(designs)} designs, the store holds {n} of them: nothing changed")
+        where = {"cortex.designs": f"id IN ({', '.join(repr(i) for i in ids.split(','))})"}
+        for t in psql(server, DESIGN_TABLES).split():
+            where[t] = f"design IN ({', '.join(repr(i) for i in ids.split(','))})"
+    else:
+        where = {}
+    for t in tables:
+        where[t] = "true"
+    for t, cond in where.items():
+        cols = columns(server, t)
+        rows = run(["psql", "-X", "-v", "ON_ERROR_STOP=1", "-c", f"COPY (SELECT {cols} FROM {t} WHERE {cond}) TO STDOUT"], server)
+        if rows.returncode:
+            raise SystemExit(f"FAIL  dumping the seed of {t}: {rows.stderr.strip()[:300]}: nothing changed")
+        # only a table holding seed rows is loaded and counted: a table the new schema no longer has, holding none, is
+        # no loss; one holding some fails the load by its name, before anything is lost silently
+        n = len(rows.stdout.splitlines())
+        if n:
+            counts[t] = n
+            parts.append(f"COPY {t} ({cols}) FROM stdin;\n{rows.stdout}\\.")
+    secret_write(path, "\n".join(parts) + "\n")
+    say(f"  the seed dumped: {len(designs)} designs, {len(tables)} tables whole; {sum(counts.values())} rows in {len(counts)} tables"
+        + "".join(f"\n    {t}: {n}" for t, n in sorted(counts.items())))
+    return counts
+
+
+def seed_load(server, path, counts):
+    """The seed loaded back as the superuser, triggers off (the rows are whole, as they were), each table's rows counted."""
+    out = run(["psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-1"], server, stdin=open(path).read())
+    if out.returncode:
+        raise SystemExit(f"FAIL  loading the seed into {server['name']}: {out.stderr.strip()[:500]}")
+    designs, _ = seed_spec()
+    ids = None
+    if designs:
+        names = ", ".join("'" + d.replace("'", "''") + "'" for d in designs)
+        ids = psql(server, f"SELECT string_agg(quote_literal(id::text), ',') FROM cortex.designs WHERE name IN ({names});").strip()
+    for t, n in counts.items():
+        cond = "true" if t in seed_spec()[1] else (f"id IN ({ids})" if t == "cortex.designs" else f"design IN ({ids})")
+        have = int(psql(server, f"SELECT count(*) FROM {t} WHERE {cond};").strip())
+        if have != n:
+            raise SystemExit(f"FAIL  the seed in {server['name']}: {t} holds {have} rows of it, {n} were dumped")
+    say(f"  the seed loaded: {sum(counts.values())} rows, every table's count the dumped one")
+
+
+BARE_DATABASES = {"postgres", "template0", "template1"}
+
+
+def erase(server):
+    """Everything the server holds beyond what initdb made, erased: schema_forge, and every role but the server's own
+    superuser (oid 10) and dba, what each owns or was granted going with it; the default databases' grants put back as
+    initdb makes them. A database the server holds beyond those is never dropped: erase stops naming it."""
+    other = [d for d in psql(server, "SELECT datname FROM pg_database ORDER BY 1;", db="postgres").split() if d not in BARE_DATABASES | {"schema_forge"}]
+    if other:
+        raise SystemExit(f"FAIL  {server['name']} holds databases this deployment does not own ({', '.join(other)}): nothing erased; move them off this server first")
+    roles = psql(server, "SELECT rolname FROM pg_roles WHERE rolname !~ '^pg_' AND oid <> 10 AND rolname <> 'dba' ORDER BY oid;", db="postgres").split()
+    psql(server, "DROP DATABASE IF EXISTS schema_forge WITH (FORCE);", db="postgres")
+    for r in roles:
+        for d in ("postgres", "template1"):
+            psql(server, f'DROP OWNED BY "{r}" CASCADE;', db=d)
+        psql(server, f'DROP ROLE "{r}";', db="postgres")
+    # initdb leaves a database's grants unset (NULL: PUBLIC may connect and make temporary tables), so they are unset
+    psql(server, "UPDATE pg_database SET datacl = NULL WHERE datname IN ('postgres', 'template1');", db="postgres")
+    say(f"  erased: schema_forge and {len(roles)} roles ({', '.join(roles) or 'none'}); the default databases' grants as initdb makes them")
+
+
+def verify_bare(server):
+    """The server as initdb made it, plus dba: its own superuser and dba the only roles, postgres, template0 and
+    template1 the only databases; each listed in the log."""
+    roles = psql(server, "SELECT string_agg(rolname, ' ' ORDER BY oid) FROM pg_roles WHERE rolname !~ '^pg_';", db="postgres").split()
+    boot = psql(server, "SELECT rolname FROM pg_authid WHERE oid = 10;", db="postgres").strip()
+    dbs = set(psql(server, "SELECT datname FROM pg_database;", db="postgres").split())
+    ok = sorted(roles) == sorted({boot, "dba"}) and dbs == BARE_DATABASES
+    say(f"  {'pass' if ok else 'FAIL'}  bare: roles {' '.join(roles)}; databases {' '.join(sorted(dbs))}")
+    if not ok:
+        raise SystemExit(f"FAIL  {server['name']} is not bare after the erase: nothing installed")
+
+
+def apply(server, confirm):
+    """The deployment on a store, step by step, each logged: the seed dumped; everything erased and the server verified
+    bare; the source installed whole; the seed loaded; the store checked against the repository."""
+    say(f"== deploying the source to {server['name']}: the seed kept, everything else erased and made afresh")
+    if not confirm:
+        say(f"  everything on {server['name']} but its own superuser and dba is erased, schema_forge with it (the seed is dumped first)")
+        if input("type drop to go on: ").strip().upper() != "DROP":
+            raise SystemExit("nothing dropped")
+    seed = os.path.join(STATE_DIR, f"seed-{secrets.token_hex(4)}.sql")
+    had_store = psql(server, "SELECT count(*) FROM pg_database WHERE datname = 'schema_forge';", db="postgres").strip() == "1"
+    counts = seed_dump(server, seed) if had_store else {}
+    erase(server)
+    verify_bare(server)
+    env = dict({k: v for k, v in os.environ.items() if k not in ("PGPASSWORD", "SF_LOCAL_PASSWORD", "SF_CONFIRM")}, SF_ROOT_PASSWORD=server["password"])
+    code = program([sys.executable, os.path.join(HERE, "schema_forge_install.py"), "--host", server["host"], "--port", str(server["port"]),
+                    "--user", "dba", "--accounts-file", server["accounts"]], env)
+    if code:
+        raise SystemExit(f"FAIL  the install on {server['name']} exited {code}; the seed is kept in {seed}")
+    if counts:
+        seed_load(server, seed, counts)
+    if os.path.exists(seed):
+        os.remove(seed)
+    code = program([sys.executable, os.path.join(HERE, "store_drift_check.py"), "--host", server["host"], "--port", str(server["port"]), "--user", "dba"],
+                   dict({k: v for k, v in os.environ.items() if k not in ("SF_ROOT_PASSWORD", "SF_LOCAL_PASSWORD")}, PGPASSWORD=server["password"]))
+    if code:
+        raise SystemExit(f"FAIL  {server['name']} differs from the repository after the deployment")
+
+
+def git(*a):
+    return subprocess.run(["git", *a], cwd=HERE, capture_output=True, text=True).stdout.strip()
+
+
+def on_main_clean():
+    """The commit applied: main's, clean and the same as origin's (or any branch's, for the proof only)."""
+    head = git("rev-parse", "HEAD")
+    if "--any-branch" in ARGS:
+        return head
+    branch = git("rev-parse", "--abbrev-ref", "HEAD")
+    if branch != "main":
+        raise SystemExit(f"FAIL  run it from main after the merge; this checkout is on {branch}: nothing changed")
+    if git("status", "--porcelain", "--untracked-files=no"):
+        raise SystemExit("FAIL  this checkout has changes not committed: nothing changed")
+    git("fetch", "-q", "origin", "main")
+    if git("rev-parse", "origin/main") != head:
+        raise SystemExit("FAIL  main is not origin's main: git pull first: nothing changed")
+    return head
+
+
+def local_store():
+    host, port = arg("--local-host", "127.0.0.1"), int(arg("--local-port", "5432"))
+    password = os.environ.get("SF_LOCAL_PASSWORD") or getpass.getpass(f"password of dba on {host}:{port}: ")
+    return {"name": f"the local store {host}:{port}", "host": host, "port": port, "user": "dba", "password": password, "accounts": ACCOUNTS}
+
+
+def drop(state, which):
+    s = state.pop(which, None)
+    if s:
+        docker("rm", "-f", "-v", s["name"])
+        try:
+            os.remove(s["accounts"])
+        except OSError:
+            pass
+
+
+def promote(state):
+    """after becomes before: renamed to before's name, on its own port kept; before and tested dropped."""
+    drop(state, "before")
+    drop(state, "tested")
+    after = state.pop("after")
+    docker("rename", after["name"], PREFIX + "before")
+    new_accounts = os.path.join(STATE_DIR, "before-accounts.env")
+    os.replace(after["accounts"], new_accounts)
+    after.update(name=PREFIX + "before", accounts=new_accounts)
+    state["before"] = after
+    save_state(state)
+
+
+def main():
+    os.makedirs(STATE_DIR, mode=0o700, exist_ok=True)
+    state = load_state()
+    if "--status" in ARGS:
+        for which in ("before", "tested", "after"):
+            s = state.get(which)
+            say(f"  {which}: " + (f"{s['name']} on 127.0.0.1:{s['port']}, made {s['made_at']} from {s['made_from']}"
+                                   + (f", the change of {s['commit'][:7]} applied" if s.get("applied") else "") if s else "none"))
+        return 0
+    if "--test" in ARGS:
+        head = on_main_clean()
+        before = container(state, "before")
+        if not before:
+            raise SystemExit("FAIL  no before container: the owner's first run of python3 tools/local/schema_update.py makes it")
+        drop(state, "tested")
+        tested = copy(before, "tested", state)
+        apply(tested, confirm=True)
+        state["tested"].update(applied=True, commit=head)
+        save_state(state)
+        say(f"pass  tested: before with the change of {head[:7]} applied, every check passed; the owner may run python3 tools/local/schema_update.py")
+        return 0
+    head = on_main_clean()
+    local = local_store()
+    before = container(state, "before")
+    if not before or "--copy" in ARGS:
+        drop(state, "tested")
+        drop(state, "after")
+        copy(local, "before", state)
+        say("pass  before: the local store copied and proved identical; nothing was applied to it. Next: python3 tools/local/schema_update.py --test")
+        return 0
+    tested = container(state, "tested")
+    if not tested or not state["tested"].get("applied") or state["tested"].get("commit") != head:
+        raise SystemExit(f"FAIL  the change of {head[:7]} is not tested yet (tested: {state.get('tested', {}).get('commit', 'none')}): "
+                         "python3 tools/local/schema_update.py --test runs first: nothing changed")
+    # the local store must still be before: else what was tested is not what is applied
+    a, b = fingerprint(before), fingerprint(local)
+    differ, named = compare(a, b, before["name"], local["name"])
+    if not report(differ, named, before["name"], local["name"]):
+        raise SystemExit("FAIL  the local store changed since it was copied: nothing applied. To copy it afresh: "
+                         "python3 tools/local/schema_update.py --copy (reads the store only), then --test again")
+    # the owner's store asks to type drop; SF_CONFIRM=DROP only for this tool's proof, on a container
+    apply(local, confirm=os.environ.get("SF_CONFIRM") == "DROP" and "--local-port" in ARGS)
+    drop(state, "after")
+    after = copy(local, "after", state)
+    t, f = fingerprint(tested), fingerprint(after)
+    differ, named = compare(t, f, tested["name"], after["name"], fresh=True)
+    if not report(differ, named, tested["name"], after["name"]):
+        raise SystemExit("FAIL  the local store after the change is not what was tested: every container kept to read")
+    promote(state)
+    say(f"pass  the local store has the change of {head[:7]}, identical to the tested copy; {PREFIX}before is it now, for the next change")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        code = main()
+    except SystemExit as stop:
+        if isinstance(stop.code, str):
+            log(stop.code)
+        code = stop.code
+    if LOG is not None:
+        print(f"  the log: {LOG.name}", flush=True)
+    sys.exit(code)

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Plugs engine_mysql into a fresh store holding the cortex and the knowledge owner its facts extend, the five steps every plugin takes, and checks what the
-database then holds: every table of engines/mysql/owner.toml made and a plug (cortex.plug_in refuses one that is not),
-every table and column commented, every id a UUIDv7 or its cortex row's, history and the fence on every table, its
-roles named after its namespace, its seeds declared (versions, flavors with their sources, kinds with their tables).
+"""Installs the source into a fresh store and checks what the database holds of engine_mysql: a table for every file
+of schema/engine_mysql/tables and each a plug of cortex.plugin_tables, every table and column commented, every id a
+UUIDv7 or its cortex row's, history and the fence on every table, its roles named after its namespace, its rows declared
+(versions, flavors with their sources, kinds with their tables).
 
   python3 tools/mysql/mysql_plugin_load.py
 """
@@ -10,8 +10,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from sf.plugin_installer import plug_folder  # noqa: E402
-from sf.owner_install_sql import cortex_sql, script  # noqa: E402
+from sf.source_loader import install_all, plugin  # noqa: E402
 from sf.store_container import Failed, Store  # noqa: E402
 
 
@@ -19,16 +18,14 @@ def check(store, card):
     bad, lines = [], []
     ns = card["namespace"]
     tables = store.value(f"SELECT string_agg(relname, ' ' ORDER BY relname) FROM pg_class WHERE relnamespace = '{ns}'::regnamespace AND relkind = 'r'").split()
-    # the tables owner.toml lists (version 1's files) and those its migrations added, each registered in
-    # cortex.plugin_tables by cortex.register_table; a connection's table (extending cortex.workspace_connections) is
+    # every table a file of the source and a plug; a connection's table (extending cortex.workspace_connections) is
     # never logged
-    added = store.value(f"SELECT coalesce(string_agg(name, ' ' ORDER BY name), '') FROM cortex.plugin_tables WHERE plugin = '{card['id']}' "
-                        f"AND name <> ALL (ARRAY[{', '.join(repr(t) for t in card['tables'])}])").split()
+    plugs = store.value(f"SELECT coalesce(string_agg(name, ' ' ORDER BY name), '') FROM cortex.plugin_tables WHERE plugin = '{card['id']}'").split()
     connection_tables = store.value(f"SELECT count(*) FROM cortex.plugin_tables WHERE plugin = '{card['id']}' AND extends = 'workspace_connections'")
-    expected = list(card["tables"]) + added
-    lines.append(f"tables: {len(tables)} made, {len(card['tables'])} in owner.toml and {len(added)} added by its migrations ({' '.join(added) or 'none'})")
-    if sorted(tables) != sorted(expected):
-        bad.append(f"tables differ: missing {sorted(set(expected) - set(tables))}, extra {sorted(set(tables) - set(expected))}")
+    lines.append(f"tables: {len(tables)} made, {len(card['tables'])} files of schema/{ns}/tables, {len(plugs)} plugs")
+    if sorted(tables) != card["tables"] or sorted(tables) != sorted(plugs):
+        bad.append(f"tables, files and plugs differ: missing {sorted(set(card['tables']) - set(tables))}, extra {sorted(set(tables) - set(card['tables']))}, "
+                   f"not plugs {sorted(set(tables) - set(plugs))}")
     nocomment = store.value(f"""SELECT coalesce(string_agg(c.relname || coalesce('.' || a.attname, ''), ' '), '')
         FROM pg_class c LEFT JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
         WHERE c.relnamespace = '{ns}'::regnamespace AND c.relkind = 'r'
@@ -68,15 +65,11 @@ def check(store, card):
 def main():
     with Store("sf-mysql-load") as store:
         try:
-            store.sql(script(cortex_sql()))
-            # engine_mysql's facts (its version 3) extend the knowledge owner's global tables, so it is plugged first,
-            # as the installer plugs every feature before any engine
-            plug_folder(store, "schema/knowledge")
-            card = plug_folder(store, "engines/mysql")
+            install_all(store)
         except Failed as e:
-            print(f"FAIL  engine_mysql does not plug in: {e}")
+            print(f"FAIL  the source does not install: {e}")
             return 1
-        bad, lines = check(store, card)
+        bad, lines = check(store, plugin("engine_mysql"))
     for line in lines:
         print(f"  {line}")
     for b in bad:

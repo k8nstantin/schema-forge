@@ -1,52 +1,61 @@
-"""What the cortex tools test on: the cortex installed in a fresh store, and two engines plugged in the way every plugin
-is (tools/sf/plugin_installer.py: its owner and service account, its namespace, its seeds, plug_in and fit_plugin), each with no
-tables of its own yet; and helpers to work as an account inside a turn, as the app and the agent do."""
+"""What the cortex tools test on: the whole schema installed from the source in a fresh store (tools/sf/source_loader.py),
+its real MySQL engine (engine_mysql) among it, and a second engine plugged in beside it, a test PostgreSQL with one
+table of its own, so the tools can prove what one engine's account may and may not do to another's; and helpers to work
+as an account inside a turn, as the app and the agent do."""
 import json
 
-from sf.plugin_installer import plug
-from sf.owner_install_sql import cortex_sql, script
+from sf.source_loader import install_all
 from sf.store_container import Store
 
-# test engines: a kind that arrives in a later version (since), and a flavor that refuses a kind (refuses.kinds)
-ENGINES = {
-    "mysql": {"name": "MySQL", "versions": ["5.7", "8.0", "8.4", "9.7"],
-              "flavors": {"mysql": ("MySQL", {}), "percona": ("Percona Server for MySQL", {}),
-                          "aurora": ("Amazon Aurora MySQL", {"kinds": ["resource_group"], "versions": ["5.7", "8.4", "9.7"]})},
-              "kinds": [("table", "Table", True, None), ("view", "View", True, None), ("procedure", "Procedure", False, None), ("trigger", "Trigger", False, None),
-                        ("library", "Library", False, "9.7"), ("resource_group", "Resource group", False, "8.0")]},
-    "postgresql": {"name": "PostgreSQL", "versions": ["15", "16", "17", "18"], "flavors": {"postgresql": ("PostgreSQL", {}), "alloydb": ("AlloyDB", {})},
-                   "kinds": [("table", "Table", True, None), ("view", "View", True, None), ("function", "Function", False, None), ("sequence", "Sequence", False, None)]},
-}
+# the test engine beside the real one: its versions, flavors and kinds
+POSTGRESQL = {"name": "PostgreSQL", "versions": ["15", "16", "17", "18"], "flavors": {"postgresql": ("PostgreSQL", {}), "alloydb": ("AlloyDB", {})},
+              "kinds": [("table", "Table", True, None), ("view", "View", True, None), ("function", "Function", False, None), ("sequence", "Sequence", False, None)]}
+# a row of engine_mysql.tables the tools write: the real table's columns that take no default
+MYSQL_TABLE = "engine, \"collation\""
+MYSQL_TABLE_VALUES = "'InnoDB', 'utf8mb4_0900_ai_ci'"
 
 
-def plug_engine(store, engine):
-    """A test engine with one table of its own (tables, extending cortex.objects), plugged in the way every plugin is."""
-    e = ENGINES[engine]
-    ns = f"engine_{engine}"
+def plug(store, plugin, ns, name, tables, seeds, password=None, kind="engine"):
+    """A test plugin plugged in by the cortex's own plug-in functions (the store's cortex.open_to, plug_in and
+    fit_plugin), each as its role: its two roles and namespace; its row; its tables as its owner; its seeds and plug_in
+    as cortex_owner; fit_plugin as its owner."""
+    owner, service = f"{ns}_owner", f"{ns}_service"
+    login = f"LOGIN PASSWORD '{password}'" if password else "LOGIN"
+    store.sql(f"CREATE ROLE {owner} NOLOGIN; CREATE ROLE {service} {login}; GRANT CONNECT ON DATABASE schema_forge TO {service};"
+              f"CREATE SCHEMA {ns} AUTHORIZATION {owner};")
+    store.sql(as_role("cortex_owner", f"INSERT INTO cortex.plugins (id, kind, namespace, name) VALUES ('{plugin}', '{kind}', '{ns}', '{name}');"
+                                      f"SELECT cortex.open_to('{plugin}');"))
+    store.sql(as_role(owner, "\n".join(sql for _, sql in tables) + f"\nGRANT USAGE ON SCHEMA {ns} TO cortex_owner;"))
+    store.sql(as_role("cortex_owner", "\n".join(sql for _, sql in seeds) + f"\nSELECT cortex.plug_in('{plugin}');"))
+    store.sql(as_role(owner, f"SELECT cortex.fit_plugin('{plugin}');"))
+
+
+def plug_postgresql(store):
+    """The test PostgreSQL engine with one table of its own (tables, extending cortex.objects)."""
+    e, ns = POSTGRESQL, "engine_postgresql"
     table = (f"{ns}.tables", f"""CREATE TABLE {ns}.tables (
         id      UUID NOT NULL PRIMARY KEY,
         design  UUID NOT NULL REFERENCES cortex.designs (id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
         note    TEXT,
         UNIQUE (design, id),
         FOREIGN KEY (design, id) REFERENCES cortex.objects (design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED);""")
-    rows = [f"INSERT INTO cortex.engines (id, plugin, name) VALUES ('{engine}', '{engine}', '{e['name']}');",
-            f"INSERT INTO cortex.plugin_tables (plugin, name, extends, comment) VALUES ('{engine}', 'tables', 'objects', 'a test table of the engine');"]
-    rows += [f"INSERT INTO cortex.engine_versions (id, engine, version, name, position) VALUES ('{engine}/{v}', '{engine}', '{v}', '{e['name']} {v}', {i + 1});"
+    rows = ["INSERT INTO cortex.engines (id, plugin, name) VALUES ('postgresql', 'postgresql', 'PostgreSQL');",
+            "INSERT INTO cortex.plugin_tables (plugin, name, extends, comment) VALUES ('postgresql', 'tables', 'objects', 'a test table of the engine');"]
+    rows += [f"INSERT INTO cortex.engine_versions (id, engine, version, name, position) VALUES ('postgresql/{v}', 'postgresql', '{v}', 'PostgreSQL {v}', {i + 1});"
              for i, v in enumerate(e["versions"])]
-    rows += [f"INSERT INTO cortex.engine_flavors (id, engine, flavor, name, refuses) VALUES ('{engine}/{f}', '{engine}', '{f}', '{n}', '{json.dumps(r)}');"
+    rows += [f"INSERT INTO cortex.engine_flavors (id, engine, flavor, name, refuses) VALUES ('postgresql/{f}', 'postgresql', '{f}', '{n}', '{json.dumps(r)}');"
              for f, (n, r) in e["flavors"].items()]
-    rows += [f"INSERT INTO cortex.object_kinds (id, engine, kind, name, has_columns, position, since) VALUES ('{engine}/{k}', '{engine}', '{k}', '{n}', {str(c).lower()}, {i + 1}, "
-             f"{repr(s) if s else 'NULL'});" for i, (k, n, c, s) in enumerate(e["kinds"])]
-    plug(store, engine, "engine", ns, e["name"], 1, 1, [table], [(f"{engine} seeds", "\n".join(rows))])
+    rows += [f"INSERT INTO cortex.object_kinds (id, engine, kind, name, has_columns, position, since) VALUES ('postgresql/{k}', 'postgresql', '{k}', '{n}', "
+             f"{str(c).lower()}, {i + 1}, {repr(s) if s else 'NULL'});" for i, (k, n, c, s) in enumerate(e["kinds"])]
+    plug(store, "postgresql", ns, e["name"], [table], [("postgresql seeds", "\n".join(rows))])
 
 
 def installed(name):
-    """A store with the cortex installed and both engines plugged in."""
+    """A store with the whole schema installed from the source and the test PostgreSQL engine plugged in beside MySQL."""
     store = Store(name).__enter__()
     try:
-        store.sql(script(cortex_sql()))
-        for engine in ENGINES:
-            plug_engine(store, engine)
+        install_all(store)
+        plug_postgresql(store)
     except BaseException:
         store.__exit__(None, None, None)
         raise

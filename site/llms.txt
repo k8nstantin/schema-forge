@@ -18,7 +18,7 @@ Start with the brief for coding agents: https://k8nstantin.github.io/schema-forg
 - [engines/<engine>/schema/](https://github.com/k8nstantin/schema-forge/tree/main/engines): an engine plugin's own tables, in the namespace engine_<engine> (engine_mysql.tables), each a plug: its design, UNIQUE (design, id), and the foreign key to the cortex row it extends; functions/, its own checks (engine_mysql.check_flavor)
 - [engines/<engine>/seeds/](https://github.com/k8nstantin/schema-forge/tree/main/engines): what an engine plugin declares to the cortex when it is plugged in: the engine, its versions, its flavors with what each refuses and the documentation each fact is from, its kinds of object with their versions and tables, and its tables as plugs
 - [schema/dump/schema_forge.sql](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/schema/dump/schema_forge.sql): the whole database as CI builds and tests it, every grant and policy among it: what the installer must install, exactly (tools/local/installed_schema_lock.py)
-- [docs/owner-template/](https://github.com/k8nstantin/schema-forge/tree/main/docs/owner-template): the shape of every owner's folder (an engine's, a feature's, and the cortex's alike): its owner.toml card, the shapes of a table, its seeds/ and migrations/, a rename in two versions
+- [schema/manifest.txt](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/schema/manifest.txt): the schema's source and its load order: one file per object in schema/<schema>/ (decision no-migrations-ever)
 - [engines/mysql/](https://github.com/k8nstantin/schema-forge/tree/main/engines/mysql): engine_mysql: its reader (a live server into the model), rows module (the model as the cortex's and engine_mysql's rows, and back) and writer (the model as SQL)
 - [tools/](https://github.com/k8nstantin/schema-forge/tree/main/tools): every check, each a tool: tools/check.py, tools/cortex/cortex_proofs.py, tools/mysql/mysql_proofs.py, tools/local/schema_forge_install.py and its test, tools/local/installed_schema_lock.py, tools/objectives_state_check.py
 - [docs/engine_plugins.xml](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/engine_plugins.xml): the earlier plugin design; where it and decision service-plugins differ, the decision decides
@@ -33,6 +33,7 @@ Start with the brief for coding agents: https://k8nstantin.github.io/schema-forg
 - [docs/engine_knowledge.xml](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/engine_knowledge.xml)
 - [docs/engine_postgresql_readiness.xml](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/engine_postgresql_readiness.xml)
 - [docs/engine_versions.xml](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/engine_versions.xml)
+- [docs/incident_2026-12-03_desktop_store_drift.xml](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/incident_2026-12-03_desktop_store_drift.xml)
 - [docs/live-mysql.xml](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/live-mysql.xml)
 - [docs/market_scan.xml](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/market_scan.xml)
 - [docs/mysql_engine.xml](https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/mysql_engine.xml)

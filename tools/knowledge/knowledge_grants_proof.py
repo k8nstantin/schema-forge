@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Proves the knowledge's global tables (decision knowledge-global-tables) in a store installed exactly as the installer
-installs it (tools/sf/plugin_installer.py install_all), in a PostgreSQL 18 container: knowledge_service writes the
+installs it (tools/sf/source_loader.py install_all), in a PostgreSQL 18 container: knowledge_service writes the
 knowledge owner's tables; engine_mysql_service writes MySQL's facts (engine_mysql's k_ tables), each pointing at
 knowledge's rows; every other account reads both and writes neither; and the facts' own checks refuse a fact without
 evidence, an absent fact that carries values, and two facts in force for one subject on one build. Prints a verdict per
@@ -12,7 +12,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from sf.plugin_installer import install_all  # noqa: E402
+from sf.source_loader import install_all  # noqa: E402
 from sf.store_container import Store  # noqa: E402
 
 FAILS = []

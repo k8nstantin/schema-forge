@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""The proof of tools/local/schema_update.py, the schema deployment, on containers alone: a store standing in for the
+owner's local one (its bootstrap superuser named calexander, a postgres role that cannot sign in, a superuser dba, a
+server that sorts by byte, a parameter changed from its default, as the owner's), installed by an earlier release
+(94f8517 by default) and holding a design kept as seed; then the whole circle as the owner and Claude run it:
+  1. the owner's first run: the local store copied into before, proved identical; nothing deployed
+  2. the circle, --circles times (3 by default): --test (before copied into tested, deployed to: the seed dumped,
+     everything erased, the server verified bare (its own superuser and dba alone: the postgres role made by hand goes),
+     the source installed, the seed loaded, checked); the owner's run (the local store proved still
+     before, deployed to the same way, copied into after, after identical to tested but for what each install makes,
+     after made before); the seed's rows the same, ids included, after every circle
+  3. the owner's run with nothing tested since: refused, nothing changed
+  4. --test, then the local store changed by hand: the owner's run names it and deploys nothing
+  5. --copy: the store copied into before afresh; --test and the owner's run pass on it
+  6. a log for every run, in the state's logs/ folder
+Every container and worktree it made is dropped after.
+
+  python3 tools/local/test_schema_update.py [--installed-by 94f8517] [--circles 3]
+"""
+import os
+import secrets
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+sys.path.insert(0, os.path.dirname(HERE))
+from sf.store_container import IMAGE, docker  # noqa: E402
+
+PREFIX = "sf-tsu-"
+
+
+def arg(name, default):
+    a = sys.argv[1:]
+    return a[a.index(name) + 1] if name in a and a.index(name) + 1 < len(a) else default
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return str(s.getsockname()[1])
+
+
+def main():
+    installed_by, circles = arg("--installed-by", "94f8517"), int(arg("--circles", "3"))
+    name, port, boot_pw, dba_pw = f"{PREFIX}local", free_port(), secrets.token_urlsafe(24), secrets.token_urlsafe(24)
+    bad, trees = [], []
+
+    def check(ok, what, out=""):
+        print(f"  {'pass' if ok else 'FAIL'}  {what}", flush=True)
+        if not ok:
+            print("    " + out.strip()[-3000:].replace("\n", "\n    "))
+            bad.append(what)
+
+    def local_sql(sql, user="dba", db="schema_forge"):
+        return docker("exec", "-i", name, "psql", "-X", "-At", "-U", user, "-d", db, "-v", "ON_ERROR_STOP=1", "-q", stdin=sql)
+
+    docker("rm", "-f", "-v", name)
+    r = docker("run", "-d", "--name", name, "-p", f"127.0.0.1:{port}:5432", "-e", "POSTGRES_USER=calexander", "-e", f"POSTGRES_PASSWORD={boot_pw}",
+               "-e", "POSTGRES_DB=postgres", "-e", "POSTGRES_INITDB_ARGS=--locale=C --encoding=UTF8", IMAGE)
+    if r.returncode:
+        raise SystemExit(f"docker run: {r.stderr.strip()}")
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            for _ in range(480):
+                if docker("exec", name, "psql", "-U", "calexander", "-d", "postgres", "-Atc", "SELECT 1").stdout.strip() == "1":
+                    break
+                time.sleep(0.25)
+            time.sleep(1)
+            docker("exec", "-i", name, "psql", "-U", "calexander", "-d", "postgres", "-v", "ON_ERROR_STOP=1",
+                   stdin=f"CREATE ROLE postgres NOLOGIN; CREATE ROLE dba SUPERUSER LOGIN PASSWORD '{dba_pw}'; ALTER SYSTEM SET work_mem = '8MB';")
+            docker("restart", name)
+            for _ in range(480):
+                if docker("exec", name, "psql", "-U", "dba", "-d", "postgres", "-Atc", "SHOW work_mem").stdout.strip() == "8MB":
+                    break
+                time.sleep(0.25)
+            accounts = os.path.join(tmp, "local-accounts.env")
+            env = dict({k: v for k, v in os.environ.items() if k not in ("SF_ROOT_PASSWORD", "PGPASSWORD", "SF_LOCAL_PASSWORD", "SF_CONFIRM")},
+                       SF_ROOT_PASSWORD=dba_pw)
+            tree = os.path.join(tmp, f"tree-{installed_by}")
+            r = subprocess.run(["git", "worktree", "add", "--detach", tree, installed_by], cwd=ROOT, capture_output=True, text=True)
+            if r.returncode:
+                raise SystemExit(f"git worktree add {installed_by}: {r.stderr.strip()}")
+            trees.append(tree)
+            out = subprocess.run([sys.executable, os.path.join(tree, "tools", "local", "schema_forge_install.py"), "--host", "127.0.0.1", "--port", port,
+                                  "--user", "dba", "--accounts-file", accounts], capture_output=True, text=True, env=env)
+            last = (out.stdout.strip().splitlines() or ["(nothing)"])[-1]
+            check(out.returncode == 0 and last.startswith("pass"), f"the stand-in local store installed by {installed_by}, as dba: {last}", out.stdout + out.stderr)
+            # a design kept as seed (a sample schema a person imported), and the seed file naming it
+            made = local_sql("INSERT INTO cortex.designs (name, engine, engine_version, flavor) VALUES ('shop', 'mysql', '8.0', 'mysql');"
+                             "INSERT INTO cortex.branches (design, name) SELECT id, 'main' FROM cortex.designs WHERE name = 'shop';")
+            check(made.returncode == 0, "a design kept as seed written to the stand-in local store", made.stderr)
+            seed_rows = "SELECT d.id || ' ' || d.name || ' ' || b.id || ' ' || b.name FROM cortex.designs d JOIN cortex.branches b ON b.design = d.id ORDER BY 1;"
+            kept = local_sql(seed_rows).stdout.strip()
+            seed = os.path.join(tmp, "seed.toml")
+            open(seed, "w").write('designs = ["shop"]\ntables = []\n')
+            state = os.path.join(tmp, "state")
+
+            tool = [sys.executable, os.path.join(HERE, "schema_update.py"), "--local-host", "127.0.0.1", "--local-port", port,
+                    "--state", state, "--prefix", PREFIX, "--accounts-file", accounts, "--seed", seed, "--any-branch"]
+            owner_env = dict({k: v for k, v in env.items() if k != "SF_ROOT_PASSWORD"}, SF_LOCAL_PASSWORD=dba_pw, SF_CONFIRM="DROP")
+
+            def step(extra=()):
+                out = subprocess.run(tool + list(extra), capture_output=True, text=True, env=owner_env)
+                return out, out.stdout + out.stderr
+
+            out, said = step()
+            check(out.returncode == 0 and "pass  before:" in said and f"pass  {PREFIX}before is identical to" in said,
+                  "1. the owner's first run: the local store copied into before, identical; nothing deployed", said)
+            for n in range(1, circles + 1):
+                out, said = step(["--test"])
+                check(out.returncode == 0 and "pass  tested:" in said and f"pass  {PREFIX}tested is identical to {PREFIX}before" in said
+                      and "the seed loaded: 2 rows" in said, f"2. circle {n}: --test: before copied into tested, deployed to, the seed's 2 rows loaded", said)
+                out, said = step()
+                ran = out.returncode == 0 and "pass  the local store has the change of" in said and f"pass  {PREFIX}after is identical to {PREFIX}tested" in said
+                check(ran, f"2. circle {n}: the owner's run: deployed to the local store, after identical to tested, after made before", said)
+                names = sorted(x for x in docker("ps", "-a", "--format", "{{.Names}}").stdout.split() if x.startswith(PREFIX))
+                check(ran and names == [f"{PREFIX}before", f"{PREFIX}local"], f"2. circle {n}: the containers roll: {names}")
+                check(local_sql(seed_rows).stdout.strip() == kept, f"2. circle {n}: the seed's rows the same in the local store, ids included")
+            out, said = step()
+            check(out.returncode != 0 and "is not tested yet" in said and "nothing changed" in said,
+                  "3. the owner's run with nothing tested since: refused, nothing changed", said)
+            out, said = step(["--test"])
+            check(out.returncode == 0 and "pass  tested:" in said, "4. --test again", said)
+            local_sql("GRANT INSERT ON cortex.designs TO cortex_reader;")
+            out, said = step()
+            check(out.returncode != 0 and "the local store changed since it was copied" in said and "cortex.designs" in said,
+                  "4. the local store changed by hand (a grant): the owner's run names it and deploys nothing", said)
+            local_sql("REVOKE INSERT ON cortex.designs FROM cortex_reader;")  # the store put back as the repository has it
+            out, said = step(["--copy"])
+            check(out.returncode == 0 and "pass  before:" in said, "5. --copy: the local store copied into before afresh, identical", said)
+            out, said = step(["--test"])
+            out2, said2 = step()
+            check(out.returncode == 0 and out2.returncode == 0 and "pass  the local store has the change of" in said2,
+                  "5. --test and the owner's run on the fresh before: pass", said + said2)
+            logs = sorted(f for f in os.listdir(os.path.join(state, "logs")) if f.endswith(".log"))
+            check(len(logs) >= 2 * circles + 6 and all(os.stat(os.path.join(state, "logs", f)).st_mode & 0o777 == 0o600 for f in logs),
+                  f"6. a log for every run, mode 600 ({len(logs)} logs)")
+        finally:
+            for n in docker("ps", "-a", "--format", "{{.Names}}").stdout.split():
+                if n.startswith(PREFIX):
+                    docker("rm", "-f", "-v", n)
+            for t in trees:
+                subprocess.run(["git", "worktree", "remove", "--force", t], cwd=ROOT, capture_output=True)
+            subprocess.run(["git", "worktree", "prune"], cwd=ROOT, capture_output=True)
+    left = [n for n in docker("ps", "-a", "--format", "{{.Names}}").stdout.split() if n.startswith(PREFIX)]
+    check(not left, f"no container left behind ({left or 'none'})")
+    print(f"{'pass' if not bad else 'FAIL'}  schema update: {len(bad)} findings")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,11 +1,11 @@
--- cortex.log_row: the log's only writer. On every table of the model and of every plugin, after each row is inserted,
--- updated or deleted, it writes the row's change to cortex.row_changes under the operation the session is working in
--- (the setting schema_forge.operation, set by whoever runs the operation). A change made outside an operation is
--- refused: every change belongs to a turn. It runs as the cortex's owner, so no account writes the log itself.
--- One exception: a row deleted because its design is deleted (the cascade from cortex.designs) is not logged, since the
--- design's whole log goes with it; only the app may delete a design.
+--
+-- Name: log_row(); Type: FUNCTION; Schema: cortex; Owner: cortex_owner
+--
 
-CREATE FUNCTION cortex.log_row() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, cortex AS $$
+CREATE FUNCTION cortex.log_row() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'cortex'
+    AS $$
 DECLARE
   op   uuid := nullif(current_setting('schema_forge.operation', true), '')::uuid;
   old_row jsonb := CASE WHEN TG_OP <> 'INSERT' THEN to_jsonb(OLD) END;
@@ -27,4 +27,22 @@ BEGIN
   RETURN NULL;
 END $$;
 
+
+ALTER FUNCTION cortex.log_row() OWNER TO cortex_owner;
+
+--
+-- Name: FUNCTION log_row(); Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
 COMMENT ON FUNCTION cortex.log_row() IS 'writes every change of a model or plugin row to cortex.row_changes under the session''s operation; refuses a change made outside one';
+
+--
+-- Name: FUNCTION log_row(); Type: ACL; Schema: cortex; Owner: cortex_owner
+--
+
+REVOKE ALL ON FUNCTION cortex.log_row() FROM PUBLIC;
+GRANT ALL ON FUNCTION cortex.log_row() TO insight_owner;
+GRANT ALL ON FUNCTION cortex.log_row() TO knowledge_owner;
+GRANT ALL ON FUNCTION cortex.log_row() TO ui_owner;
+GRANT ALL ON FUNCTION cortex.log_row() TO engine_mysql_owner;
+

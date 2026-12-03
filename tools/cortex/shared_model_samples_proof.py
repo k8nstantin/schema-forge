@@ -16,7 +16,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from sf.shared_model_catalog import PRIVATE, count, cortex_model, differences, drop_outside_keys, mysql_model, postgresql_model, store_model  # noqa: E402
 from sf.cortex_test_fixture import installed, new_design  # noqa: E402
-from sf.owner_install_sql import ROOT  # noqa: E402
+from sf.source_loader import ROOT  # noqa: E402
 from sf.server_containers import MySQL, PostgreSQL  # noqa: E402
 
 OLD_SCHEMA_FORGE = "36a953b:schema/dump/schema_forge.sql"

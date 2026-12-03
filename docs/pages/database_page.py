@@ -1,27 +1,21 @@
-"""The Database page: the one database, schema_forge, as its owners' folders give it: every namespace with its two roles,
-every table with its columns, types, references, keys and comments, read from the files (the cortex, then every
-plugin); nothing about a table is typed here."""
-import os
-import re
-import tomllib
-
-from page_shared import FEATURES, OWNERS, REPO, Svg, database, e, page
+"""The Database page: the one database, schema_forge, as the source gives it: every namespace with its two roles,
+every table with its columns, types, references, keys and comments, as installed (schema/dump/schema_forge.sql), each
+linked to its file of the source (schema/<schema>/tables); nothing about a table is typed here."""
+from page_shared import OWNERS, Svg, database, e, page, source_rows
 
 db, edges = database()
 
-# --- the cortex at a glance: its tables in their three groups, each a link to its card -------------------------------
-CORTEX = tomllib.load(open(f"{REPO}/schema/cortex/owner.toml", "rb"))["tables"]
-ADDED = sorted(t["short"] for t in db["cortex"]["tables"] if t["short"] not in CORTEX)  # the tables its migrations added
-GROUPS = [("the plugs: what is installed and declared", CORTEX[:7]), ("designs and their history", CORTEX[7:13]), ("the model every engine shares", CORTEX[13:])]
-GROUPS += [("added by its migrations: connections, tests, scopes and reads", ADDED[i:i + 8]) for i in range(0, len(ADDED), 8)]
+# --- the cortex at a glance: its tables, each a link to its card --------------------------------------------------------
+NAMES = sorted(t["short"] for t in db["cortex"]["tables"])
+GROUPS = [(f"tables {i + 1} to {min(i + 8, len(NAMES))}", NAMES[i:i + 8]) for i in range(0, len(NAMES), 8)]
 CORTEX_TOTAL = len(db["cortex"]["tables"])
-g = Svg(1040, 18 + len(GROUPS) * 104, "The cortex: the plugs every engine fits into, designs and their history, the model every engine shares, and what its migrations added; each box links to its table.")
+g = Svg(1040, 18 + len(GROUPS) * 104, "The cortex: every one of its tables, by name; each box links to its table.")
 for gi, (label, names) in enumerate(GROUPS):
     y0 = 12 + gi * 104
     g.band(10, y0, 1020, 96, label)
     for i, n in enumerate(names):
         title, sub = (n, "") if len(n) <= 14 else (n.split("_", 1)[0] + "_", n.split("_", 1)[1])
-        g.box(f"cx_{n}", 24 + i * 125, y0 + 36, 117, 46, title, sub, cls="pri" if gi == 2 else ("lg" if gi == 1 else "eng"), href=f"#cortex.{n}")
+        g.box(f"cx_{n}", 24 + i * 125, y0 + 36, 117, 46, title, sub, cls="pri", href=f"#cortex.{n}")
 g.containers = set()
 cortex_svg = g.render()
 
@@ -40,10 +34,10 @@ g.containers = set()
 rows_svg = g.render()
 
 # --- engine_mysql extends the cortex -----------------------------------------------------------------------------------
-SEEDS = open(f"{REPO}/engines/mysql/seeds/engine.sql", encoding="utf-8").read()
 EXTENDS = {}
-for m in re.finditer(r"\('mysql', '(\w+)', (NULL|'(\w+)'), '", SEEDS):
-    EXTENDS.setdefault(m.group(3) or "", []).append(m.group(1))
+for r in source_rows("cortex.plugin_tables"):
+    if r["plugin"] == "mysql" and r.get("global") != "t" and r["extends"] != "workspace_connections":
+        EXTENDS.setdefault(r["extends"] or "", []).append(r["name"])
 order = [k for k in ("namespaces", "objects", "columns", "indexes", "index_parts", "") if k in EXTENDS]
 rows_needed = {k: (len(EXTENDS[k]) + 3) // 4 for k in order}
 height = 20 + sum(rows_needed[k] * 46 + 24 for k in order)
@@ -69,29 +63,27 @@ g.containers = set()
 extends_svg = g.render()
 
 ROLES = {
-    "cortex": [("cortex_owner", "no login", "owns the cortex and runs its migrations; plugs plugins in"),
+    "cortex": [("cortex_owner", "no login", "owns the cortex"),
                ("cortex_service", "the app", "writes designs, branches and the model; opens, ends and numbers turns; locks versions; reads every plugin's tables, writes none"),
                ("cortex_agent", "the coding agent", "as the app, but reads designs, branches and locked versions only"),
                ("cortex_reader", "reads only", "every table, nothing written")],
 }
 
 
+PLUGINS = {r["namespace"]: r for r in source_rows("cortex.plugins")}
+
+
 def plugin_roles(ns):
-    owner = (f"{ns}_owner", "no login", f"owns {ns} and runs its migrations; may reference the cortex tables its own extend, nothing else")
-    card = next((tomllib.load(open(f"{REPO}/{folder}/owner.toml", "rb")) for n, folder in FEATURES if n == ns), None)
-    if card is None:
+    owner = (f"{ns}_owner", "no login", f"owns {ns}; may reference the cortex tables its own extend, nothing else")
+    p = PLUGINS.get(ns, {})
+    if p.get("kind") == "engine":
         return [owner, (f"{ns}_service", "the plugin", f"the only writer of {ns}; reads its declarations and its engine's designs and writes the model of them, "
                                                        "fenced to its engine's designs; adds its operations to the app's turn")]
-    if card.get("logged", True):
+    if p.get("logged", "t") == "t":
         return [owner, (f"{ns}_service", "the feature", f"the only writer of {ns}, for every design; reads the model, writes none of it; "
                                                         "adds its operations to the app's turn, so its rows are logged and undone with the design")]
     return [owner, (f"{ns}_service", "the feature, derived", f"the only writer of {ns}, for every design; reads the model, writes none of it; "
                                                              "its rows are worked out from the design and written without a turn, never logged")]
-
-
-def card(owner_folder):
-    path = os.path.join(REPO, os.path.dirname(owner_folder.rstrip("/")) if owner_folder.endswith("/schema") else owner_folder, "owner.toml")
-    return tomllib.load(open(path, "rb")) if os.path.exists(path) else {}
 
 
 def columns_table(t):
@@ -148,8 +140,7 @@ HOW = [
      "One trigger logs every row change of the cortex and of every plugin under the operation of a turn, before and after. "
      "Undo, restore and branch switch are the same for every engine; a change outside a turn is refused; nobody rewrites the log."),
     ("Engines plug in, and cannot break each other",
-     "Each plugin brings its own namespace, owner and service account, and is plugged in by five checked steps: a table that is "
-     "not a plug is refused. Its service account is the only writer of its tables, sees only its own engine's designs (row-level "
+     "Each plugin brings its own namespace, owner and service account; a table that is not a plug is refused (cortex.check_plugin). Its service account is the only writer of its tables, sees only its own engine's designs (row-level "
      "security), and holds only the privileges its work needs: no cross-engine writes, ever."),
     ("Two engines, a dozen databases",
      "engine_mysql and engine_postgresql are each built once across every version of their database; every managed service and "
@@ -165,7 +156,8 @@ body = f"""
 <header class="hero"><p class="eyebrow">The database</p><h1>One database, <code>schema_forge</code>.</h1>
 <p class="lede">The cortex holds what every engine shares and the plugs every engine fits into; each engine is a plugin with its own
 namespace, its own owner and its own service account, the only writer of its tables. Every id is a UUIDv7. Every table below is
-read from its file, and every table and column a migration added from the installed schema (schema/dump/schema_forge.sql); every column's comment is its comment in the database. {total} tables.</p>
+as installed (schema/dump/schema_forge.sql), each with its file of the source (schema/&lt;schema&gt;/tables), the schema as it is: no versions,
+no migrations; every column's comment is its comment in the database. {total} tables.</p>
 <div class="toc"><a href="#map">The cortex at a glance</a><a href="#design-rows">A design is a row</a><a href="#how">How it works</a><a href="#extends">How an engine extends it</a>{"".join(toc)}</div></header>
 <section id="map"><p class="kicker">The cortex at a glance</p><h2>{CORTEX_TOTAL} tables in {len(GROUPS)} groups. Click any.</h2>
 <figure>{cortex_svg}</figure></section>

@@ -1,18 +1,16 @@
-"""The Engines page: two full-feature engines and the families of databases that fall into them, how an engine plugs in,
-who writes what, how a turn flows, and how an engine is proven. Every flavor, fact, source and kind is read from the
-engines' seeds; every box of every diagram is a link."""
+"""The Engines page: two full-feature engines and the families of databases that fall into them, who writes what, how
+a turn flows, and how an engine is proven. Every flavor, fact, source and kind is read from the rows the source
+installs (schema/cortex/tables: engine_flavors, object_kinds, engine_versions); every box of every diagram is a link."""
 import json
-import re
 
-from page_shared import REPO, REPO_URL, Svg, e, links, page
+from page_shared import REPO_URL, Svg, e, links, page, source_rows
 
 L = links()
-SEEDS = open(f"{REPO}/engines/mysql/seeds/engine.sql", encoding="utf-8").read()
-FLAVORS = [(m.group(1), m.group(2), json.loads(m.group(3)), json.loads(m.group(5)))
-           for m in re.finditer(r"\('mysql/(\w+)', 'mysql', '\w+', '([^']+)',\s*'(\{.*?\})', '(\{.*?\})',\s*'(\[.*?\])'\)", SEEDS, re.S)]
-KINDS = [(m.group(1), m.group(2), m.group(3), m.group(4)) for m in
-         re.finditer(r"\('mysql/(\w+)', 'mysql', '\w+', '([^']+)', (?:true|false), '(\w+)', \d+, (NULL|'[\d.]+')\)", SEEDS)]
-VERSIONS = re.findall(r"\('mysql/([\d.]+)', 'mysql', '[\d.]+', 'MySQL [\d.]+', \d+\)", SEEDS)
+FLAVORS = [(r["flavor"], r["name"], json.loads(r["refuses"]), json.loads(r["sources"]))
+           for r in source_rows("cortex.engine_flavors") if r["engine"] == "mysql" and r["flavor"] != "mysql"]
+KINDS = [(r["kind"], r["name"], r["details"], f"'{r['since']}'" if r["since"] else "NULL")
+         for r in sorted(source_rows("cortex.object_kinds"), key=lambda r: int(r["position"])) if r["engine"] == "mysql" and r["details"]]
+VERSIONS = [r["version"] for r in sorted(source_rows("cortex.engine_versions"), key=lambda r: int(r["position"])) if r["engine"] == "mysql"]
 GH = f"{REPO_URL}/blob/main"
 DB = L.get("database", "database.html")
 
@@ -63,19 +61,6 @@ for k, y, cond, where, sub in rules:
     g.arrow(f"c_{k}", f"w_{k}")
 g.containers = set()
 rule_svg = g.render()
-
-# --- 3. plugging in: five steps, each as its role ------------------------------------------------------------------------
-steps = [("s1", "the superuser", "its roles, its schema"), ("s2", "cortex_owner", "its row; open_to"), ("s3", "<ns>_owner", "its tables, functions"),
-         ("s4", "cortex_owner", "seeds; plug_in checks"), ("s5", "<ns>_owner", "fit_plugin: grants, fence")]
-g = Svg(1040, 190, "Plugging a plugin in: five steps, each run as the role it belongs to; a table that is not a plug is refused at step four.")
-for i, (k, t, s) in enumerate(steps):
-    g.box(k, 14 + i * 206, 70, 186, 60, f"{i + 1}. {t}", s, cls="pri" if i in (1, 3) else "eng", href=f"#step-{i + 1}")
-for (a, *_), (b, *_) in zip(steps, steps[1:]):
-    g.arrow(a, b)
-g.text(520, 40, "tools/sf/plugin_installer.py runs them; tools/mysql/mysql_plugin_load.py proves engine_mysql plugged in", "lb m", "middle")
-g.text(520, 166, "every plugin the same way: its namespace, its owner, its service account, its seeds", "lb", "middle")
-g.containers = set()
-plug_svg = g.render()
 
 # --- 4. who writes what ------------------------------------------------------------------------------------------------
 g = Svg(1040, 400, "Who writes what: the app and the agent write the cortex model; each plugin's service account is the only writer of its namespace, fenced to its own engine's designs.")
@@ -155,13 +140,6 @@ flavor_cards += ('<div class="card" id="flavor-tidb"><h3>TiDB <span class="pill"
                  f'<p class="small"><a href="https://docs.pingcap.com/tidb/stable/mysql-compatibility/">source</a> · surveyed with <a href="{GH}/tools/mysql/server_catalog_survey.py">tools/mysql/server_catalog_survey.py</a></p></div>')
 kind_rows = "".join(f'<tr><td><code>{e(k)}</code></td><td>{e(n)}</td><td><a href="{DB}#engine_mysql.{e(t)}"><code>engine_mysql.{e(t)}</code></a></td>'
                     f'<td>{e(s.strip(chr(39))) + " and later" if s != "NULL" else "every version"}</td></tr>' for k, n, t, s in KINDS)
-step_cards = "".join(card(f"{i + 1}. {e(t)}", e(x), id_=f"step-{i + 1}") for i, (t, x) in enumerate([
-    ("The superuser", "Makes the plugin's two roles, <namespace>_owner (no login) and <namespace>_service, and its schema, owned by its owner."),
-    ("cortex_owner opens the cortex", "Adds the plugin's row to cortex.plugins and runs cortex.open_to: its owner may see the cortex and reference the tables its own extend, nothing else."),
-    ("The plugin's owner makes its tables", "Its tables and functions, each a plug: id and design, UNIQUE (design, id), a foreign key to the cortex row it extends; and lets cortex_owner see them."),
-    ("cortex_owner checks it", "Loads its seeds (engine, versions, flavors, kinds, plugin_tables) and runs cortex.plug_in: a table that is not a plug, or not registered, is refused."),
-    ("The plugin's owner fits it", "cortex.fit_plugin: its service account the only writer of its tables, the cortex's accounts readers, every change logged, row-level security fencing it to its engine's designs."),
-]))
 
 CSS = (".prompt{white-space:pre-wrap;font:14px/1.6 var(--mono);background:var(--surface);border:1.5px solid var(--accent);border-radius:12px;padding:16px 18px;color:var(--ink);overflow-wrap:anywhere}"
        ".d a rect{cursor:pointer}.d a:hover rect{stroke-width:2.8}.d a:hover text{text-decoration:underline}"
@@ -185,9 +163,9 @@ Building the full engine once, across every version, builds the schema of its wh
 <figure>{families_svg}<figcaption>Solid: built and proven. Dashed or plain: next, by the same rule. A true fork that diverges beyond a subset (MariaDB) becomes an engine of its own, built from its family's engine as a template.</figcaption></figure></section>
 
 <section id="mysql"><p class="kicker">engine_mysql · built</p><h2>Every object of MySQL {", ".join(VERSIONS)}.</h2>
-<p class="lede">24 typed tables in its own namespace, each a plug of the cortex. Each kind of object, the versions that have it, and the table that holds it:</p>
+<p class="lede">{sum(1 for r in source_rows("cortex.plugin_tables") if r["plugin"] == "mysql")} typed tables in its own namespace, each a plug of the cortex. Each kind of object, the versions that have it, and the table that holds it:</p>
 <table class="kinds"><thead><tr><th>Kind</th><th>Name</th><th>Its table</th><th>Versions</th></tr></thead><tbody>{kind_rows}</tbody></table>
-<p class="small">Read from <a href="{GH}/engines/mysql/seeds/engine.sql">engines/mysql/seeds/engine.sql</a>. Every table, column and reference: <a href="{DB}#engine_mysql">the Database page</a>.</p>
+<p class="small">Read from <a href="{GH}/schema/cortex/tables/object_kinds.sql">schema/cortex/tables/object_kinds.sql</a>. Every table, column and reference: <a href="{DB}#engine_mysql">the Database page</a>.</p>
 <h3>Its flavors, and what each refuses</h3><div class="cards">{flavor_cards}</div></section>
 
 <section id="rule"><p class="kicker">The rule</p><h2>What a subset brings, and where it goes.</h2>
@@ -199,8 +177,8 @@ sequences, functions and procedures, aggregates, operators and their classes, ca
 event triggers, foreign data wrappers and servers, publications and subscriptions, extensions, roles and privileges. Amazon RDS, Cloud SQL, Amazon
 Aurora, AlloyDB, Spanner and CockroachDB fall into it as subsets. Objective <a href="{REPO_URL}/issues/141">#141</a>.</p></section>
 
-<section id="plug"><p class="kicker">How an engine plugs in</p><h2>Five steps, each as its role.</h2>
-<figure>{plug_svg}</figure><div class="cards">{step_cards}</div></section>
+<section id="plug"><p class="kicker">How an engine is installed</p><h2>Its files, loaded with the rest of the source.</h2>
+<p class="lede">An engine is its namespace's folder of the source: one file per table and per function (<a href="{GH}/schema/engine_mysql">schema/engine_mysql</a>), its two roles, and its rows in the cortex's tables (its versions, flavors, kinds and tables), all loaded in the order <a href="{GH}/schema/manifest.txt">schema/manifest.txt</a> gives. A table that is not a plug is refused (cortex.check_plugin). No versions, no migrations: every deployment drops the store and installs the source afresh.</p></section>
 
 <section id="roles"><p class="kicker">Who writes what</p><h2>No cross-engine writes, ever.</h2>
 <figure>{roles_svg}<figcaption>Every namespace has two roles named after it: &lt;namespace&gt;_owner owns it and never signs in; &lt;namespace&gt;_service is its service account,

@@ -4,16 +4,11 @@ import glob, html, json, os, re, tomllib
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 e = html.escape
-# the cortex, then every feature owner (schema/<id> with a card of kind feature: insight, ui), as the installer finds
-# them (tools/sf/plugin_installer.py), then every engine's
-FEATURES = [(tomllib.load(open(c, "rb"))["namespace"], os.path.relpath(os.path.dirname(c), REPO))
-            for c in sorted(glob.glob(f"{REPO}/schema/*/owner.toml")) if tomllib.load(open(c, "rb"))["kind"] == "feature"]
-OWNERS = [("cortex", "schema/cortex")] + FEATURES + [
-    ("engine_" + os.path.basename(os.path.dirname(d)), os.path.relpath(d, REPO))
-    for d in sorted(glob.glob(f"{REPO}/engines/*/schema"))] + [
-    (os.path.basename(os.path.dirname(d)), os.path.relpath(d, REPO)) for d in sorted(glob.glob(f"{REPO}/features/*/schema"))]
-TYPES = r"TEXT|INTEGER|BIGINT|NUMERIC|BOOLEAN|UUID|TIMESTAMPTZ|JSONB|REAL|[a-z_]+\.[a-z_]+"
-COLDEF = re.compile(r'^\s+("?[a-z_][a-z0-9_]*"?)\s+(' + TYPES + r')\b(.*?)(?:--\s*(.*))?$')
+# every owner of the source: the cortex, then every other schema with tables (schema/<schema>/tables, decision
+# no-migrations-ever), the features (no engine_ prefix) before the engines
+_SCHEMAS = sorted(os.path.basename(os.path.dirname(d)) for d in glob.glob(f"{REPO}/schema/*/tables"))
+FEATURES = [(n, f"schema/{n}") for n in _SCHEMAS if n != "cortex" and not n.startswith("engine_")]
+OWNERS = [("cortex", "schema/cortex")] + FEATURES + [(n, f"schema/{n}") for n in _SCHEMAS if n.startswith("engine_")]
 
 
 def short(name):
@@ -21,72 +16,16 @@ def short(name):
     return name.split(".", 1)[1] if "." in name else name
 
 
-def table_files(folder):
-    """Every table of a schema folder: its full name (namespace.table), what it holds, its columns, its keys and
-    references, its text. A file of the folder that creates no table (enforce_rules.sql) is not a table."""
-    out = []
-    for f in sorted(glob.glob(f"{REPO}/{folder}/*.sql")):
-        text = open(f, encoding="utf-8").read()
-        m = re.search(r"^CREATE TABLE ([\w.]+) \(", text, re.M)
-        if not m:
-            continue
-        name = m.group(1)
-        lines = text.splitlines()
-        first = next(i for i, l in enumerate(lines) if l.startswith("CREATE TABLE"))
-        head = [l[3:].strip() for l in lines[:first] if l.startswith("-- ")]
-        about = re.sub(r"\s*Owner: [\w]+\.\s*$", "", head[0].split(":", 1)[1].strip())
-        notes = [re.sub(r"^Owner: \w+\.\s*", "", h) for h in head[1:]]
-        notes = [n for n in notes if n]
-        cols, constraints, indexes = [], [], []
-        in_table = False
-        for l in lines:
-            if l.startswith("CREATE TABLE"):
-                in_table = True
-                continue
-            if l.startswith(");"):
-                in_table = False
-                continue
-            c = COLDEF.match(l) if in_table else None
-            if c:
-                body = c.group(3)
-                ref = re.search(r"REFERENCES ([\w.]+) \((\w+)\)(?: ON DELETE (CASCADE|SET NULL))?", body)
-                chk = re.search(r"CHECK \((.*)\)\s*,?\s*$", body)
-                cols.append({
-                    "name": c.group(1).strip('"'), "type": c.group(2),
-                    "pk": "PRIMARY KEY" in body, "not_null": "NOT NULL" in body, "unique": " UNIQUE" in body,
-                    "default": (re.search(r"DEFAULT (\S+?),?(?:\s|$)", body) or [None, None])[1],
-                    "ref": ref.group(1) if ref else None, "ref_col": ref.group(2) if ref else None,
-                    "on_delete": ref.group(3) if ref and ref.group(3) else None,
-                    "check": chk.group(1) if chk else None, "comment": (c.group(4) or "").strip()})
-            elif in_table and l.strip().startswith("FOREIGN KEY (design, "):
-                # a reference within the design: (design, column) -> (design, id); drawn as the column's own
-                fk = re.match(r'FOREIGN KEY \(design, "?(\w+)"?\) REFERENCES ([\w.]+) \(design, id\)(?: ON DELETE (CASCADE|SET NULL|RESTRICT))?', l.strip())
-                if fk:
-                    col = next(c for c in cols if c["name"] == fk.group(1))
-                    col.update({"ref": fk.group(2), "ref_col": "id", "on_delete": fk.group(3)})
-                else:
-                    constraints.append(l.split("--")[0].strip().rstrip(","))
-            elif in_table and l.strip().startswith("FOREIGN KEY"):
-                constraints.append(l.split("--")[0].strip().rstrip(","))
-            elif in_table and l.strip().startswith(("UNIQUE", "CHECK")):
-                constraints.append(l.split("--")[0].strip().rstrip(","))
-            elif l.startswith("CREATE") and "INDEX" in l:
-                indexes.append(l.split("--")[0].strip())
-        out.append({"name": name, "short": short(name), "about": about, "notes": notes, "columns": cols,
-                    "constraints": constraints, "indexes": indexes, "text": text, "file": os.path.relpath(f, REPO)})
-    return out
-
-
-def rules(folder):
-    """Every rule of a schema folder's rules/: its name, what it requires, its view and the view's query."""
-    q = []
-    for f in sorted(glob.glob(f"{REPO}/{folder}/rules/*.sql")):
-        text = open(f, encoding="utf-8").read()
-        m = re.match(r"-- ([a-z0-9-]+): (.*?) Owner: \w+\.\n", text)
-        v = re.search(r"CREATE VIEW ([\w.]+) AS\n(.*?);\n", text, re.S)
-        q.append({"name": m.group(1), "says": m.group(2), "view": v.group(1), "sql": v.group(2).strip(),
-                  "file": os.path.relpath(f, REPO)})
-    return q
+def source_rows(table):
+    """The rows the install writes into a table, read from its file of the source (its COPY block): a dict per row by
+    column name, NULL as None."""
+    ns, t = table.split(".")
+    text = open(f"{REPO}/schema/{ns}/tables/{t}.sql", encoding="utf-8").read()
+    m = re.search(r"^COPY " + re.escape(table) + r" \((.*?)\) FROM stdin;\n(.*?)^\\\.$", text, re.M | re.S)
+    if not m:
+        return []
+    cols = [c.strip().strip('"') for c in m.group(1).split(",")]
+    return [{c: (None if v == "\\N" else v) for c, v in zip(cols, line.split("\t"))} for line in m.group(2).splitlines() if line]
 
 
 PG_TYPES = {"uuid": "UUID", "text": "TEXT", "integer": "INTEGER", "bigint": "BIGINT", "boolean": "BOOLEAN", "jsonb": "JSONB",
@@ -144,35 +83,19 @@ def installed():
     return out
 
 
-def migration_table(name):
-    """(file, text) of the migration that creates a table: its CREATE TABLE statement, as written."""
-    ns = name.split(".")[0]
-    folder = "schema/cortex" if ns == "cortex" else (f"engines/{ns[len('engine_'):]}" if ns.startswith("engine_") else f"schema/{ns}")
-    for f in sorted(glob.glob(f"{REPO}/{folder}/migrations/*.sql")):
-        m = re.search(r"^CREATE TABLE " + re.escape(name) + r" \(.*?^\);", open(f, encoding="utf-8").read(), re.M | re.S)
-        if m:
-            return os.path.relpath(f, REPO), m.group(0)
-    return None, ""
-
-
 def database():
-    """Every owner's tables and rules, and every reference between tables, by full name: each version-1 table read
-    from its file, then every column and every table a migration added, as the installed schema has them."""
-    db = {o: {"folder": f, "tables": table_files(f), "rules": rules(f)} for o, f in OWNERS}
-    live = installed()
-    for o, d in db.items():
-        have = {t["name"]: t for t in d["tables"]}
-        for name, t in live.items():
-            if name.split(".")[0] != o:
-                continue
-            if name in have:  # a version-1 table: the columns a migration added to it
-                known = {c["name"] for c in have[name]["columns"]}
-                have[name]["columns"] += [c for c in t["columns"] if c["name"] not in known]
-                continue
-            f, body = migration_table(name)
-            d["tables"].append({"name": name, "short": short(name), "about": t["about"], "notes": [], "columns": t["columns"],
+    """Every owner's tables, and every reference between tables, by full name: each table as the installed schema has
+    it (schema/dump/schema_forge.sql), its text the file of the source that holds it whole."""
+    db = {o: {"folder": f, "tables": [], "rules": []} for o, f in OWNERS}
+    for name, t in sorted(installed().items()):
+        o = name.split(".")[0]
+        if o not in db:
+            continue
+        f = f"schema/{o}/tables/{short(name)}.sql"
+        text = open(f"{REPO}/{f}", encoding="utf-8").read() if os.path.exists(f"{REPO}/{f}") else ""
+        db[o]["tables"].append({"name": name, "short": short(name), "about": t["about"], "notes": [], "columns": t["columns"],
                                 "constraints": t["checks"] + [k for k in t["keys"] if not k.startswith("PRIMARY KEY")],
-                                "indexes": [], "text": body, "file": f or "schema/dump/schema_forge.sql"})
+                                "indexes": [], "text": text, "file": f})
     edges = []
     for o, d in db.items():
         for t in d["tables"]:

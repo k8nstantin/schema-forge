@@ -304,7 +304,7 @@ ALTER FUNCTION cortex.check_plugin(plugin text) OWNER TO cortex_owner;
 -- Name: FUNCTION check_plugin(plugin text); Type: COMMENT; Schema: cortex; Owner: cortex_owner
 --
 
-COMMENT ON FUNCTION cortex.check_plugin(plugin text) IS 'refuses a plugin whose namespace holds a table that is not a plug: unregistered; not of a design keyed (design, id) and extending what it says; extending a workspace''s connection but not keyed by id with a foreign key to it ON DELETE CASCADE; or global but not keyed by id alone, or with a design';
+COMMENT ON FUNCTION cortex.check_plugin(plugin text) IS 'refuses a plugin whose namespace holds a table that is not a plug: not in cortex.plugin_tables; not of a design keyed (design, id) and extending what it says; extending a workspace''s connection but not keyed by id with a foreign key to it ON DELETE CASCADE; or global but not keyed by id alone, or with a design';
 
 
 --
@@ -518,7 +518,7 @@ ALTER FUNCTION cortex.fit_plugin(plugin text) OWNER TO cortex_owner;
 -- Name: FUNCTION fit_plugin(plugin text); Type: COMMENT; Schema: cortex; Owner: cortex_owner
 --
 
-COMMENT ON FUNCTION cortex.fit_plugin(plugin text) IS 'the plugin''s side of plugging in, run as its owner, again by a migration that adds a table: its tables written by its service account alone, read by the cortex''s accounts; a design''s fenced by design and logged unless the plugin is derived; a connection''s fenced by engine, never logged; a global one neither, its reading and referencing held by cortex_owner with grant option, to be passed to every plugin';
+COMMENT ON FUNCTION cortex.fit_plugin(plugin text) IS 'the plugin''s side of plugging in, run as its owner: its tables written by its service account alone, read by the cortex''s accounts; a design''s fenced by design and logged unless the plugin is derived; a connection''s fenced by engine, never logged; a global one neither, its reading and referencing held by cortex_owner with grant option, to be passed to every plugin';
 
 
 --
@@ -690,9 +690,7 @@ BEGIN
   EXECUTE format('GRANT REFERENCES ON cortex.engines, cortex.engine_versions, cortex.engine_flavors, cortex.object_kinds TO %I', p.namespace || '_owner');
   EXECUTE format('GRANT EXECUTE ON FUNCTION cortex.log_row(), cortex.designs_of(name), cortex.attach_history(text, text[]), cortex.fence(text, text[]), cortex.fit_plugin(text) TO %I',
                  p.namespace || '_owner');
-  EXECUTE format('GRANT EXECUTE ON FUNCTION cortex.register_table(text, text, text, text), cortex.register_object_kind(text, text, text, boolean, text, text), cortex.unregister_table(text, text) TO %I',
-                 p.namespace || '_owner');
-  EXECUTE format('GRANT EXECUTE ON FUNCTION cortex.register_global_table(text, text, text), cortex.share_globals(text) TO %I', p.namespace || '_owner');
+  EXECUTE format('GRANT EXECUTE ON FUNCTION cortex.share_globals(text) TO %I', p.namespace || '_owner');
   PERFORM cortex.open_globals(plugin);
 END $$;
 
@@ -703,7 +701,7 @@ ALTER FUNCTION cortex.open_to(plugin text) OWNER TO cortex_owner;
 -- Name: FUNCTION open_to(plugin text); Type: COMMENT; Schema: cortex; Owner: cortex_owner
 --
 
-COMMENT ON FUNCTION cortex.open_to(plugin text) IS 'what a plugin''s owner needs of the cortex to build on it: to see it, to reference the tables its own extend (a workspace''s connection, an extract, a connection''s test, the engines'' declarations and every other plugin''s global table among them), and to register or remove a table or register a kind of object its migration adds';
+COMMENT ON FUNCTION cortex.open_to(plugin text) IS 'what a plugin''s owner needs of the cortex to build on it: to see it, to reference the tables its own extend (a workspace''s connection, an extract, a connection''s test, the engines'' declarations and every other plugin''s global table among them)';
 
 
 --
@@ -765,108 +763,6 @@ ALTER FUNCTION cortex.plug_in(plugin text) OWNER TO cortex_owner;
 --
 
 COMMENT ON FUNCTION cortex.plug_in(plugin text) IS 'the cortex''s side of plugging in: the cortex''s own grants, history and fence; or a plugin''s tables checked and its service account given its rights on the cortex (a feature''s: the model, an instance''s settings among it, read, never written; an engine''s: the model written, fenced to its engine''s designs, and its own engine''s connections) and every other plugin''s global tables to read';
-
-
---
--- Name: register_global_table(text, text, text); Type: FUNCTION; Schema: cortex; Owner: cortex_owner
---
-
-CREATE FUNCTION cortex.register_global_table(plugin text, name text, comment text) RETURNS void
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO 'pg_catalog', 'cortex'
-    AS $$
-DECLARE
-  p cortex.plugins;
-BEGIN
-  SELECT * INTO STRICT p FROM cortex.plugins WHERE id = register_global_table.plugin;
-  IF current_setting('role') IS DISTINCT FROM p.owner THEN
-    RAISE EXCEPTION 'register_global_table %: run it as %, the owner of %', plugin, p.owner, p.namespace USING ERRCODE = 'insufficient_privilege';
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_class c WHERE c.relnamespace = p.namespace::regnamespace AND c.relname = register_global_table.name
-                    AND c.relkind = 'r' AND c.relowner = p.owner::regrole) THEN
-    RAISE EXCEPTION 'register_global_table %: %.% is not a table of %', plugin, p.namespace, name, p.owner USING ERRCODE = 'insufficient_privilege';
-  END IF;
-  INSERT INTO cortex.plugin_tables (plugin, name, extends, global, comment) VALUES (register_global_table.plugin, register_global_table.name, NULL, true, register_global_table.comment);
-  PERFORM cortex.check_plugin(register_global_table.plugin);
-END $$;
-
-
-ALTER FUNCTION cortex.register_global_table(plugin text, name text, comment text) OWNER TO cortex_owner;
-
---
--- Name: FUNCTION register_global_table(plugin text, name text, comment text); Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON FUNCTION cortex.register_global_table(plugin text, name text, comment text) IS 'registers a global table a plugin''s migration adds, as a row of cortex.plugin_tables: refused unless run as the plugin''s owner for a table of its namespace it owns, and checked as plug_in checks a plugin''s tables';
-
-
---
--- Name: register_object_kind(text, text, text, boolean, text, text); Type: FUNCTION; Schema: cortex; Owner: cortex_owner
---
-
-CREATE FUNCTION cortex.register_object_kind(plugin text, kind text, name text, has_columns boolean, details text, since text) RETURNS void
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO 'pg_catalog', 'cortex'
-    AS $$
-DECLARE
-  p cortex.plugins;
-BEGIN
-  SELECT * INTO STRICT p FROM cortex.plugins WHERE id = register_object_kind.plugin;
-  IF current_setting('role') IS DISTINCT FROM p.owner THEN
-    RAISE EXCEPTION 'register_object_kind %: run it as %, the owner of %', plugin, p.owner, p.namespace USING ERRCODE = 'insufficient_privilege';
-  END IF;
-  IF p.kind <> 'engine' OR NOT EXISTS (SELECT 1 FROM cortex.engines e WHERE e.id = p.id) THEN
-    RAISE EXCEPTION 'register_object_kind %: only an engine plugin declares kinds of object', plugin USING ERRCODE = 'insufficient_privilege';
-  END IF;
-  IF details IS NOT NULL AND NOT EXISTS (SELECT 1 FROM cortex.plugin_tables pt WHERE pt.plugin = p.id AND pt.name = register_object_kind.details) THEN
-    RAISE EXCEPTION 'register_object_kind %: % is not a registered table of %', plugin, details, plugin USING ERRCODE = 'insufficient_privilege';
-  END IF;
-  INSERT INTO cortex.object_kinds (id, engine, kind, name, has_columns, details, position, since)
-  VALUES (p.id || '/' || register_object_kind.kind, p.id, register_object_kind.kind, register_object_kind.name, register_object_kind.has_columns,
-          register_object_kind.details, (SELECT coalesce(max(k.position), 0) + 1 FROM cortex.object_kinds k WHERE k.engine = p.id), register_object_kind.since);
-END $$;
-
-
-ALTER FUNCTION cortex.register_object_kind(plugin text, kind text, name text, has_columns boolean, details text, since text) OWNER TO cortex_owner;
-
---
--- Name: FUNCTION register_object_kind(plugin text, kind text, name text, has_columns boolean, details text, since text); Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON FUNCTION cortex.register_object_kind(plugin text, kind text, name text, has_columns boolean, details text, since text) IS 'registers a kind of object an engine plugin''s migration adds, as a row of cortex.object_kinds after the engine''s last: refused unless run as the plugin''s owner, for an engine, with a details table the plugin registered';
-
-
---
--- Name: register_table(text, text, text, text); Type: FUNCTION; Schema: cortex; Owner: cortex_owner
---
-
-CREATE FUNCTION cortex.register_table(plugin text, name text, extends text, comment text) RETURNS void
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO 'pg_catalog', 'cortex'
-    AS $$
-DECLARE
-  p cortex.plugins;
-BEGIN
-  SELECT * INTO STRICT p FROM cortex.plugins WHERE id = register_table.plugin;
-  IF current_setting('role') IS DISTINCT FROM p.owner THEN
-    RAISE EXCEPTION 'register_table %: run it as %, the owner of %', plugin, p.owner, p.namespace USING ERRCODE = 'insufficient_privilege';
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_class c WHERE c.relnamespace = p.namespace::regnamespace AND c.relname = register_table.name
-                    AND c.relkind = 'r' AND c.relowner = p.owner::regrole) THEN
-    RAISE EXCEPTION 'register_table %: %.% is not a table of %', plugin, p.namespace, name, p.owner USING ERRCODE = 'insufficient_privilege';
-  END IF;
-  INSERT INTO cortex.plugin_tables (plugin, name, extends, comment) VALUES (register_table.plugin, register_table.name, register_table.extends, register_table.comment);
-  PERFORM cortex.check_plugin(register_table.plugin);
-END $$;
-
-
-ALTER FUNCTION cortex.register_table(plugin text, name text, extends text, comment text) OWNER TO cortex_owner;
-
---
--- Name: FUNCTION register_table(plugin text, name text, extends text, comment text); Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON FUNCTION cortex.register_table(plugin text, name text, extends text, comment text) IS 'registers a table a plugin''s migration adds, as a row of cortex.plugin_tables: refused unless run as the plugin''s owner for a table of its namespace it owns, and checked as plug_in checks a plugin''s tables';
 
 
 --
@@ -989,40 +885,6 @@ ALTER FUNCTION cortex.undo(turn uuid) OWNER TO cortex_owner;
 --
 
 COMMENT ON FUNCTION cortex.undo(turn uuid) IS 'undoes a committed turn, refused while a later turn has changed one of its rows since (compared with its logged image read through the table''s present type): the inverse of each of its row changes, newest first, logged under the current operation, which records the turn undone; then marks every turn of the design undone or committed by whether an undo in effect undid it';
-
-
---
--- Name: unregister_table(text, text); Type: FUNCTION; Schema: cortex; Owner: cortex_owner
---
-
-CREATE FUNCTION cortex.unregister_table(plugin text, name text) RETURNS void
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO 'pg_catalog', 'cortex'
-    AS $$
-DECLARE
-  p cortex.plugins;
-BEGIN
-  SELECT * INTO STRICT p FROM cortex.plugins WHERE id = unregister_table.plugin;
-  IF current_setting('role') IS DISTINCT FROM p.owner THEN
-    RAISE EXCEPTION 'unregister_table %: run it as %, the owner of %', plugin, p.owner, p.namespace USING ERRCODE = 'insufficient_privilege';
-  END IF;
-  IF EXISTS (SELECT 1 FROM pg_class c WHERE c.relnamespace = p.namespace::regnamespace AND c.relname = unregister_table.name AND c.relkind = 'r') THEN
-    RAISE EXCEPTION 'unregister_table %: drop %.% first', plugin, p.namespace, name USING ERRCODE = 'object_in_use';
-  END IF;
-  DELETE FROM cortex.plugin_tables pt WHERE pt.plugin = p.id AND pt.name = unregister_table.name;
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'unregister_table %: % is not a registered table of %', plugin, name, plugin USING ERRCODE = 'undefined_table';
-  END IF;
-END $$;
-
-
-ALTER FUNCTION cortex.unregister_table(plugin text, name text) OWNER TO cortex_owner;
-
---
--- Name: FUNCTION unregister_table(plugin text, name text); Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON FUNCTION cortex.unregister_table(plugin text, name text) IS 'removes a table a plugin''s migration dropped from cortex.plugin_tables: refused unless run as the plugin''s owner, after the table is gone';
 
 
 --
@@ -3320,20 +3182,15 @@ CREATE TABLE cortex.plugins (
     kind text NOT NULL,
     namespace text NOT NULL,
     name text NOT NULL,
-    version integer NOT NULL,
-    requires_cortex integer NOT NULL,
     owner text GENERATED ALWAYS AS ((namespace || '_owner'::text)) STORED,
     account text GENERATED ALWAYS AS ((namespace || '_service'::text)) STORED,
-    installed_at timestamp with time zone DEFAULT now() NOT NULL,
     logged boolean DEFAULT true NOT NULL,
     CONSTRAINT plugins_check CHECK (((kind <> 'engine'::text) OR (namespace = ('engine_'::text || id)))),
     CONSTRAINT plugins_check1 CHECK (((kind <> 'core'::text) OR ((id = 'cortex'::text) AND (namespace = 'cortex'::text)))),
     CONSTRAINT plugins_id_check CHECK ((id ~ '^[a-z][a-z0-9_]*$'::text)),
     CONSTRAINT plugins_kind_check CHECK ((kind = ANY (ARRAY['core'::text, 'engine'::text, 'feature'::text]))),
     CONSTRAINT plugins_name_check CHECK ((length(name) >= 1)),
-    CONSTRAINT plugins_namespace_check CHECK ((namespace ~ '^[a-z][a-z0-9_]*$'::text)),
-    CONSTRAINT plugins_requires_cortex_check CHECK ((requires_cortex >= 1)),
-    CONSTRAINT plugins_version_check CHECK ((version >= 1))
+    CONSTRAINT plugins_namespace_check CHECK ((namespace ~ '^[a-z][a-z0-9_]*$'::text))
 );
 
 
@@ -3343,7 +3200,7 @@ ALTER TABLE cortex.plugins OWNER TO cortex_owner;
 -- Name: TABLE plugins; Type: COMMENT; Schema: cortex; Owner: cortex_owner
 --
 
-COMMENT ON TABLE cortex.plugins IS 'every plugin installed in schema_forge, the cortex among them: its namespace, its schema version, the cortex version it needs, and its two roles, named after its namespace.';
+COMMENT ON TABLE cortex.plugins IS 'every plugin of schema_forge, the cortex among them: its kind, its namespace and its two roles, named after its namespace.';
 
 
 --
@@ -3375,24 +3232,10 @@ COMMENT ON COLUMN cortex.plugins.name IS 'as people say it (MySQL)';
 
 
 --
--- Name: COLUMN plugins.version; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.plugins.version IS 'its newest schema version installed here';
-
-
---
--- Name: COLUMN plugins.requires_cortex; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.plugins.requires_cortex IS 'the lowest cortex version its tables are written against';
-
-
---
 -- Name: COLUMN plugins.owner; Type: COMMENT; Schema: cortex; Owner: cortex_owner
 --
 
-COMMENT ON COLUMN cortex.plugins.owner IS 'the role that owns its namespace and runs its migrations, never signing in (engine_mysql_owner)';
+COMMENT ON COLUMN cortex.plugins.owner IS 'the role that owns its namespace, never signing in (engine_mysql_owner)';
 
 
 --
@@ -3400,13 +3243,6 @@ COMMENT ON COLUMN cortex.plugins.owner IS 'the role that owns its namespace and 
 --
 
 COMMENT ON COLUMN cortex.plugins.account IS 'its service account: the only writer of its namespace, fenced to its engine''s designs (engine_mysql_service)';
-
-
---
--- Name: COLUMN plugins.installed_at; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.plugins.installed_at IS 'when it was plugged in';
 
 
 --
@@ -3671,57 +3507,6 @@ COMMENT ON COLUMN cortex.row_changes.before IS 'the row before, every column; NU
 --
 
 COMMENT ON COLUMN cortex.row_changes.after IS 'the row after, every column; NULL for a delete';
-
-
---
--- Name: schema_migrations; Type: TABLE; Schema: cortex; Owner: cortex_owner
---
-
-CREATE TABLE cortex.schema_migrations (
-    plugin text NOT NULL,
-    version integer NOT NULL,
-    applied_at timestamp with time zone DEFAULT now() NOT NULL,
-    checksum text,
-    CONSTRAINT schema_migrations_checksum_check CHECK ((checksum ~ '^[0-9a-f]{64}$'::text)),
-    CONSTRAINT schema_migrations_version_check CHECK ((version >= 1))
-);
-
-
-ALTER TABLE cortex.schema_migrations OWNER TO cortex_owner;
-
---
--- Name: TABLE schema_migrations; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON TABLE cortex.schema_migrations IS 'every schema version of every plugin applied to schema_forge, the cortex''s among them.';
-
-
---
--- Name: COLUMN schema_migrations.plugin; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.schema_migrations.plugin IS 'the plugin';
-
-
---
--- Name: COLUMN schema_migrations.version; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.schema_migrations.version IS 'the version applied';
-
-
---
--- Name: COLUMN schema_migrations.applied_at; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.schema_migrations.applied_at IS 'when';
-
-
---
--- Name: COLUMN schema_migrations.checksum; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.schema_migrations.checksum IS 'the SHA-256 of the migration file applied, so a file changed after it was applied is refused; NULL for version 1, the table files';
 
 
 --
@@ -14465,14 +14250,6 @@ ALTER TABLE ONLY cortex.row_changes
 
 
 --
--- Name: schema_migrations schema_migrations_pkey; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.schema_migrations
-    ADD CONSTRAINT schema_migrations_pkey PRIMARY KEY (plugin, version);
-
-
---
 -- Name: source_read_counts source_read_counts_design_id_key; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
 --
 
@@ -17543,14 +17320,6 @@ ALTER TABLE ONLY cortex.row_changes
 
 ALTER TABLE ONLY cortex.row_changes
     ADD CONSTRAINT row_changes_design_operation_fkey FOREIGN KEY (design, operation) REFERENCES cortex.operations(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
-
-
---
--- Name: schema_migrations schema_migrations_plugin_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.schema_migrations
-    ADD CONSTRAINT schema_migrations_plugin_fkey FOREIGN KEY (plugin) REFERENCES cortex.plugins(id) ON DELETE CASCADE;
 
 
 --
@@ -21900,39 +21669,6 @@ REVOKE ALL ON FUNCTION cortex.plug_in(plugin text) FROM PUBLIC;
 
 
 --
--- Name: FUNCTION register_global_table(plugin text, name text, comment text); Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
-REVOKE ALL ON FUNCTION cortex.register_global_table(plugin text, name text, comment text) FROM PUBLIC;
-GRANT ALL ON FUNCTION cortex.register_global_table(plugin text, name text, comment text) TO engine_mysql_owner;
-GRANT ALL ON FUNCTION cortex.register_global_table(plugin text, name text, comment text) TO insight_owner;
-GRANT ALL ON FUNCTION cortex.register_global_table(plugin text, name text, comment text) TO knowledge_owner;
-GRANT ALL ON FUNCTION cortex.register_global_table(plugin text, name text, comment text) TO ui_owner;
-
-
---
--- Name: FUNCTION register_object_kind(plugin text, kind text, name text, has_columns boolean, details text, since text); Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
-REVOKE ALL ON FUNCTION cortex.register_object_kind(plugin text, kind text, name text, has_columns boolean, details text, since text) FROM PUBLIC;
-GRANT ALL ON FUNCTION cortex.register_object_kind(plugin text, kind text, name text, has_columns boolean, details text, since text) TO engine_mysql_owner;
-GRANT ALL ON FUNCTION cortex.register_object_kind(plugin text, kind text, name text, has_columns boolean, details text, since text) TO insight_owner;
-GRANT ALL ON FUNCTION cortex.register_object_kind(plugin text, kind text, name text, has_columns boolean, details text, since text) TO knowledge_owner;
-GRANT ALL ON FUNCTION cortex.register_object_kind(plugin text, kind text, name text, has_columns boolean, details text, since text) TO ui_owner;
-
-
---
--- Name: FUNCTION register_table(plugin text, name text, extends text, comment text); Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
-REVOKE ALL ON FUNCTION cortex.register_table(plugin text, name text, extends text, comment text) FROM PUBLIC;
-GRANT ALL ON FUNCTION cortex.register_table(plugin text, name text, extends text, comment text) TO engine_mysql_owner;
-GRANT ALL ON FUNCTION cortex.register_table(plugin text, name text, extends text, comment text) TO insight_owner;
-GRANT ALL ON FUNCTION cortex.register_table(plugin text, name text, extends text, comment text) TO knowledge_owner;
-GRANT ALL ON FUNCTION cortex.register_table(plugin text, name text, extends text, comment text) TO ui_owner;
-
-
---
 -- Name: FUNCTION share_globals(plugin text); Type: ACL; Schema: cortex; Owner: cortex_owner
 --
 
@@ -21950,17 +21686,6 @@ GRANT ALL ON FUNCTION cortex.share_globals(plugin text) TO ui_owner;
 REVOKE ALL ON FUNCTION cortex.undo(turn uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION cortex.undo(turn uuid) TO cortex_agent;
 GRANT ALL ON FUNCTION cortex.undo(turn uuid) TO cortex_service;
-
-
---
--- Name: FUNCTION unregister_table(plugin text, name text); Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
-REVOKE ALL ON FUNCTION cortex.unregister_table(plugin text, name text) FROM PUBLIC;
-GRANT ALL ON FUNCTION cortex.unregister_table(plugin text, name text) TO engine_mysql_owner;
-GRANT ALL ON FUNCTION cortex.unregister_table(plugin text, name text) TO insight_owner;
-GRANT ALL ON FUNCTION cortex.unregister_table(plugin text, name text) TO knowledge_owner;
-GRANT ALL ON FUNCTION cortex.unregister_table(plugin text, name text) TO ui_owner;
 
 
 --
@@ -22409,15 +22134,6 @@ GRANT SELECT,INSERT ON TABLE cortex.read_scopes TO cortex_service;
 GRANT SELECT ON TABLE cortex.row_changes TO cortex_agent;
 GRANT SELECT ON TABLE cortex.row_changes TO cortex_reader;
 GRANT SELECT ON TABLE cortex.row_changes TO cortex_service;
-
-
---
--- Name: TABLE schema_migrations; Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
-GRANT SELECT ON TABLE cortex.schema_migrations TO cortex_agent;
-GRANT SELECT ON TABLE cortex.schema_migrations TO cortex_reader;
-GRANT SELECT ON TABLE cortex.schema_migrations TO cortex_service;
 
 
 --

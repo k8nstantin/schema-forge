@@ -2,12 +2,11 @@
 """The installed store compared with the repository, every object one by one (decision schema-dump: the database
 always matches the repository). Read only; nothing is repaired.
 
-  1. versions: each owner's version in cortex.plugins against the repository's owner.toml
-  2. every object: schema/dump/store_inventory.sql run on the live store (every role, schema, table, column,
+  1. every object: schema/dump/store_inventory.sql run on the live store (every role, schema, table, column,
      constraint, index, function, trigger, policy, type, privilege and comment, and the rows the repository writes:
-     plugins, plugin tables, engines, versions, flavors, kinds, migrations with their checksums), compared object by
-     object with schema/dump/schema_forge_inventory.tsv, the same query on the store CI builds from the repository
-  3. the whole schema: pg_dump --schema-only, normalised as the lock normalises its own, against
+     plugins, plugin tables, engines, versions, flavors, kinds), compared object by object with
+     schema/dump/schema_forge_inventory.tsv, the same query on a store installed fresh from the source
+  2. the whole schema: pg_dump --schema-only, normalised as the lock normalises its own, against
      schema/dump/schema_forge.sql, every difference printed
 
 It writes a log to review: when, which server, which commit of the repository, then every object with its verdict
@@ -25,7 +24,6 @@ import os
 import shutil
 import subprocess
 import sys
-import tomllib
 from collections import Counter
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -33,8 +31,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 from installed_schema_lock import KEPT, compare  # noqa: E402
 from sf import store_inventory as inventory  # noqa: E402
-from sf.owner_install_sql import ROOT  # noqa: E402
-from sf.plugin_installer import package, plugin_folders  # noqa: E402
+from sf.source_loader import ROOT  # noqa: E402
 
 ARGS = sys.argv[1:]
 
@@ -82,27 +79,10 @@ def main():
     def psql(sql):
         return subprocess.run([PSQL, *args, "-d", DB, "-XAtq", "-v", "ON_ERROR_STOP=1"], input=sql, capture_output=True, text=True, env=env)
 
-    # 1. versions
-    r = psql("SELECT id || ' ' || version FROM cortex.plugins ORDER BY id;")
-    if r.returncode:
-        print(f"FAIL  cannot read {DB}: {r.stderr.strip()[:400]}")
-        return 1
-    held = dict(line.split() for line in r.stdout.split("\n") if line.strip())
-    wanted = {"cortex": tomllib.load(open(os.path.join(ROOT, "schema", "cortex", "owner.toml"), "rb"))["version"]}
-    wanted.update({package(f)[0]["id"]: package(f)[0].get("version", 1) for f in plugin_folders()})
-    log.append("== 1. versions: each owner's version in the store against the repository's owner.toml")
-    for owner in sorted(set(held) | set(wanted)):
-        same = str(held.get(owner)) == str(wanted.get(owner))
-        line = f"{'same   ' if same else 'DIFFERS'}  {owner}: the store {held.get(owner, '(none)')}, the repository {wanted.get(owner, '(none)')}"
-        log.append(line)
-        print(f"  {'pass' if same else 'FAIL'}  version of {line[9:]}")
-        if not same:
-            bad.append(f"version of {owner}")
-
-    # 2. every object
+    # 1. every object
     r = psql(inventory.lines_sql())
     if r.returncode:
-        print(f"FAIL  the inventory query: {r.stderr.strip()[:400]}")
+        print(f"FAIL  cannot read {DB}: {r.stderr.strip()[:400]}")
         return 1
     store, repo = inventory.parse(r.stdout), inventory.kept()
     if repo is None:
@@ -110,7 +90,7 @@ def main():
         return 1
     verdicts = inventory.compare(store, repo)
     counts = {}
-    log += ["", f"== 2. every object, one by one: the store against {os.path.relpath(inventory.KEPT, ROOT)}"]
+    log += [f"== 1. every object, one by one: the store against {os.path.relpath(inventory.KEPT, ROOT)}"]
     for verdict, kind, name, s, rp in verdicts:
         counts.setdefault(kind, Counter())[verdict] += 1
         label = {"same": "same   ", "differs": "DIFFERS", "missing": "MISSING", "extra": "EXTRA  "}[verdict]
@@ -141,13 +121,13 @@ def main():
     if off:
         bad.append(f"{off} objects not as the repository has them")
 
-    # 3. the whole schema
+    # 2. the whole schema
     d = subprocess.run([PG_DUMP, *args, "--schema-only", DB], capture_output=True, text=True, env=env)
     if d.returncode:
         print(f"FAIL  pg_dump: {d.stderr.strip()[:400]}")
         return 1
     diff = compare(d.stdout)
-    log += ["", f"== 3. the whole schema: pg_dump --schema-only against {os.path.relpath(KEPT, ROOT)}", "same" if not diff else diff]
+    log += ["", f"== 2. the whole schema: pg_dump --schema-only against {os.path.relpath(KEPT, ROOT)}", "same" if not diff else diff]
     print(f"  {'pass' if not diff else 'FAIL'}  the whole schema is {os.path.relpath(KEPT, ROOT)}" + ("" if not diff else f": it differs\n{diff}"))
     if diff:
         bad.append("the store's schema differs from the repository's")

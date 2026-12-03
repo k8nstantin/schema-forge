@@ -17,7 +17,7 @@ import sys
 import tomllib
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from sf.plugin_installer import install_all  # noqa: E402
+from sf.source_loader import install_all  # noqa: E402
 from sf.store_container import Store  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))

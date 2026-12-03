@@ -3,7 +3,7 @@
 
   a kind its design's version does not have   a library (from 9.7) on an 8.4 design; taken on a 9.7 design
   a kind its design's flavor refuses          a resource group on an Aurora design; taken on a MySQL design
-  a kind its design's engine does not have    a function (PostgreSQL's) on a MySQL design (the foreign key to object_kinds)
+  a kind its design's engine does not have    a sequence (PostgreSQL's) on a MySQL design (the foreign key to object_kinds)
 
   python3 tools/cortex/object_refusals_proof.py
 """
@@ -45,8 +45,8 @@ def main():
         check(rc != 0 and "aurora refuses a resource_group" in err, "a resource group on an Aurora design is refused (the flavor refuses it)")
         rc, _, err = put(my80, bmy80, "resource_group", "rg")
         check(rc == 0, "a resource group on a MySQL 8.0 design is taken" + ("" if rc == 0 else f" ({err.strip()[:100]})"))
-        rc, _, err = put(my80, bmy80, "function", "f")
-        check(rc != 0, "a PostgreSQL kind (function) on a MySQL design is refused")
+        rc, _, err = put(my80, bmy80, "sequence", "s")
+        check(rc != 0, "a PostgreSQL kind (sequence) on a MySQL design is refused")
         rc, _, err = store.sql("BEGIN; SET ROLE cortex_service; INSERT INTO cortex.designs (name, engine, engine_version, flavor) VALUES ('aurora84', 'mysql', '8.4', 'aurora'); COMMIT;", check=False)
         check(rc != 0 and "does not run mysql 8.4" in err, "an Aurora design of MySQL 8.4 is refused (its flavor runs 8.0 alone)")
         # a change applied live (super mode, cortex version 9): the word typed and the method are the database's to require

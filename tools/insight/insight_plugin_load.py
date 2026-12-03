@@ -1,16 +1,14 @@
 #!/usr/bin/env python3
-"""Plugs insight (schema/insight, the links worked out from each design, a derived feature) into a fresh store holding
-the cortex and two engines, and proves it (task SF-158, step 10):
+"""Proves insight (schema/insight, the links worked out from each design, a derived feature) in a store installed from
+the source with a second engine beside MySQL (task SF-158, step 10):
 
-  what it is      every table of schema/insight/owner.toml made, a plug in cortex.plugin_tables, commented, fenced, and
-                  with no history (cortex.plugins.logged false, cortex version 5); insight_owner (no login) owns it,
+  what it is      a table for every file of schema/insight/tables, a plug in cortex.plugin_tables, commented, fenced,
+                  and with no history (cortex.plugins.logged false); insight_owner (no login) owns it,
                   insight_service (login) is its writer
   its rights      insight_service writes its rows for a design of either engine with no turn, reads the model, writes
                   none of it nor an engine's table; nothing it writes is logged; cortex_reader reads its rows
   its rows        a link goes with the object that states it; the object it names going leaves the link with its name
                   and no target
-
-check(store, card) is what the installer runs after every install and upgrade (tools/local/schema_forge_install.py).
 
   python3 tools/insight/insight_plugin_load.py
 """
@@ -18,25 +16,21 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from sf.cortex_test_fixture import as_role, in_turn, installed, new_design  # noqa: E402
-from sf.plugin_installer import plug_folder  # noqa: E402
-from sf.store_container import Failed  # noqa: E402
+from sf.cortex_test_fixture import MYSQL_TABLE, MYSQL_TABLE_VALUES, as_role, in_turn, installed, new_design  # noqa: E402
+from sf.source_loader import plugin  # noqa: E402
 
 MODEL = ("namespaces", "objects", "columns", "indexes", "index_parts", "constraints", "constraint_columns", "dependencies")
 
 
 def check(store, card):
-    """What the database holds of insight once it is plugged in: (findings, lines)."""
+    """What the database holds of insight against its source: (findings, lines)."""
     bad, lines = [], []
     ns = card["namespace"]
     tables = store.value(f"SELECT string_agg(relname, ' ' ORDER BY relname) FROM pg_class WHERE relnamespace = '{ns}'::regnamespace AND relkind = 'r'").split()
-    # what insight is at its card's version: its version-1 files and every table its migrations added, each a plug
     plugs = store.value(f"SELECT coalesce(string_agg(name, ' ' ORDER BY name), '') FROM cortex.plugin_tables WHERE plugin = '{card['id']}'").split()
-    lines.append(f"tables: {len(tables)} made, {len(card['tables'])} in owner.toml's version 1, {len(plugs)} plugs")
-    if not set(card["tables"]) <= set(tables):
-        bad.append(f"version 1's tables missing: {sorted(set(card['tables']) - set(tables))}")
-    if sorted(tables) != sorted(plugs):
-        bad.append(f"tables and plugs differ: not plugs {sorted(set(tables) - set(plugs))}, plugs with no table {sorted(set(plugs) - set(tables))}")
+    lines.append(f"tables: {len(tables)} made, {len(card['tables'])} files, {len(plugs)} plugs")
+    if sorted(tables) != card["tables"] or sorted(tables) != sorted(plugs):
+        bad.append(f"tables, files and plugs differ: tables {tables}, files {card['tables']}, plugs {plugs}")
     nocomment = store.value(f"""SELECT coalesce(string_agg(c.relname || coalesce('.' || a.attname, ''), ' '), '')
         FROM pg_class c LEFT JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
         WHERE c.relnamespace = '{ns}'::regnamespace AND c.relkind = 'r'
@@ -78,12 +72,7 @@ def main():
 
     store = installed("sf-insight-load")
     try:
-        try:
-            card = plug_folder(store, "schema/insight")
-        except Failed as e:
-            print(f"FAIL  insight does not plug in: {e}")
-            return 1
-        found, lines = check(store, card)
+        found, lines = check(store, plugin("insight"))
         for line in lines:
             print(f"  {line}")
         for f in found:
@@ -121,7 +110,7 @@ def main():
         reader = store.sql(as_role("cortex_reader", f"SELECT count(*) FROM insight.links WHERE design = '{d}';"))[1].split()[-1]
         ok(reader == "3", f"cortex_reader reads the links ({reader} of 3)")
         for what, sql in (("a cortex table", f"INSERT INTO cortex.namespaces (design, name, position) VALUES ('{d}', 'by_insight', 9);"),
-                          ("an engine's table", f"INSERT INTO engine_mysql.tables (id, design, note) SELECT id, '{d}', 'x' FROM cortex.objects WHERE design = '{d}' LIMIT 1;"),
+                          ("an engine's table", f"INSERT INTO engine_mysql.tables (id, design, {MYSQL_TABLE}) SELECT id, '{d}', {MYSQL_TABLE_VALUES} FROM cortex.objects WHERE design = '{d}' LIMIT 1;"),
                           ("the model's objects", f"INSERT INTO cortex.objects (design, engine, namespace, kind, name, position) SELECT '{d}', 'mysql', id, 'table', 'x', 9 FROM cortex.namespaces WHERE design = '{d}';")):
             rc, _, _ = store.sql(as_role("insight_service", sql), check=False)
             ok(rc != 0, f"insight_service may not write {what}")
