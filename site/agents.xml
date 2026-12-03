@@ -28,7 +28,6 @@
       <task id="o6a" name="the app's way in" href="https://raw.githubusercontent.com/k8nstantin/schema-forge/main/specs/tasks/SF-88-app-entry.xml"/>
     </queued>
     <design about="Waiting for a design session with the maintainer: bring your view to Discussions.">
-      <decision id="knowledge-global-tables" closes-before="knowledge-build"/>
       <decision id="operation-kinds" closes-before="o8"/>
       <decision id="history-growth" closes-before="o8"/>
       <decision id="design-hash-in-database" closes-before="after-o11"/>
@@ -146,7 +145,6 @@
     <folder path="engines/mysql/schema/" href="https://github.com/k8nstantin/schema-forge/tree/main/engines/mysql/schema"/>
   </database>
   <open>
-    <decision id="knowledge-global-tables" closes-before="knowledge-build">Found while building knowledge-owner (2026-12-02): every plugin table must be of a design (cortex.check_plugin: id and design, UNIQUE (design, id), fenced by design), and a plugin's owner may reference only the cortex tables it extends (decision database-roles); knowledge is of no design, and engine_mysql's k_ tables extend knowledge.facts. The cortex's version 7 closes the gap and adds, never changes: a plugin table may be declared global (cortex.plugin_tables.global), keyed by its id alone, never fenced and never logged per design (knowledge keeps its own log, refreshes, stage_runs and verifications), read by the cortex's accounts and by every plugin's service account, written by its own plugin's service account alone; and a feature may open its global tables to the engines that extend them (REFERENCES for their owners), as the cortex opens its tables to every plugin. Open for the owner's review with the build that needs it.</decision>
     <decision id="operation-kinds" closes-before="o8">The operation kinds (add_table, rename_column and the rest), what each changes and how the agent calls it. A rename's own kind is decided by decision rename-recorded (2026-12-01); the rest stays open here.</decision>
     <decision id="history-growth" closes-before="o8">cortex.row_changes keeps every changed row whole (to_jsonb), one log row per row changed, so an import of 2,608 objects writes some 20,000 to 50,000 (an outside review, 2026-11-29). That is what makes undo exact and the canvas's changes route possible, but it grows without end. It closes before editing (o8), measured first on the generated 2,608-object design, deciding three things: whether every turn is kept or the turns before the newest locked version are squashed; whether an import is kept as one image per row of the design; and what undo means past what was squashed.</decision>
     <decision id="design-hash-in-database" closes-before="after-o11">Locking a version reads every table of the design into the app as JSON, one query per table in turn, and hashes it there (crates/core/src/design_model.rs; an outside review, 2026-11-29). That is correct, and slow on a large design. When speed is taken up, the hash is worked out in PostgreSQL over the same bytes, and proved equal to the app's. Correctness first: nothing changes before then.</decision>

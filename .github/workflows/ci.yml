@@ -50,3 +50,16 @@ jobs:
       - run: docker pull -q postgres:18-alpine
       # engine_mysql's schema plugged into a store in a container
       - run: python3 tools/mysql/mysql_proofs.py
+
+  knowledge:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: docker pull -q postgres:18-alpine && docker pull -q mysql:5.7 && docker pull -q mysql:8.0
+      # the knowledge's global tables: who writes and reads them, and the facts' own checks, in a store in a container
+      - run: python3 tools/knowledge/knowledge_grants_proof.py
+      # the refresher on MySQL 5.7 and 8.0 in containers: harvest twice, verify, write the evidence and the facts, twice
+      - run: python3 tools/knowledge/knowledge_refresh_proof.py --builds mysql:5.7,mysql:8.0

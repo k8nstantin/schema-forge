@@ -117,15 +117,15 @@ def main():
             check(mode == "0o600" and set(names) >= {"CORTEX_SERVICE", "CORTEX_AGENT", "CORTEX_READER", "ENGINE_MYSQL_SERVICE", "UI_SERVICE", "INSIGHT_SERVICE"},
                   f"the accounts file is mode {mode}, with {len(names)} service accounts' passwords")
             import hashlib
-            want = f"2 {MYSQL_CARD['requires_cortex']} {hashlib.sha256(open(MYSQL_MIGRATION, 'rb').read()).hexdigest()} connections"
+            want = f"{MYSQL_CARD['version']} {MYSQL_CARD['requires_cortex']} {hashlib.sha256(open(MYSQL_MIGRATION, 'rb').read()).hexdigest()} connections"
 
             def mysql_state():
                 return psql("\\c schema_forge\nSELECT (SELECT version || ' ' || requires_cortex FROM cortex.plugins WHERE id = 'mysql') || ' ' "
                             "|| (SELECT checksum FROM cortex.schema_migrations WHERE plugin = 'mysql' AND version = 2) || ' ' "
                             "|| (SELECT string_agg(name, ' ') FROM cortex.plugin_tables WHERE plugin = 'mysql' AND extends = 'workspace_connections');").stdout.strip().splitlines()[-1]
             fresh = mysql_state()
-            check(fresh == want, "a plugin migration registers and fits a table it adds on a fresh store: engine_mysql at version 2, requiring the cortex's "
-                  f"version 6, its migration recorded with its checksum, its connections registered ({fresh})", want)
+            check(fresh == want, f"a plugin migration registers and fits a table it adds on a fresh store: engine_mysql at version {MYSQL_CARD['version']}, requiring the cortex's "
+                  f"version {MYSQL_CARD['requires_cortex']}, its migration 2 recorded with its checksum, its connections registered ({fresh})", want)
             old_roles = psql("SELECT count(*) FROM pg_roles WHERE rolname LIKE 'sf\\_%';").stdout.strip()
             check(old_roles == "0", f"the earlier install's sf_ roles are gone ({old_roles} left)")
             # the QA the DBA runs on an install, run on this one: every role, grant and behavior, and the lock after it
@@ -139,9 +139,13 @@ def main():
             def sf(sql):
                 return psql("\\c schema_forge\n" + sql)
 
+            # every feature the repository has, so an earlier release's --fresh, which knows fewer, leaves none of today's roles
+            from sf.plugin_installer import feature_folders, package
+            features = "|".join(package(f)[0]["namespace"] for f in feature_folders())
+
             def clean():
                 psql("DROP DATABASE IF EXISTS schema_forge WITH (FORCE);")
-                psql("DO $$ DECLARE r text; BEGIN FOR r IN SELECT rolname FROM pg_roles WHERE rolname ~ '^(cortex|engine_[a-z0-9_]+|ui|insight)_(owner|service|agent|reader)$' "
+                psql(f"DO $$ DECLARE r text; BEGIN FOR r IN SELECT rolname FROM pg_roles WHERE rolname ~ '^(cortex|engine_[a-z0-9_]+|{features})_(owner|service|agent|reader)$' "
                      "LOOP EXECUTE format('DROP OWNED BY %I CASCADE', r); EXECUTE format('DROP ROLE %I', r); END LOOP; END $$;")
 
             def release(key, *extra, answer=""):

@@ -4,7 +4,7 @@
 id = "cortex"
 kind = "core"
 namespace = "cortex"
-version = 6 # 1 is these table and function files; each later version is migrations/<version>_<what>.sql, applied in order
+version = 7 # 1 is these table and function files; each later version is migrations/<version>_<what>.sql, applied in order
 
 tables = [
   # the plugs: what is installed, and what each plugin declares

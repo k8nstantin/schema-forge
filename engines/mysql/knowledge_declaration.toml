@@ -1,0 +1,67 @@
+# MySQL's declaration to the knowledge (issue #201; docs/engine_knowledge.xml): the kinds of subject its facts are about,
+# the design columns its rules may test, and the probes run on every build. The refresher
+# (tools/knowledge/knowledge_refresh.py), the knowledge's only writer, writes these into knowledge.subject_kinds,
+# knowledge.traits and knowledge.probes; a row once written is never removed, a new one here is added on the next run.
+
+engine = "mysql"
+
+# key: as the engine names the kind; dimension: the dimension a change of it belongs to (schema/knowledge/
+# knowledge_dimensions.toml); facts: the typed table of engine_mysql holding its facts
+kinds = [
+  { key = "system_variable", name = "System variable",  dimension = "server.settings",      facts = "engine_mysql.k_variables_at" },
+  { key = "privilege",       name = "Privilege",        dimension = "server.access",        facts = "engine_mysql.k_privileges_at" },
+  { key = "keyword",         name = "Word",             dimension = "server.language",      facts = "engine_mysql.k_keywords_at" },
+  { key = "charset",         name = "Character set",    dimension = "server.text",          facts = "engine_mysql.k_charsets_at" },
+  { key = "collation",       name = "Collation",        dimension = "server.text",          facts = "engine_mysql.k_collations_at" },
+  { key = "storage_engine",  name = "Storage engine",   dimension = "server.storage",       facts = "engine_mysql.k_storage_engines_at" },
+  { key = "plugin",          name = "Plugin",           dimension = "server.features",      facts = "engine_mysql.k_plugins_at" },
+  { key = "sql_mode_flag",   name = "sql_mode flag",    dimension = "server.sql_behaviour", facts = "engine_mysql.k_sql_mode_flags_at" },
+  { key = "error",           name = "Error",            dimension = "server.sql_behaviour", facts = "engine_mysql.k_errors_at" },
+  { key = "function",        name = "Function",         dimension = "server.language",      facts = "engine_mysql.k_functions_at" },
+  { key = "data_type",       name = "Data type",        dimension = "server.language",      facts = "engine_mysql.k_types_at" },
+]
+
+# a design column a rule may test, each a real column of engine_mysql's design tables
+traits = [
+  { key = "time_zone",            object_kind = "mysql/event",     table = "engine_mysql.events",   column = "time_zone" },
+  { key = "status",               object_kind = "mysql/event",     table = "engine_mysql.events",   column = "status" },
+  { key = "definer",              object_kind = "mysql/event",     table = "engine_mysql.events",   column = "definer" },
+  { key = "sql_mode",             object_kind = "mysql/event",     table = "engine_mysql.events",   column = "sql_mode" },
+  { key = "definer",              object_kind = "mysql/procedure", table = "engine_mysql.routines", column = "definer" },
+  { key = "security",             object_kind = "mysql/procedure", table = "engine_mysql.routines", column = "security" },
+  { key = "sql_mode",             object_kind = "mysql/procedure", table = "engine_mysql.routines", column = "sql_mode" },
+  { key = "character_set_client", object_kind = "mysql/procedure", table = "engine_mysql.routines", column = "character_set_client" },
+  { key = "definer",              object_kind = "mysql/function",  table = "engine_mysql.routines", column = "definer" },
+  { key = "security",             object_kind = "mysql/function",  table = "engine_mysql.routines", column = "security" },
+  { key = "sql_mode",             object_kind = "mysql/function",  table = "engine_mysql.routines", column = "sql_mode" },
+  { key = "definer",              object_kind = "mysql/trigger",   table = "engine_mysql.triggers", column = "definer" },
+  { key = "sql_mode",             object_kind = "mysql/trigger",   table = "engine_mysql.triggers", column = "sql_mode" },
+  { key = "definer",              object_kind = "mysql/view",      table = "engine_mysql.views",    column = "definer" },
+  { key = "security",             object_kind = "mysql/view",      table = "engine_mysql.views",    column = "security" },
+  { key = "collation",            object_kind = "mysql/table",     table = "engine_mysql.tables",   column = "collation" },
+]
+
+# a probe: its statements with {subject} for the subject's name, and what each outcome means
+[[probes]]
+key = "variable.set_global"
+kind = "system_variable"
+aspect = "settable_global"
+statements = "SET GLOBAL {subject} = @@GLOBAL.{subject};"
+accepted_means = "it changes while the server runs, for the whole server"
+refused_means = "it does not change while the server runs (read only), or it is a session variable; the server's message says which"
+
+[[probes]]
+key = "variable.set_session"
+kind = "system_variable"
+aspect = "settable_session"
+statements = "SET SESSION {subject} = @@SESSION.{subject};"
+accepted_means = "it changes for one connection"
+refused_means = "it is a global variable, or read only; the server's message says which"
+
+[[probes]]
+key = "variable.persist_only"
+kind = "system_variable"
+aspect = "persistable"
+statements = "SET PERSIST_ONLY {subject} = @@GLOBAL.{subject};"
+accepted_means = "a read-only variable that may be set for the next start (8.0 and later)"
+refused_means = "it cannot be persisted: a non persistent read only variable, or its value is NULL; the server's message says which"
