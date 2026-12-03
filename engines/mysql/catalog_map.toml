@@ -88,7 +88,7 @@ tables = [
   { t = "information_schema.ROLE_ROUTINE_GRANTS", class = "derived", why = "the current account's roles' grants" },
   { t = "information_schema.ROLE_TABLE_GRANTS", class = "derived", why = "the current account's roles' grants" },
   { t = "information_schema.ROUTINES", class = "design", to = ["cortex.objects", "engine_mysql.routines", "engine_mysql.k_builtin_routines_at"], why = "a person's routines are the design's; those the build ships in sys and mysql are knowledge" },
-  { t = "information_schema.ROUTINE_LIBRARIES", class = "design", to = ["engine_mysql.routine_libraries"] },
+  { t = "information_schema.ROUTINE_LIBRARIES", class = "design", to = ["cortex.dependencies"], why = "a routine's libraries are its dependencies, as library (engine_mysql.libraries says so)" },
   { t = "information_schema.SCHEMATA", class = "design", to = ["cortex.namespaces", "engine_mysql.databases"] },
   { t = "information_schema.SCHEMATA_EXTENSIONS", class = "design", to = ["engine_mysql.databases"] },
   { t = "information_schema.SCHEMA_PRIVILEGES", class = "design", to = ["engine_mysql.privileges"] },
@@ -138,7 +138,7 @@ tables = [
   { t = "mysql.replication_asynchronous_connection_failover", class = "design", to = ["engine_mysql.replication_failover_sources"] },
   { t = "mysql.replication_asynchronous_connection_failover_managed", class = "design", to = ["engine_mysql.replication_failover_sources"] },
   { t = "mysql.replication_group_configuration_version", class = "live", why = "group replication's configuration version counter" },
-  { t = "mysql.replication_group_member_actions", class = "design", to = ["engine_mysql.replication_channels"] },
+  { t = "mysql.replication_group_member_actions", class = "design", to = ["engine_mysql.group_replication_actions"], why = "the group's member actions: a setting of the group, not of a channel" },
   { t = "mysql.role_edges", class = "design", to = ["engine_mysql.role_grants"] },
   { t = "mysql.server_cost", class = "knowledge", to = ["engine_mysql.k_costs_at"] },
   { t = "mysql.servers", class = "design", to = ["engine_mysql.servers"] },
@@ -184,7 +184,7 @@ tables = [
 
   # --- sys: views and their raw x$ twins over performance_schema and information_schema ----------------------------
   { t = "sys.*", class = "derived", why = "a view over performance_schema and information_schema; the build's own sys routines are knowledge (engine_mysql.k_builtin_routines_at)" },
-  { t = "sys.sys_config", class = "knowledge", to = ["engine_mysql.k_builtin_routines_at"], why = "sys's own settings as the build ships them, with its routines" },
+  { t = "sys.sys_config", class = "knowledge", to = ["engine_mysql.k_sys_config_at"], why = "sys's own settings as the build ships them" },
 ]
 
 # what is read from anything but a catalog table: a statement, a variable's value, a probe, the server's binary, or
