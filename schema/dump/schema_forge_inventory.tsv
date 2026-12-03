@@ -741,7 +741,7 @@ column	knowledge.hops.sentence	position 7 | type text | not null true | default 
 column	knowledge.hops.support	position 5 | type text | not null true | default - | identity - | generated - | collation - | acl - | comment supported; a rollback only, when nothing new was used; not supported; silent: no source says
 column	knowledge.hops.to_version	position 3 | type text | not null true | default - | identity - | generated - | collation - | acl - | comment the line it reaches (mysql/8.4)
 column	knowledge.passages.embedded_by	position 7 | type text | not null false | default - | identity - | generated - | collation - | acl - | comment the embedding model that made it; NULL with no embedding
-column	knowledge.passages.embedding	position 6 | type real[] | not null false | default - | identity - | generated - | collation - | acl - | comment its embedding where vectors are on, as an array of reals (cast to pgvector's type where the extension is present); NULL until made
+column	knowledge.passages.embedding	position 6 | type extensions.vector | not null false | default - | identity - | generated - | collation - | acl - | comment its embedding, a pgvector vector of the model's dimensions; NULL until made
 column	knowledge.passages.id	position 1 | type uuid | not null true | default uuidv7() | identity - | generated - | collation - | acl - | comment a UUIDv7 made with its row
 column	knowledge.passages.position	position 3 | type integer | not null true | default - | identity - | generated - | collation - | acl - | comment its place in the source
 column	knowledge.passages.sha256	position 5 | type text | not null true | default - | identity - | generated - | collation - | acl - | comment its text's hash
@@ -2177,7 +2177,6 @@ constraint	knowledge.hops.hops_to_version_fkey	type f | definition FOREIGN KEY (
 constraint	knowledge.hops.hops_to_version_not_null	type n | definition NOT NULL to_version | deferrable false | deferred false | validated true | comment -
 constraint	knowledge.passages.passages_check	type c | definition CHECK (((embedding IS NULL) = (embedded_by IS NULL))) | deferrable false | deferred false | validated true | comment -
 constraint	knowledge.passages.passages_embedded_by_check	type c | definition CHECK ((length(embedded_by) >= 1)) | deferrable false | deferred false | validated true | comment -
-constraint	knowledge.passages.passages_embedding_check	type c | definition CHECK (((embedding IS NULL) OR (cardinality(embedding) >= 1))) | deferrable false | deferred false | validated true | comment -
 constraint	knowledge.passages.passages_id_check	type c | definition CHECK ((uuid_extract_version(id) = 7)) | deferrable false | deferred false | validated true | comment -
 constraint	knowledge.passages.passages_id_not_null	type n | definition NOT NULL id | deferrable false | deferred false | validated true | comment -
 constraint	knowledge.passages.passages_pkey	type p | definition PRIMARY KEY (id) | deferrable false | deferred false | validated true | comment -
@@ -2500,6 +2499,7 @@ database	schema_forge	owner cortex_owner | encoding UTF8 | acl cortex_agent=c/co
 database-access	postgres	public may connect false
 database-access	template1	public may connect false
 extension	plpgsql	version 1.0 | schema pg_catalog
+extension	vector	version 0.8.7 | schema extensions
 function	cortex.attach_history(ns text, tabs text[])	owner cortex_owner | acl cortex_owner=X/cortex_owner,engine_mysql_owner=X/cortex_owner,insight_owner=X/cortex_owner,knowledge_owner=X/cortex_owner,ui_owner=X/cortex_owner | definition 87d0d16e13fe09d60d0fe7a179ad3389d56203ae85462d48056684404938b8d9 | comment puts cortex.log_row on every table named, so every change of their rows is logged
 function	cortex.check_connection_not_read()	owner cortex_owner | acl cortex_owner=X/cortex_owner | definition 5f98a237baae0646769c9c9ad0b621679524f693f49280e6163f0b6f7c844d0a | comment refuses to remove a connection while a read of it runs, naming the read: runs as the cortex's owner, since the engine's account that removes a connection may not read the reads
 function	cortex.check_design()	owner cortex_owner | acl cortex_owner=X/cortex_owner | definition bfbf97ed46002bc719340c4b58943d7a315b9603df382fa84b04e5dbb992e09a | comment refuses a design of a version its flavor does not run
@@ -3051,6 +3051,7 @@ row	cortex.schema_migrations.mysql.3	{"plugin": "mysql", "version": 3, "checksum
 row	cortex.schema_migrations.ui.1	{"plugin": "ui", "version": 1, "checksum": null}
 schema	cortex	owner cortex_owner | acl cortex_agent=U/cortex_owner,cortex_owner=UC/cortex_owner,cortex_reader=U/cortex_owner,cortex_service=U/cortex_owner,engine_mysql_owner=U/cortex_owner,engine_mysql_service=U/cortex_owner,insight_owner=U/cortex_owner,insight_service=U/cortex_owner,knowledge_owner=U/cortex_owner,knowledge_service=U/cortex_owner,ui_owner=U/cortex_owner,ui_service=U/cortex_owner | comment -
 schema	engine_mysql	owner engine_mysql_owner | acl cortex_agent=U/engine_mysql_owner,cortex_owner=U*/engine_mysql_owner,cortex_reader=U/engine_mysql_owner,cortex_service=U/engine_mysql_owner,engine_mysql_owner=UC/engine_mysql_owner,engine_mysql_service=U/engine_mysql_owner,insight_owner=U/cortex_owner,insight_service=U/cortex_owner,knowledge_owner=U/cortex_owner,knowledge_service=U/cortex_owner,ui_owner=U/cortex_owner,ui_service=U/cortex_owner | comment -
+schema	extensions	owner postgres | acl postgres=UC/postgres,=U/postgres | comment -
 schema	insight	owner insight_owner | acl cortex_agent=U/insight_owner,cortex_owner=U/insight_owner,cortex_reader=U/insight_owner,cortex_service=U/insight_owner,insight_owner=UC/insight_owner,insight_service=U/insight_owner | comment -
 schema	knowledge	owner knowledge_owner | acl cortex_agent=U/knowledge_owner,cortex_owner=U*/knowledge_owner,cortex_reader=U/knowledge_owner,cortex_service=U/knowledge_owner,engine_mysql_owner=U/cortex_owner,engine_mysql_service=U/cortex_owner,insight_owner=U/cortex_owner,insight_service=U/cortex_owner,knowledge_owner=UC/knowledge_owner,knowledge_service=U/knowledge_owner,ui_owner=U/cortex_owner,ui_service=U/cortex_owner | comment -
 schema	public	owner pg_database_owner | acl pg_database_owner=UC/pg_database_owner | comment standard public schema

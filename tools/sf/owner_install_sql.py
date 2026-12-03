@@ -26,7 +26,8 @@ def comments(ns, table, text):
     out = [f"COMMENT ON TABLE {ns}.{table} IS {q(head.group(1))};"]
     body = text[text.index("("):]
     for line in body.splitlines():
-        m = re.match(r'^\s+("?[a-z_][a-z0-9_]*"?)\s+[A-Z].*?--\s*(.+?)\s*$', line)
+        # a column's type is a built-in in capitals (UUID, TEXT) or an extension's, schema-qualified (extensions.vector)
+        m = re.match(r'^\s+("?[a-z_][a-z0-9_]*"?)\s+(?:[A-Z]|[a-z_]+\.[a-z_]).*?--\s*(.+?)\s*$', line)
         if m and m.group(1).upper() not in ("UNIQUE", "CHECK", "FOREIGN", "PRIMARY", "CONSTRAINT"):
             out.append(f"COMMENT ON COLUMN {ns}.{table}.{m.group(1)} IS {q(m.group(2))};")
     return out

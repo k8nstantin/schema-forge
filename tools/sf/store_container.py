@@ -4,7 +4,7 @@ import os
 import subprocess
 import time
 
-IMAGE = os.environ.get("SF_STORE_IMAGE", "postgres:18-alpine")
+IMAGE = os.environ.get("SF_STORE_IMAGE", "pgvector/pgvector:pg18")  # PostgreSQL 18 with pgvector (decision knowledge-vectors)
 
 
 def docker(*args, stdin=None):

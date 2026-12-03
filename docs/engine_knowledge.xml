@@ -118,7 +118,7 @@
   </section>
 
   <section title="Knowledge by meaning">
-    <p>A passage may carry an embedding (pgvector, an optional extension of the store; the model is chosen later). The
+    <p>A passage may carry an embedding (pgvector's vector, a requirement of the store: decision pgvector-bundled; the model is chosen later). The
       agent and the UI can then search the knowledge by meaning, and land on passages, the facts they back and the probes
       that test them. A vector finds evidence; it never proves a fact: a fact from a passage is documented, and only a
       probe run makes it proven.</p>

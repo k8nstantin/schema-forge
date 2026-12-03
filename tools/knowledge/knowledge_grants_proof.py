@@ -86,6 +86,22 @@ def main():
         check(rc != 0 and "k_variables_at_in_force" in err, "a second fact in force for one subject on one build is refused", err or "it was let through")
         rc, out, err = as_role(store, "knowledge_service", "INSERT INTO knowledge.refreshes (asked_by, reason, tools) VALUES ('proof', 'a second at once', 'proof');")
         check(rc != 0 and "refreshes_one_running" in err, "a second refresh while one runs is refused", err or "it was let through")
+
+        # pgvector (decision knowledge-vectors): the passages' embedding is a real vector, written by the refresher's
+        # account and searched by distance by a reader; the extensions schema is used by all, created in by none
+        typ = store.value("SELECT format_type(atttypid, atttypmod) FROM pg_attribute WHERE attrelid = 'knowledge.passages'::regclass AND attname = 'embedding';")
+        check(typ == "extensions.vector", "knowledge.passages.embedding is pgvector's vector", typ)
+        rc, out, err = as_role(store, "knowledge_service", """
+          INSERT INTO knowledge.sources (kind, locator, sha256, read_by) SELECT 'manual', 'proof:page', repeat('c', 64), id FROM knowledge.stage_runs;
+          INSERT INTO knowledge.passages (source, position, text, sha256, embedding, embedded_by)
+            SELECT id, 1, 'event_scheduler is ON by default', repeat('d', 64), '[1,0,0]', 'proof' FROM knowledge.sources;
+          INSERT INTO knowledge.passages (source, position, text, sha256, embedding, embedded_by)
+            SELECT id, 2, 'time zones', repeat('e', 64), '[0,1,0]', 'proof' FROM knowledge.sources;""")
+        check(rc == 0, "knowledge_service writes passages with their embeddings", err)
+        rc, out, err = as_role(store, "cortex_reader", "SELECT position FROM knowledge.passages ORDER BY embedding OPERATOR(extensions.<=>) '[0.9,0.1,0]' LIMIT 1;")
+        check(rc == 0 and out.strip() == "1", "a reader finds the nearest passage by cosine distance", err or out)
+        rc, out, err = as_role(store, "knowledge_owner", "CREATE TABLE extensions.v (i INT);")
+        check(rc != 0 and "permission denied" in err, "no account but the superuser may create in the extensions schema", err or "it was let through")
     print(f"{'FAIL' if FAILS else 'pass'}  knowledge grants: {len(FAILS)} findings")
     return 1 if FAILS else 0
 

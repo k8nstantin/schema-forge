@@ -38,7 +38,7 @@ def plug_folder(store, folder, password=None):
     from sf.owner_install_sql import migration_parts
     card, tables, seeds = package(folder)
     plug(store, card["id"], card["kind"], card["namespace"], card["name"], 1, card["requires_cortex"], tables, seeds, password,
-         logged=card.get("logged", True))
+         logged=card.get("logged", True), extensions=card.get("extensions", []))
     parts = migration_parts(folder, card["id"], 1)
     for i in range(0, len(parts), 2):
         store.sql(script(parts[i:i + 2]))
@@ -80,9 +80,12 @@ def install_all(store, passwords=None):
     return cards
 
 
-def plug(store, plugin, kind, namespace, name, version, requires_cortex, tables, seeds, password=None, logged=True):
+def plug(store, plugin, kind, namespace, name, version, requires_cortex, tables, seeds, password=None, logged=True, extensions=()):
     """tables: (label, SQL) parts run as the plugin's owner; seeds: (label, SQL) parts run as cortex_owner; logged
-    false for a derived plugin (its card's logged = false, cortex version 5): fenced, never logged."""
+    false for a derived plugin (its card's logged = false, cortex version 5): fenced, never logged; extensions: the
+    PostgreSQL extensions its tables use (its card's extensions), made by the superuser in the schema extensions;
+    every account may use what is in it (a reader searches by the extension's operators), none but the superuser may
+    create in it."""
     owner, service = f"{namespace}_owner", f"{namespace}_service"
     cortex = int(store.sql("SELECT version FROM cortex.plugins WHERE id = 'cortex';")[1].strip())
     if requires_cortex > cortex:
@@ -90,6 +93,10 @@ def plug(store, plugin, kind, namespace, name, version, requires_cortex, tables,
     login = f"LOGIN PASSWORD '{password}'" if password else "LOGIN"
     store.sql(f"CREATE ROLE {owner} NOLOGIN; CREATE ROLE {service} {login}; GRANT CONNECT ON DATABASE schema_forge TO {service};"
               f"CREATE SCHEMA {namespace} AUTHORIZATION {owner};")
+    if extensions:
+        store.sql("CREATE SCHEMA IF NOT EXISTS extensions; REVOKE ALL ON SCHEMA extensions FROM PUBLIC;"
+                  + "".join(f"CREATE EXTENSION IF NOT EXISTS {e} SCHEMA extensions;" for e in extensions)
+                  + "GRANT USAGE ON SCHEMA extensions TO PUBLIC;")
     # logged is named only for a derived plugin, so a plugin that is logged plugs into a cortex older than version 5
     # as it always has
     columns, values = ("", "") if logged else (", logged", ", false")

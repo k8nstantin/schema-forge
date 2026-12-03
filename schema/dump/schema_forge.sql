@@ -35,6 +35,15 @@ CREATE SCHEMA engine_mysql;
 ALTER SCHEMA engine_mysql OWNER TO engine_mysql_owner;
 
 --
+-- Name: extensions; Type: SCHEMA; Schema: -; Owner: postgres
+--
+
+CREATE SCHEMA extensions;
+
+
+ALTER SCHEMA extensions OWNER TO postgres;
+
+--
 -- Name: insight; Type: SCHEMA; Schema: -; Owner: insight_owner
 --
 
@@ -60,6 +69,20 @@ CREATE SCHEMA ui;
 
 
 ALTER SCHEMA ui OWNER TO ui_owner;
+
+--
+-- Name: vector; Type: EXTENSION; Schema: -; Owner: -
+--
+
+CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA extensions;
+
+
+--
+-- Name: EXTENSION vector; Type: COMMENT; Schema: -; Owner: 
+--
+
+COMMENT ON EXTENSION vector IS 'vector data type and ivfflat and hnsw access methods';
+
 
 --
 -- Name: attach_history(text, text[]); Type: FUNCTION; Schema: cortex; Owner: cortex_owner
@@ -8714,11 +8737,10 @@ CREATE TABLE knowledge.passages (
     "position" integer NOT NULL,
     text text NOT NULL,
     sha256 text NOT NULL,
-    embedding real[],
+    embedding extensions.vector,
     embedded_by text,
     CONSTRAINT passages_check CHECK (((embedding IS NULL) = (embedded_by IS NULL))),
     CONSTRAINT passages_embedded_by_check CHECK ((length(embedded_by) >= 1)),
-    CONSTRAINT passages_embedding_check CHECK (((embedding IS NULL) OR (cardinality(embedding) >= 1))),
     CONSTRAINT passages_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT passages_position_check CHECK (("position" >= 1)),
     CONSTRAINT passages_sha256_check CHECK ((sha256 ~ '^[0-9a-f]{64}$'::text)),
@@ -8774,7 +8796,7 @@ COMMENT ON COLUMN knowledge.passages.sha256 IS 'its text''s hash';
 -- Name: COLUMN passages.embedding; Type: COMMENT; Schema: knowledge; Owner: knowledge_owner
 --
 
-COMMENT ON COLUMN knowledge.passages.embedding IS 'its embedding where vectors are on, as an array of reals (cast to pgvector''s type where the extension is present); NULL until made';
+COMMENT ON COLUMN knowledge.passages.embedding IS 'its embedding, a pgvector vector of the model''s dimensions; NULL until made';
 
 
 --
@@ -16525,6 +16547,13 @@ RESET SESSION AUTHORIZATION;
 SET SESSION AUTHORIZATION cortex_owner;
 GRANT USAGE ON SCHEMA engine_mysql TO ui_service;
 RESET SESSION AUTHORIZATION;
+
+
+--
+-- Name: SCHEMA extensions; Type: ACL; Schema: -; Owner: postgres
+--
+
+GRANT USAGE ON SCHEMA extensions TO PUBLIC;
 
 
 --

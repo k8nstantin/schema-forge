@@ -5,7 +5,7 @@ CREATE TABLE knowledge.passages (
   position    INTEGER NOT NULL CHECK (position >= 1),                                              -- its place in the source
   text        TEXT NOT NULL CHECK (length(text) >= 1),                                             -- its text, exactly as read
   sha256      TEXT NOT NULL CHECK (sha256 ~ '^[0-9a-f]{64}$'),                                     -- its text's hash
-  embedding   REAL[] CHECK (embedding IS NULL OR cardinality(embedding) >= 1),                     -- its embedding where vectors are on, as an array of reals (cast to pgvector's type where the extension is present); NULL until made
+  embedding   extensions.vector,                                                                   -- its embedding, a pgvector vector of the model's dimensions; NULL until made
   embedded_by TEXT CHECK (length(embedded_by) >= 1),                                               -- the embedding model that made it; NULL with no embedding
   UNIQUE (source, position),
   CHECK ((embedding IS NULL) = (embedded_by IS NULL))
