@@ -57,7 +57,11 @@ def free_port():
 
 def main():
     name, port, password = f"sf-install-{os.getpid()}", free_port(), secrets.token_urlsafe(24)
-    r = docker("run", "-d", "--name", name, "-p", f"127.0.0.1:{port}:5432", "-e", f"POSTGRES_PASSWORD={password}", IMAGE)
+    # a server that sorts text by byte, as the owner's desktop store sorted a schema's grants (=U/... before
+    # cortex_owner=UC/..., its 2026-12-03 upgrade's one finding), while the lock is built on one
+    # that sorts by language (the Linux image's en_US.utf8): every comparison must read the same on both
+    r = docker("run", "-d", "--name", name, "-p", f"127.0.0.1:{port}:5432", "-e", f"POSTGRES_PASSWORD={password}",
+               "-e", "POSTGRES_INITDB_ARGS=--locale=C --encoding=UTF8", IMAGE)
     if r.returncode:
         raise SystemExit(f"docker run: {r.stderr.strip()}")
     bad, trees = [], []

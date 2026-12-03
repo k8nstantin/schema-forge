@@ -17,8 +17,8 @@ WITH ns AS (
   -- the database itself: its owner, who may reach it, its settings
   SELECT 'database', d.datname::text,
          concat_ws(' | ', 'owner ' || d.datdba::regrole::text, 'encoding ' || pg_encoding_to_char(d.encoding),
-                   'acl ' || coalesce((SELECT string_agg(a::text, ',' ORDER BY a::text) FROM unnest(d.datacl) a), '-'),
-                   'settings ' || coalesce((SELECT string_agg(c, ',' ORDER BY c) FROM pg_db_role_setting s, unnest(s.setconfig) c WHERE s.setdatabase = d.oid AND s.setrole = 0), '-'))
+                   'acl ' || coalesce((SELECT string_agg(a::text, ',' ORDER BY a::text COLLATE "C") FROM unnest(d.datacl) a), '-'),
+                   'settings ' || coalesce((SELECT string_agg(c, ',' ORDER BY c COLLATE "C") FROM pg_db_role_setting s, unnest(s.setconfig) c WHERE s.setdatabase = d.oid AND s.setrole = 0), '-'))
     FROM pg_database d WHERE d.datname = current_database()
   UNION ALL
   -- the server's default databases, closed to PUBLIC by the installer (their owners differ from server to server, so
@@ -30,13 +30,13 @@ WITH ns AS (
   SELECT 'role', r.rolname::text,
          concat_ws(' | ', 'login ' || r.rolcanlogin, 'super ' || r.rolsuper, 'inherit ' || r.rolinherit, 'createrole ' || r.rolcreaterole,
                    'createdb ' || r.rolcreatedb, 'replication ' || r.rolreplication, 'bypassrls ' || r.rolbypassrls, 'connlimit ' || r.rolconnlimit,
-                   'member of ' || coalesce((SELECT string_agg(g.rolname, ',' ORDER BY g.rolname) FROM pg_auth_members m JOIN pg_roles g ON g.oid = m.roleid WHERE m.member = r.oid), '-'),
-                   'settings ' || coalesce((SELECT string_agg(c, ',' ORDER BY c) FROM pg_db_role_setting s, unnest(s.setconfig) c WHERE s.setrole = r.oid), '-'))
+                   'member of ' || coalesce((SELECT string_agg(g.rolname, ',' ORDER BY g.rolname COLLATE "C") FROM pg_auth_members m JOIN pg_roles g ON g.oid = m.roleid WHERE m.member = r.oid), '-'),
+                   'settings ' || coalesce((SELECT string_agg(c, ',' ORDER BY c COLLATE "C") FROM pg_db_role_setting s, unnest(s.setconfig) c WHERE s.setrole = r.oid), '-'))
     FROM pg_roles r WHERE r.rolname IN (SELECT rolname FROM made)
   UNION ALL
   SELECT 'schema', n.nspname::text,
          concat_ws(' | ', 'owner ' || n.nspowner::regrole::text,
-                   'acl ' || coalesce((SELECT string_agg(a::text, ',' ORDER BY a::text) FROM unnest(n.nspacl) a), '-'),
+                   'acl ' || coalesce((SELECT string_agg(a::text, ',' ORDER BY a::text COLLATE "C") FROM unnest(n.nspacl) a), '-'),
                    'comment ' || coalesce(obj_description(n.oid, 'pg_namespace'), '-'))
     FROM pg_namespace n JOIN ns USING (oid)
   UNION ALL
@@ -50,7 +50,7 @@ WITH ns AS (
          concat_ws(' | ', 'owner ' || c.relowner::regrole::text, 'rls ' || c.relrowsecurity, 'force rls ' || c.relforcerowsecurity,
                    'persistence ' || c.relpersistence::text, 'partitioned ' || (c.relkind = 'p'),
                    'options ' || coalesce(array_to_string(c.reloptions, ','), '-'),
-                   'acl ' || coalesce((SELECT string_agg(a::text, ',' ORDER BY a::text) FROM unnest(c.relacl) a), '-'),
+                   'acl ' || coalesce((SELECT string_agg(a::text, ',' ORDER BY a::text COLLATE "C") FROM unnest(c.relacl) a), '-'),
                    'definition ' || CASE WHEN c.relkind IN ('v', 'm') THEN encode(sha256(convert_to(pg_get_viewdef(c.oid), 'UTF8')), 'hex') ELSE '-' END,
                    'comment ' || coalesce(obj_description(c.oid, 'pg_class'), '-'))
     FROM pg_class c JOIN ns ON ns.oid = c.relnamespace WHERE c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f')
@@ -61,7 +61,7 @@ WITH ns AS (
                    'default ' || coalesce(pg_get_expr(ad.adbin, ad.adrelid), '-'), 'identity ' || coalesce(nullif(a.attidentity::text, ''), '-'),
                    'generated ' || coalesce(nullif(a.attgenerated::text, ''), '-'),
                    'collation ' || CASE WHEN a.attcollation <> 0 AND a.attcollation <> t.typcollation THEN a.attcollation::regcollation::text ELSE '-' END,
-                   'acl ' || coalesce((SELECT string_agg(x::text, ',' ORDER BY x::text) FROM unnest(a.attacl) x), '-'),
+                   'acl ' || coalesce((SELECT string_agg(x::text, ',' ORDER BY x::text COLLATE "C") FROM unnest(a.attacl) x), '-'),
                    'comment ' || coalesce(col_description(c.oid, a.attnum), '-'))
     FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN ns ON ns.oid = c.relnamespace JOIN pg_type t ON t.oid = a.atttypid
     LEFT JOIN pg_attrdef ad ON ad.adrelid = a.attrelid AND ad.adnum = a.attnum
@@ -83,7 +83,7 @@ WITH ns AS (
   -- who may run them, comment
   SELECT 'function', ns.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')',
          concat_ws(' | ', 'owner ' || p.proowner::regrole::text,
-                   'acl ' || coalesce((SELECT string_agg(a::text, ',' ORDER BY a::text) FROM unnest(p.proacl) a), '-'),
+                   'acl ' || coalesce((SELECT string_agg(a::text, ',' ORDER BY a::text COLLATE "C") FROM unnest(p.proacl) a), '-'),
                    'definition ' || encode(sha256(convert_to(pg_get_functiondef(p.oid), 'UTF8')), 'hex'),
                    'comment ' || coalesce(obj_description(p.oid, 'pg_proc'), '-'))
     FROM pg_proc p JOIN ns ON ns.oid = p.pronamespace
@@ -97,7 +97,7 @@ WITH ns AS (
   -- row-level policies: the fence
   SELECT 'policy', ns.nspname || '.' || c.relname || '.' || po.polname,
          concat_ws(' | ', 'command ' || po.polcmd::text, 'permissive ' || po.polpermissive,
-                   'to ' || coalesce((SELECT string_agg(n, ',' ORDER BY n) FROM (SELECT CASE WHEN r = 0 THEN 'public' ELSE r::regrole::text END AS n FROM unnest(po.polroles) r) x), '-'),
+                   'to ' || coalesce((SELECT string_agg(n, ',' ORDER BY n COLLATE "C") FROM (SELECT CASE WHEN r = 0 THEN 'public' ELSE r::regrole::text END AS n FROM unnest(po.polroles) r) x), '-'),
                    'using ' || coalesce(pg_get_expr(po.polqual, po.polrelid), '-'),
                    'with check ' || coalesce(pg_get_expr(po.polwithcheck, po.polrelid), '-'))
     FROM pg_policy po JOIN pg_class c ON c.oid = po.polrelid JOIN ns ON ns.oid = c.relnamespace
@@ -107,13 +107,13 @@ WITH ns AS (
          concat_ws(' | ', 'kind ' || t.typtype::text, 'owner ' || t.typowner::regrole::text,
                    'labels ' || coalesce((SELECT string_agg(e.enumlabel, ',' ORDER BY e.enumsortorder) FROM pg_enum e WHERE e.enumtypid = t.oid), '-'),
                    'base ' || CASE WHEN t.typtype = 'd' THEN format_type(t.typbasetype, t.typtypmod) ELSE '-' END,
-                   'acl ' || coalesce((SELECT string_agg(a::text, ',' ORDER BY a::text) FROM unnest(t.typacl) a), '-'))
+                   'acl ' || coalesce((SELECT string_agg(a::text, ',' ORDER BY a::text COLLATE "C") FROM unnest(t.typacl) a), '-'))
     FROM pg_type t JOIN ns ON ns.oid = t.typnamespace
    WHERE t.typtype IN ('e', 'd', 'r') OR (t.typtype = 'c' AND (SELECT relkind FROM pg_class WHERE oid = t.typrelid) = 'c')
   UNION ALL
   -- privileges granted ahead, for objects not made yet
   SELECT 'default-privilege', coalesce(da.defaclnamespace::regnamespace::text, '-') || '.' || da.defaclrole::regrole::text || '.' || da.defaclobjtype::text,
-         'acl ' || coalesce((SELECT string_agg(a::text, ',' ORDER BY a::text) FROM unnest(da.defaclacl) a), '-')
+         'acl ' || coalesce((SELECT string_agg(a::text, ',' ORDER BY a::text COLLATE "C") FROM unnest(da.defaclacl) a), '-')
     FROM pg_default_acl da
   UNION ALL
   -- the rows the repository itself writes: the plugins and their tables, the engines with their versions, flavors and

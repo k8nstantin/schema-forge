@@ -16,6 +16,7 @@ owner's private schema, so it stays on this machine. --upgrade-the-copy needs no
 """
 import getpass
 import os
+import re
 import secrets
 import shutil
 import subprocess
@@ -50,7 +51,14 @@ ACLS = ("SELECT 'schema ' || nspname || ' ' || coalesce(nspacl::text, '-') FROM 
         "UNION ALL SELECT 'database ' || datname || ' ' || coalesce(datacl::text, '-') FROM pg_database WHERE datname IN ('postgres', 'template1', 'schema_forge') "
         "UNION ALL SELECT 'policy ' || polrelid::regclass::text || '.' || polname || ' ' || polroles::regrole[]::text FROM pg_policy ORDER BY 1;")
 ROLE_ORDER = "SELECT rolname FROM pg_roles WHERE rolname !~ '^pg_' ORDER BY oid;"
-ROLES, DATA, STORE_ACLS, STORE_ROLE_ORDER = (os.path.join(FOLDER, f) for f in ("roles.sql", "schema_forge.dump", "store_grants.txt", "store_role_order.txt"))
+# the server's own settings a dump does not carry: the cluster's locale and encoding (template1's, what CREATE DATABASE
+# copies), and how schema_forge sorts text, proven by sorting the same strings on both (a grant's =U/... and
+# cortex_owner=UC/... came out in another order on the store than on a copy whose server sorted by language)
+SERVER = ("SELECT 'template1 ' || datlocprovider::text || ' ' || datcollate || ' ' || datctype || ' ' || coalesce(datlocale, '-') || ' ' || pg_encoding_to_char(encoding) "
+          "FROM pg_database WHERE datname = 'template1' "
+          "UNION ALL SELECT 'sorts ' || string_agg(s, ' ' ORDER BY s) FROM (VALUES ('=U/a'), ('a=UC/a'), ('_x'), ('X'), ('x'), ('a_b'), ('ab'), ('a-c'), ('B'), ('é'), ('e'), ('1')) v(s);")
+ROLES, DATA, STORE_ACLS, STORE_ROLE_ORDER, STORE_SERVER = (os.path.join(FOLDER, f) for f in (
+    "roles.sql", "schema_forge.dump", "store_grants.txt", "store_role_order.txt", "store_server.txt"))
 
 
 def copy():
@@ -73,6 +81,11 @@ def copy():
     if r.returncode:
         raise SystemExit(f"FAIL  reading the store's roles' order: {r.stderr.strip()[:400]}: nothing changed")
     secret_file(STORE_ROLE_ORDER, r.stdout)
+    r = subprocess.run([f"{BIN}/psql", "-h", "127.0.0.1", "-p", "5432", "-U", "dba", "-d", "schema_forge", "-At", "-c", SERVER],
+                       capture_output=True, text=True, env=env)
+    if r.returncode:
+        raise SystemExit(f"FAIL  reading the store's server settings: {r.stderr.strip()[:400]}: nothing changed")
+    secret_file(STORE_SERVER, r.stdout)
     os.chmod(ROLES, 0o600)
     os.chmod(DATA, 0o600)
     print(f"  copied the roles, schema_forge and its grants from the desktop store into {FOLDER}")
@@ -84,9 +97,16 @@ def restore():
     if not all(os.path.exists(f) for f in (ROLES, DATA)):
         raise SystemExit("FAIL  no copied files: run python3 tools/local/desktop_clone.py first")
     roles, data = ROLES, DATA
+    if not os.path.exists(STORE_SERVER):
+        raise SystemExit("FAIL  the store's server settings were not copied (a copy made before this tool kept them): run python3 tools/local/desktop_clone.py again")
+    server = dict(l.split(" ", 1) for l in open(STORE_SERVER).read().splitlines() if " " in l)
+    if not {"template1", "sorts"} <= set(server):
+        raise SystemExit(f"FAIL  {STORE_SERVER} holds no settings read from the store: run python3 tools/local/desktop_clone.py again")
+    initdb = initdb_args(server["template1"])
     docker("rm", "-f", "-v", NAME)
     root = secrets.token_urlsafe(24)
-    r = docker("run", "-d", "--name", NAME, "-p", f"127.0.0.1:{PORT}:5432", "-e", f"POSTGRES_PASSWORD={root}", IMAGE)
+    r = docker("run", "-d", "--name", NAME, "-p", f"127.0.0.1:{PORT}:5432", "-e", f"POSTGRES_PASSWORD={root}",
+               "-e", f"POSTGRES_INITDB_ARGS={initdb}", IMAGE)
     if r.returncode:
         raise SystemExit(f"FAIL  docker run: {r.stderr.strip()}")
     for _ in range(240):
@@ -109,10 +129,26 @@ def restore():
     if refused:
         raise SystemExit("FAIL  restoring the roles: " + "; ".join(refused[:5]))
     docker("cp", data, f"{NAME}:/tmp/schema_forge.dump")
-    out = docker("exec", NAME, "pg_restore", "-U", "postgres", "-d", "postgres", "--create", "--exit-on-error", "/tmp/schema_forge.dump")
+    # the database made with the server's own locale (initdb_args): the dump names the store's locale by its macOS
+    # name, which a Linux server may sort by other rules, so CREATE DATABASE keeps only its template and encoding
+    script = docker("exec", NAME, "pg_restore", "--create", "-f", "-", "/tmp/schema_forge.dump")
+    if script.returncode:
+        raise SystemExit(f"FAIL  reading the copied schema_forge: {script.stderr.strip()[:600]}")
+    made = re.subn(r"^(CREATE DATABASE schema_forge WITH TEMPLATE = template0 ENCODING = '[^']+')[^;]*;", r"\1;", script.stdout, count=1, flags=re.M)
+    if not made[1]:
+        raise SystemExit("FAIL  the copied schema_forge has no CREATE DATABASE line in the form expected: the copy is not made")
+    out = docker("exec", "-i", NAME, "psql", "-U", "postgres", "-d", "postgres", "-q", "-v", "ON_ERROR_STOP=1", stdin=made[0])
     if out.returncode:
         raise SystemExit(f"FAIL  restoring schema_forge: {out.stderr.strip()[:600]}")
     docker("exec", NAME, "rm", "/tmp/schema_forge.dump")
+    # the copy sorts text as the store does, proven on the same strings
+    sorts = docker("exec", "-i", NAME, "psql", "-U", "postgres", "-d", "schema_forge", "-At", stdin=SERVER)
+    have = dict(l.split(" ", 1) for l in sorts.stdout.splitlines() if " " in l)
+    if have.get("sorts") != server.get("sorts"):
+        print(f"FAIL  the copy sorts text otherwise than the store: store {server.get('sorts')}, copy {have.get('sorts')}"
+              f"{': ' + sorts.stderr.strip()[:300] if sorts.stderr.strip() else ''}: the copy is not exact")
+        return 1
+    print(f"  the server made as the store's ({initdb}); it sorts text as the store does: {have['sorts']}")
     # the copy's dba gets a password of the container alone; the copy's accounts file is the desktop's
     clone_pw = secrets.token_urlsafe(24)
     docker("exec", "-i", NAME, "psql", "-U", "postgres", "-v", "ON_ERROR_STOP=1", "-q", stdin=f"ALTER ROLE dba PASSWORD '{clone_pw}';")
@@ -153,6 +189,19 @@ def restore():
                     stdin="SELECT (SELECT count(*) FROM pg_class WHERE relkind = 'r' AND relnamespace NOT IN ('pg_catalog'::regnamespace, 'information_schema'::regnamespace)) || ' tables, ' || (SELECT count(*) FROM cortex.designs) || ' designs';").stdout.strip()
     print(f"pass  the copy: container {NAME} on 127.0.0.1:{PORT}, {counts}; its dba password and accounts in {FOLDER}")
     return 0
+
+
+def initdb_args(template1):
+    """initdb's arguments for a server made as the store's: its encoding, and its locale. A libc locale's name may
+    sort by other rules on Linux than on the store's macOS (the owner's store put =U/... before cortex_owner=UC/...,
+    as byte order does, where the Linux en_US.utf8 put it after), so a libc store is made with C; the sorting proof
+    after the restore decides, and fails the copy if it sorts otherwise than the store."""
+    provider, collate, _ctype, locale, encoding = template1.split(" ")
+    if provider == "b":
+        return f"--encoding={encoding} --locale-provider=builtin --builtin-locale={locale} --locale=C"
+    if provider == "i":
+        return f"--encoding={encoding} --locale-provider=icu --icu-locale={locale} --locale=C"
+    return f"--encoding={encoding} --locale=C"
 
 
 def upgrade_the_copy():
