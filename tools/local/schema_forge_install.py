@@ -39,7 +39,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 from sf.owner_install_sql import DATABASE_SQL, IN_DATABASE_SQL, migration_parts, migrations, script  # noqa: E402
-from sf.plugin_installer import feature_folders, install_all, package, plug_folder, plugin_folders  # noqa: E402
+from sf.plugin_installer import ensure_extensions, feature_folders, install_all, package, plug_folder, plugin_folders  # noqa: E402
 
 ARGS = sys.argv[1:]
 
@@ -168,6 +168,11 @@ def upgrade(db):
         if changed:
             raise SystemExit(f"FAIL  --upgrade: {', '.join(changed)} changed since applied: a released migration is never edited: nothing changed")
     passwords = accounts()
+    # the extensions every plugin's card names, owned as a fresh install owns them, whoever runs this upgrade (a store
+    # installed by an earlier release, or by another superuser, brought to it)
+    needed = sorted({x for f in folders.values() for x in package(f)[0].get("extensions", [])})
+    if needed and int(db.value("SELECT count(*) FROM pg_namespace WHERE nspname = 'extensions';")):
+        ensure_extensions(db, needed)
     steps = []
     for label, sql in [p for p in migration_parts("schema/cortex", "cortex", cortex)]:
         steps.append((label, sql))

@@ -120,7 +120,7 @@ def main():
             rc, out, err = as_role(store, "knowledge_service", sql)
             check(rc != 0 and "check constraint" in err, f"refused: {what}", err or "it was let through")
         rc, out, err = as_role(store, "knowledge_owner", "CREATE TABLE extensions.v (i INT);")
-        check(rc != 0 and "permission denied" in err, "no account but the superuser may create in the extensions schema", err or "it was let through")
+        check(rc != 0 and "permission denied" in err, "no plugin's account or owner may create in the extensions schema (cortex_owner owns it, whoever installed)", err or "it was let through")
     print(f"{'FAIL' if FAILS else 'pass'}  knowledge grants: {len(FAILS)} findings")
     return 1 if FAILS else 0
 

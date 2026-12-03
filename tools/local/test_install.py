@@ -130,6 +130,19 @@ def main():
             for line in out.stdout.splitlines():
                 if "signs in" in line or "locked in" in line or "plugged in" in line:
                     print(f"    {line.strip()}")
+            # run by another superuser, as the owner's dba runs it: the store is the same, nothing owned by who ran it
+            psql("CREATE ROLE dba SUPERUSER LOGIN PASSWORD 'dba-test-1';")
+            out = install("--fresh", user="dba", pw="dba-test-1", answer="drop\n")
+            last = (out.stdout.strip().splitlines() or ["(nothing)"])[-1]
+            check(out.returncode == 0 and last.startswith("pass") and "pass  locked in" in out.stdout,
+                  f"run by another superuser (dba): the store is the locked one, nothing owned by who ran it: {last}", out.stdout + out.stderr)
+            # the owner's store as the 2026-12-03 upgrade left it: extensions owned by dba; --upgrade brings it to the locked one
+            psql("\\c schema_forge\nALTER SCHEMA extensions OWNER TO dba;")
+            out = install("--upgrade", user="dba", pw="dba-test-1")
+            last = (out.stdout.strip().splitlines() or ["(nothing)"])[-1]
+            check(out.returncode == 0 and last.startswith("pass") and "pass  locked in" in out.stdout,
+                  f"a store whose extensions schema is owned by the superuser who ran it: --upgrade brings it to the locked one: {last}", out.stdout + out.stderr)
+            out = install("--fresh", answer="drop\n")
             mode = oct(os.stat(accounts).st_mode & 0o777)
             names = re.findall(r"^([A-Z_]+)_PASSWORD=", open(accounts).read(), re.M)
             check(mode == "0o600" and set(names) >= {"CORTEX_SERVICE", "CORTEX_AGENT", "CORTEX_READER", "ENGINE_MYSQL_SERVICE", "UI_SERVICE", "INSIGHT_SERVICE"},

@@ -14,7 +14,7 @@ name = "Knowledge"
 version = 1
 requires_cortex = 7            # version 7 lets a plugin's tables be global (decision knowledge-global-tables)
 logged = false                 # its rows are no design's: it keeps its own log (refreshes, stage_runs, verifications)
-extensions = ["vector"]        # pgvector, for the passages' embeddings (decision knowledge-vectors): made by the superuser at plug, in the schema extensions, usable by every account, created in by none
+extensions = ["vector"]        # pgvector, for the passages' embeddings (decision knowledge-vectors): made by the superuser at plug, in the schema extensions (owned by cortex_owner, whoever installs), usable by every account, created in by no plugin's account or owner
 
 tables = [
   # the dimensions and the builds, then the refresher's own log, then what facts are about
