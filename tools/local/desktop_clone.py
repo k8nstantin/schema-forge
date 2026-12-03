@@ -44,8 +44,13 @@ ACLS = ("SELECT 'schema ' || nspname || ' ' || coalesce(nspacl::text, '-') FROM 
         "UNION ALL SELECT 'relation ' || c.oid::regclass::text || ' ' || coalesce(c.relacl::text, '-') FROM pg_class c "
         "WHERE c.relnamespace NOT IN ('pg_catalog'::regnamespace, 'information_schema'::regnamespace) AND c.relkind IN ('r', 'v', 'S', 'm', 'p') "
         "UNION ALL SELECT 'function ' || p.oid::regprocedure::text || ' ' || coalesce(p.proacl::text, '-') FROM pg_proc p "
-        "WHERE p.pronamespace NOT IN ('pg_catalog'::regnamespace, 'information_schema'::regnamespace) ORDER BY 1;")
-ROLES, DATA, STORE_ACLS = (os.path.join(FOLDER, f) for f in ("roles.sql", "schema_forge.dump", "store_grants.txt"))
+        "WHERE p.pronamespace NOT IN ('pg_catalog'::regnamespace, 'information_schema'::regnamespace) "
+        # every database's grants (the install closes postgres and template1 to PUBLIC), and every policy's roles as
+        # the server lists them (in the order the roles were made)
+        "UNION ALL SELECT 'database ' || datname || ' ' || coalesce(datacl::text, '-') FROM pg_database WHERE datname IN ('postgres', 'template1', 'schema_forge') "
+        "UNION ALL SELECT 'policy ' || polrelid::regclass::text || '.' || polname || ' ' || polroles::regrole[]::text FROM pg_policy ORDER BY 1;")
+ROLE_ORDER = "SELECT rolname FROM pg_roles WHERE rolname !~ '^pg_' ORDER BY oid;"
+ROLES, DATA, STORE_ACLS, STORE_ROLE_ORDER = (os.path.join(FOLDER, f) for f in ("roles.sql", "schema_forge.dump", "store_grants.txt", "store_role_order.txt"))
 
 
 def copy():
@@ -63,6 +68,11 @@ def copy():
     if r.returncode:
         raise SystemExit(f"FAIL  reading the store's grants: {r.stderr.strip()[:400]}: nothing changed")
     secret_file(STORE_ACLS, r.stdout)
+    r = subprocess.run([f"{BIN}/psql", "-h", "127.0.0.1", "-p", "5432", "-U", "dba", "-d", "schema_forge", "-At", "-c", ROLE_ORDER],
+                       capture_output=True, text=True, env=env)
+    if r.returncode:
+        raise SystemExit(f"FAIL  reading the store's roles' order: {r.stderr.strip()[:400]}: nothing changed")
+    secret_file(STORE_ROLE_ORDER, r.stdout)
     os.chmod(ROLES, 0o600)
     os.chmod(DATA, 0o600)
     print(f"  copied the roles, schema_forge and its grants from the desktop store into {FOLDER}")
@@ -87,7 +97,13 @@ def restore():
     time.sleep(1)
     # the roles, but the cluster's own postgres: the container's postgres is the one the copy is restored as, and the
     # desktop's (NOLOGIN there) is no part of the store
-    keep = "".join(l for l in open(roles) if not (" postgres;" in l or " postgres WITH " in l or "ROLE postgres " in l))
+    keep = [l for l in open(roles) if not (" postgres;" in l or " postgres WITH " in l or "ROLE postgres " in l)]
+    # the roles made in the order the store made them (a policy lists its roles in that order)
+    if os.path.exists(STORE_ROLE_ORDER):
+        order = {r: i for i, r in enumerate(open(STORE_ROLE_ORDER).read().split())}
+        creates = sorted((l for l in keep if l.startswith("CREATE ROLE ")), key=lambda l: order.get(l.split()[2].rstrip(";").strip('"'), len(order)))
+        keep = creates + [l for l in keep if not l.startswith("CREATE ROLE ")]
+    keep = "".join(keep)
     out = docker("exec", "-i", NAME, "psql", "-U", "postgres", "-d", "postgres", "-q", stdin=keep)
     refused = [l for l in out.stderr.splitlines() if "ERROR" in l]
     if refused:
@@ -108,6 +124,16 @@ def restore():
               "not proven exact; run python3 tools/local/desktop_clone.py again")
         return 1
     store = open(STORE_ACLS).read().splitlines()
+    # every database's grants as the store holds them, entry by entry (pg_dump of schema_forge carries none of postgres's
+    # or template1's)
+    for line in store:
+        if line.startswith("database "):
+            _, db, acl = line.split(" ", 2)
+            value = "NULL" if acl == "-" else "'" + acl.replace("'", "''") + "'::aclitem[]"
+            out = docker("exec", "-i", NAME, "psql", "-U", "postgres", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-q",
+                         stdin=f"UPDATE pg_database SET datacl = {value} WHERE datname = '{db}';")
+            if out.returncode:
+                raise SystemExit(f"FAIL  the grants of database {db}: {out.stderr.strip()[:300]}")
     copied = docker("exec", "-i", NAME, "psql", "-U", "postgres", "-d", "schema_forge", "-At", stdin=ACLS).stdout.splitlines()
     differ = sorted(set(store) ^ set(copied))
     if differ:
