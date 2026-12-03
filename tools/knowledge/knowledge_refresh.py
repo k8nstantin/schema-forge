@@ -108,7 +108,7 @@ def digest_of(image):
 
 def declarations(t, stage):
     """The dimensions and the engine's declaration, each row added only where it is missing."""
-    dims = tomllib.load(open(os.path.join(ROOT, "schema", "knowledge", "knowledge_dimensions.toml"), "rb"))["dimensions"]
+    dims = tomllib.load(open(os.path.join(ROOT, "tools", "knowledge", "knowledge_dimensions.toml"), "rb"))["dimensions"]
     dec = tomllib.load(open(os.path.join(ROOT, "engines", "mysql", "knowledge_declaration.toml"), "rb"))
     e = dec["engine"]
     sql = [f"INSERT INTO knowledge.dimensions (key, family, name, reach, position) VALUES ({q(d['key'])}, {q(d['family'])}, {q(d['name'])}, {q(d['reach'])}, {d['position']}) ON CONFLICT (key) DO NOTHING;" for d in dims]

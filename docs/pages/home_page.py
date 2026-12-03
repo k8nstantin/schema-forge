@@ -14,13 +14,16 @@ TREE = f"{REPO_URL}/tree/main"
 g = Svg(1040, 400, "The repository: the cortex and each engine plugin as schema files, the tools that prove each part, and the spec they all fall into.")
 g.band(10, 10, 500, 250, "what is built: the database")
 g.band(530, 10, 500, 250, "what proves it: a tool for every check")
-parts = [("cortex", 40, 50, "schema/cortex", "21 tables, the plugs", "pri"), ("mysql", 40, 150, "engines/mysql", "24 tables, reader, writer", "eng"),
-         ("tc", 560, 40, "tools/cortex", "load, ids, dump, history", "lg"), ("tm", 560, 110, "tools/mysql", "round trip, flavors", "lg"),
-         ("tsf", 560, 180, "tools/sf", "store, servers, plug-in", "lg"),
-         ("specs", 40, 300, "specs", "root, rules, brief", "box"), ("docs", 300, 300, "docs", "designs and this site", "box"),
-         ("ci", 560, 300, ".github/workflows", "CI runs every tool", "box"), ("check", 800, 300, "tools/check.py", "the repo check", "box")]
-for k, x, y, t, s, c in parts:
-    g.box(k, x, y, 220, 56, t, s, cls=c, href=f"{TREE}/{t}")
+TABLES = lambda ns: len([f for f in os.listdir(f"{REPO}/schema/{ns}/tables") if f.endswith(".sql")])
+parts = [("cortex", 40, 50, "schema/cortex", f"{TABLES('cortex')} tables, the plugs", "pri", "schema/cortex"),
+         ("mysql", 40, 150, "schema/engine_mysql", f"{TABLES('engine_mysql')} tables of MySQL", "eng", "schema/engine_mysql"),
+         ("tc", 560, 40, "tools/cortex", "load, ids, history, refusals", "lg", "tools/cortex"), ("tm", 560, 110, "tools/mysql", "round trip, flavors", "lg", "tools/mysql"),
+         ("tsf", 560, 180, "tools/sf", "the source loader, servers", "lg", "tools/sf"),
+         ("specs", 40, 300, "specs", "root, rules, brief", "box", "specs"), ("docs", 300, 300, "docs", "designs and this site", "box", "docs"),
+         ("ci", 560, 300, ".github/workflows", "CI runs every tool", "box", ".github/workflows"),
+         ("check", 800, 300, "the repository's rules", "repository_rules_check.py", "box", "tools/repository_rules_check.py")]
+for k, x, y, t, s, c, path in parts:
+    g.box(k, x, y, 220, 56, t, s, cls=c, href=f"{TREE}/{path}")
 g.arrow("tc", "cortex", "proves")
 g.arrow("tm", "mysql", "proves")
 g.arrow("mysql", "cortex", "plugs into", lx=-58)

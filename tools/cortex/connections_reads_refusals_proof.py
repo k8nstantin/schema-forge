@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""What the cortex's version 6 and engine_mysql's version 2 refuse and keep (task SF-88, step 1), on a store installed
-as the installer installs it (the cortex with every migration, every plugin plugged in with its migrations):
+"""What the cortex and engine_mysql refuse and keep of connections and reads (task SF-88, step 1), on a store installed
+as the installer installs it (the whole source, tools/sf/source_loader.py):
 
   a connection       where its secret is kept, never the secret; not removed while a read of it runs
   a choice           everything, or kinds and objects; each object by a name with its kind, or a pattern
@@ -18,7 +18,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from sf.cortex_test_fixture import as_role, in_turn, new_design, turn_id  # noqa: E402
-from sf.plugin_installer import install_all  # noqa: E402
+from sf.source_loader import install_all  # noqa: E402
 from sf.store_container import Store  # noqa: E402
 
 
@@ -224,17 +224,21 @@ def main():
               f"{role_grant[2]}{role_both[2]}{proxy[2]}{proxy_none[2]}{compressed[2]} kept: {kept}")
 
         print("== the plugin contract")
+        # a connection table without the cascade, declared a plug as the source declares every plugin table: the
+        # cortex's check refuses it
         stray = run("postgres", """SET ROLE engine_mysql_owner;
             CREATE TABLE engine_mysql.stray_connections (id UUID NOT NULL PRIMARY KEY REFERENCES cortex.workspace_connections (id));
-            SELECT cortex.register_table('mysql', 'stray_connections', 'workspace_connections', 'no cascade');""")
-        # a table engine_mysql's owner made, registered by another plugin's owner
-        foreign = run("postgres", """SET ROLE engine_mysql_owner;
-            CREATE TABLE engine_mysql.other_connections (id UUID NOT NULL PRIMARY KEY REFERENCES cortex.workspace_connections (id) ON DELETE CASCADE);
-            SET ROLE ui_owner;
-            SELECT cortex.register_table('mysql', 'other_connections', 'workspace_connections', 'by another plugin''s owner');""")
-        check(stray[0] != 0 and "ON DELETE CASCADE" in stray[2] and foreign[0] != 0 and "run it as engine_mysql_owner" in foreign[2],
-              "a plugin table extending connections is refused unless keyed by id with a foreign key to it on delete cascade, and registered only by its owner",
-              stray[2] + foreign[2])
+            RESET ROLE; SET ROLE cortex_owner;
+            INSERT INTO cortex.plugin_tables (plugin, name, extends, comment) VALUES ('mysql', 'stray_connections', 'workspace_connections', 'no cascade');
+            SELECT cortex.check_plugin('mysql');""")
+        # a table of the plugin's namespace no row of cortex.plugin_tables declares
+        undeclared = run("postgres", """SET ROLE engine_mysql_owner;
+            CREATE TABLE engine_mysql.undeclared (id UUID NOT NULL PRIMARY KEY);
+            RESET ROLE; SET ROLE cortex_owner;
+            SELECT cortex.check_plugin('mysql');""")
+        check(stray[0] != 0 and "ON DELETE CASCADE" in stray[2] and undeclared[0] != 0 and "not in cortex.plugin_tables" in undeclared[2],
+              "a plugin table extending connections is refused unless keyed by id with a foreign key to it on delete cascade, and a table no row declares is refused",
+              stray[2] + undeclared[2])
     print(f"{'pass' if not bad else 'FAIL'}  connections and reads refusals: {len(bad)} findings")
     return 1 if bad else 0
 

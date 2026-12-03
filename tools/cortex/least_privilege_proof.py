@@ -15,10 +15,9 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from sf.cortex_test_fixture import in_turn, installed, new_design, plugin_turn  # noqa: E402
-from sf.plugin_installer import plug  # noqa: E402
+from sf.cortex_test_fixture import MYSQL_TABLE, MYSQL_TABLE_VALUES, in_turn, installed, new_design, plug, plugin_turn  # noqa: E402
 
-DECLARED = ("plugins", "plugin_tables", "engines", "engine_versions", "engine_flavors", "object_kinds", "schema_migrations")
+DECLARED = ("plugins", "plugin_tables", "engines", "engine_versions", "engine_flavors", "object_kinds")
 MODEL = ("namespaces", "objects", "columns", "indexes", "index_parts", "constraints", "constraint_columns", "dependencies", "instance_settings")
 ENGINE_ACCOUNTS = ("engine_mysql_service", "engine_postgresql_service")
 ACCOUNTS = ("cortex_service", "cortex_agent", "cortex_reader") + ENGINE_ACCOUNTS
@@ -79,25 +78,33 @@ FUNCTIONS = {"cortex_service": FENCES | {"cortex.undo(uuid)"}, "cortex_agent": F
              "cortex_reader": FENCES, "engine_mysql_service": FENCES, "engine_postgresql_service": FENCES}
 
 
-def add_connections(store, engine):
-    """A connection table of a test engine, added as a plugin's migration adds one: made by its owner, registered by
-    cortex.register_table, and fitted by cortex.fit_plugin again."""
-    ns = f"engine_{engine}"
-    store.sql(f"""BEGIN; SET ROLE {ns}_owner;
-        CREATE TABLE {ns}.connections (id UUID NOT NULL PRIMARY KEY REFERENCES cortex.workspace_connections (id) ON DELETE CASCADE, host TEXT);
-        SELECT cortex.register_table('{engine}', 'connections', 'workspace_connections', 'a test connection');
-        SELECT cortex.fit_plugin('{engine}');
+def add_connections(store):
+    """The test PostgreSQL engine's connection table (MySQL's is the real engine_mysql.connections): made by its owner,
+    declared a plug in cortex.plugin_tables by cortex_owner, as the source declares every plugin table, and fitted by
+    cortex.fit_plugin again."""
+    store.sql("""BEGIN; SET ROLE engine_postgresql_owner;
+        CREATE TABLE engine_postgresql.connections (id UUID NOT NULL PRIMARY KEY REFERENCES cortex.workspace_connections (id) ON DELETE CASCADE, host TEXT);
+        RESET ROLE; SET ROLE cortex_owner;
+        INSERT INTO cortex.plugin_tables (plugin, name, extends, comment) VALUES ('postgresql', 'connections', 'workspace_connections', 'a test connection');
+        RESET ROLE; SET ROLE engine_postgresql_owner;
+        SELECT cortex.fit_plugin('postgresql');
         COMMIT;""")
+
+
+# a connection's own row, by engine: the real engine_mysql.connections' columns that take no default, the test engine's
+CONNECTION_ROW = {"mysql": ("host, port, user_name, password_kept, tls", "'db.example', 3306, 'app', 'keychain', 'off'"),
+                  "postgresql": ("host", "'db.example'")}
 
 
 def connection(store, engine, name, account=None):
     """A connection written whole by an account (its engine's by default), its two rows in two statements of one
     transaction; returns (exit, its id or the error)."""
     ns = f"engine_{engine}"
+    cols, values = CONNECTION_ROW[engine]
     rc, out, err = store.sql(f"""BEGIN; SET ROLE {account or ns + '_service'};
         WITH c AS (INSERT INTO cortex.workspace_connections (name, engine) VALUES ('{name}', '{engine}') RETURNING id)
         SELECT set_config('sf.connection', id::text, true) FROM c \\gset
-        INSERT INTO {ns}.connections (id, host) VALUES (current_setting('sf.connection')::uuid, 'db.example') RETURNING id;
+        INSERT INTO {ns}.connections (id, {cols}) VALUES (current_setting('sf.connection')::uuid, {values}) RETURNING id;
         COMMIT;""", check=False)
     return rc, (out.split()[0] if rc == 0 else err.strip())
 
@@ -114,8 +121,7 @@ def main():
 
     store = installed("sf-cortex-privileges")
     try:
-        for engine in ("mysql", "postgresql"):
-            add_connections(store, engine)
+        add_connections(store)
         print("== what each account is")
         roles = "', '".join(ACCOUNTS + OWNERS)
         for line in store.value("SELECT string_agg(rolname || '|' || rolsuper || rolcreatedb || rolcreaterole || rolreplication || rolbypassrls || '|' || rolcanlogin "
@@ -258,8 +264,8 @@ def main():
         body = lambda d, name, role: f"""
             INSERT INTO cortex.objects (design, engine, namespace, kind, name, position)
               SELECT '{d}', g.engine, n.id, 'table', '{name}', 9 FROM cortex.namespaces n JOIN cortex.designs g ON g.id = n.design WHERE n.design = '{d}' AND n.name IN ('shop', 'public');
-            INSERT INTO {'engine_mysql' if d == m else 'engine_postgresql'}.tables (id, design, note)
-              SELECT id, '{d}', 'by {role}' FROM cortex.objects WHERE design = '{d}' AND name = '{name}';"""
+            INSERT INTO {'engine_mysql' if d == m else 'engine_postgresql'}.tables (id, design, {MYSQL_TABLE if d == m else 'note'})
+              SELECT id, '{d}', {MYSQL_TABLE_VALUES if d == m else "'by " + role + "'"} FROM cortex.objects WHERE design = '{d}' AND name = '{name}';"""
         rc, _, err = plugin_turn(store, m, mb, body(m, "orders", "engine_mysql_service"), "engine_mysql_service", check=False)
         check(rc == 0, "engine_mysql_service writes engine_mysql for a MySQL design" + ("" if rc == 0 else f" ({err.strip()[:120]})"))
         for role in ("cortex_service", "cortex_agent"):
@@ -283,13 +289,13 @@ def main():
         rc, _, _ = store.sql("BEGIN; SET ROLE engine_mysql_owner; DROP TABLE engine_postgresql.tables; ROLLBACK;", check=False)
         check(rc != 0, "a plugin's owner may not touch another plugin")
         print("== a feature (a plugin with no engine, as ui is): every design, its own rows, none of the cortex's (task SF-158, step 1)")
-        plug(store, "notes", "feature", "notes", "Notes", 1, 2,
+        plug(store, "notes", "notes", "Notes",
              [("notes.notes", """CREATE TABLE notes.notes (
                  id      UUID NOT NULL PRIMARY KEY DEFAULT uuidv7() CHECK (uuid_extract_version(id) = 7),
                  design  UUID NOT NULL REFERENCES cortex.designs (id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
                  body    TEXT NOT NULL,
                  UNIQUE (design, id));""")],
-             [("notes seeds", "INSERT INTO cortex.plugin_tables (plugin, name, extends, comment) VALUES ('notes', 'notes', NULL, 'a test note');")])
+             [("notes seeds", "INSERT INTO cortex.plugin_tables (plugin, name, extends, comment) VALUES ('notes', 'notes', NULL, 'a test note');")], kind="feature")
         seen = store.value("BEGIN; SET ROLE notes_service; SELECT count(*) FROM cortex.designs; COMMIT;")
         check(seen == "2", f"a feature's service account sees every design, of either engine ({seen} of 2)")
         for d, db_ in ((m, mb), (p, pb)):
@@ -297,7 +303,7 @@ def main():
             check(rc == 0, f"a feature's service account writes its own namespace's rows for a design of {'MySQL' if d == m else 'PostgreSQL'}"
                   + ("" if rc == 0 else f" ({err.strip()[:120]})"))
         for what, sql in (("a cortex table", f"INSERT INTO cortex.namespaces (design, name, position) VALUES ('{m}', 'by_feature', 8);"),
-                          ("an engine's table", f"INSERT INTO engine_mysql.tables (id, design, note) SELECT id, '{m}', 'x' FROM cortex.objects WHERE design = '{m}' LIMIT 1;")):
+                          ("an engine's table", f"INSERT INTO engine_mysql.tables (id, design, {MYSQL_TABLE}) SELECT id, '{m}', {MYSQL_TABLE_VALUES} FROM cortex.objects WHERE design = '{m}' LIMIT 1;")):
             rc, _, _ = plugin_turn(store, m, mb, sql, "notes_service", op_kind="edit", check=False)
             check(rc != 0, f"a feature's service account may not write {what}")
         rc, _, err = plugin_turn(store, m, mb, f"DELETE FROM notes.notes WHERE design = '{m}';", "notes_service", op_kind="edit", check=False)

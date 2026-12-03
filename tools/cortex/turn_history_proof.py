@@ -9,7 +9,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from sf.cortex_test_fixture import in_turn, installed, new_design, plugin_turn, turn_id  # noqa: E402
+from sf.cortex_test_fixture import MYSQL_TABLE, MYSQL_TABLE_VALUES, in_turn, installed, new_design, plugin_turn, turn_id  # noqa: E402
 
 MODEL = ("namespaces", "objects", "columns", "indexes", "index_parts", "constraints", "constraint_columns", "dependencies")
 
@@ -80,7 +80,7 @@ def main():
         plugin_turn(store, d, b, f"""
             INSERT INTO cortex.objects (design, engine, namespace, kind, name, position)
               SELECT '{d}', 'mysql', id, 'table', 'by_plugin', 1 FROM cortex.namespaces WHERE design = '{d}' AND name = 'shop';
-            INSERT INTO engine_mysql.tables (id, design, note) SELECT id, '{d}', 'the plugin''s' FROM cortex.objects WHERE design = '{d}' AND name = 'by_plugin';""",
+            INSERT INTO engine_mysql.tables (id, design, {MYSQL_TABLE}) SELECT id, '{d}', {MYSQL_TABLE_VALUES} FROM cortex.objects WHERE design = '{d}' AND name = 'by_plugin';""",
                     "engine_mysql_service")
         pt = store.value(f"SELECT id FROM cortex.turns WHERE design = '{d}' AND state = 'committed' ORDER BY seq DESC LIMIT 1")
         plugin_rows = store.value(f"SELECT count(*) FROM engine_mysql.tables WHERE design = '{d}'")
@@ -107,7 +107,7 @@ def main():
         plugin_turn(store, d, b, f"""
             INSERT INTO cortex.objects (design, engine, namespace, kind, name, position)
               SELECT '{d}', 'mysql', id, 'table', 'to_go', 2 FROM cortex.namespaces WHERE design = '{d}' AND name = 'shop';
-            INSERT INTO engine_mysql.tables (id, design, note) SELECT id, '{d}', 'goes with its design' FROM cortex.objects WHERE design = '{d}' AND name = 'to_go';""",
+            INSERT INTO engine_mysql.tables (id, design, {MYSQL_TABLE}) SELECT id, '{d}', {MYSQL_TABLE_VALUES} FROM cortex.objects WHERE design = '{d}' AND name = 'to_go';""",
                     "engine_mysql_service")
         rc, _, err = store.sql(f"BEGIN; SET ROLE cortex_service; DELETE FROM cortex.designs WHERE id = '{d}'; COMMIT;", check=False)
         left = store.value(f"SELECT (SELECT count(*) FROM cortex.designs WHERE id = '{d}') + (SELECT count(*) FROM cortex.objects WHERE design = '{d}') "

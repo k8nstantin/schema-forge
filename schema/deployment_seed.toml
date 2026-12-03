@@ -1,0 +1,12 @@
+# The seed: the only data a schema deployment keeps (tools/local/schema_update.py). Every deployment dumps what this
+# file names from the store, drops schema_forge and every role an install made, installs the schema afresh from the
+# repository, and loads what it dumped back; everything else is made anew by the install or is gone.
+#
+# designs: designs kept whole, by name (the sample schemas a person imported): the design's row and every row of it in
+#          every table that has a design column, whatever plugin made the table
+# tables:  tables kept whole, schema-qualified (rows a person or a tool wrote that the install does not write)
+#
+# Empty: the store holds no data of its own yet (the UI and the harvester do not write any); the install writes the
+# rest.
+designs = []
+tables = []

@@ -41,16 +41,18 @@ structures-first). The Rust app, the MySQL engine and the canvas that read, wrot
 install it, prove it and fill its knowledge:
 
 - **The store's schema, whole.** The `schema_forge` database in PostgreSQL 18 with pgvector: the cortex (what every
-  engine shares), `engine_mysql` (61 tables: MySQL's design and its knowledge), `knowledge`, `insight` and `ui`, 130
-  tables and 4,242 objects, every column commented in the database (checked at install), every change of a design
+  engine shares), `engine_mysql` (61 tables: MySQL's design and its knowledge), `knowledge`, `insight` and `ui`, 129
+  tables and 4,199 objects, every column commented in the database (checked at install), every change of a design
   logged and undoable (the cortex's history proof).
-- **A store that always matches the repository.** `tools/local/schema_forge_install.py` installs it, and `--upgrade`
-  brings an installed one forward, migration by migration, proven from stores each installed by an earlier release.
-  Every object (tables, columns, keys, indexes, functions, triggers, policies, grants, comments and the rows the
+- **A store that always matches the repository.** The source (`schema/`) is the schema as it is now, one file per
+  table and per function, loaded in the order `schema/schema_load_order.txt` gives; git is its only history, and there are no
+  versions and no migrations. `tools/local/schema_forge_install.py` installs it; a store never upgrades in place. Every object (tables, columns, keys, indexes, functions, triggers, policies, grants, comments and the rows the
   repository writes) is compared with a fresh install's, and `tools/local/store_drift_check.py` logs any that differs,
-  is missing or is extra. After a merge, one command brings the owner's store forward and proves it:
-  `tools/local/desktop_store_upgrade.py` (the upgrade, refused before anything changes if the server lacks pgvector;
-  then every object compared with a fresh install's and the drift check).
+  is missing or is extra. After a merge, one command deploys the schema to the owner's store, after Claude deployed it
+  to a container copy of that store: `tools/local/schema_update.py` dumps the seed (`schema/deployment_seed.toml`, the only
+  data kept), erases everything and verifies the server bare, installs the source, loads the seed back, then copies the store into a new
+  container and proves it identical to the tested copy in every way (server, parameters, locale and sorting, roles,
+  schema, objects, rows), each run logged whole (`tools/local/test_schema_update.py` proves the circle, three times).
 - **The schema designed from its two structures.** The source, MySQL itself: every catalog table of 5.7, 8.0, 8.4
   and 9.7 (360) is classed in `engines/mysql/catalog_map.toml`, and `tools/mysql/catalog_map_check.py` proves
   engine_mysql holds all of it (61 tables). The destination, the locked screens: every element of the 19 screens is
@@ -315,14 +317,11 @@ The database is **designed first and locked**, so coding agents fall into it ins
   of a turn, before and after: undo, restore and branch switch are the same for every engine, a change outside a turn
   is refused, and nobody rewrites the log.
 - **Proven, not claimed.** Every property is a tool in the repository that CI runs on every pull request, and every
-  day on main: the cortex's load, ids, dump, history, refusals and privileges; the install and its upgrade from real
-  earlier releases; every object of the installed store against the repository; each engine's round trip of every
-  object of every version through the store, identical.
-- **It grows by versions.** Each owner versions its own tables. Version 1 is frozen, and every change after it is a
-  migration, recorded in the store with its checksum; every change adds, and a rename takes two versions. Every
-  release upgrades a database of every earlier version, proven from a store each earlier release installed, and the
-  upgraded store is identical to a fresh one, object by object. A new database or feature starts from
-  [the owner template](https://k8nstantin.github.io/schema-forge/doc-owner-template.html): five table shapes, rules, migrations, proved on PostgreSQL.
+  day on main: the cortex's load, ids, history, refusals and privileges; the install; every object of the installed store
+  against the repository; each engine's round trip of every object of every version through the store, identical.
+- **One source, no migrations.** A change edits the source's files; git keeps the history. Every deployment drops the
+  store and installs the source afresh, keeping only the identified seed, first on a container copy of the owner's
+  store, then on the store, which is then copied into a new container and proved identical to the tested one.
 - **Ready to be talked to.** An `insight` layer (dependencies, annotations, embeddings) lets a person or an agent
   search and question a design through the MCP, in plain words.
 
@@ -413,9 +412,7 @@ design free.
 
 What objective 6 proved, before the code was removed (ui's tables named here were replaced on 2026-12-03 by the
 locked screens' categories): `ui`, the canvas's own state, plugs in like any plugin, its account reading every
-design and writing only its own rows, which go with their table and come back on undo. `--upgrade` brings an
-installed store forward, proven from stores installed by earlier releases (one of them reproducing the owner's own
-store, which kept an old function after an upgrade until the fix). The installed store is compared with the
+design and writing only its own rows, which go with their table and come back on undo. The installed store is compared with the
 repository object by object, at install, by `schema-forge check`, and every day in CI. A turn left open by a
 process that died is ended by the next writer, its work undone and recoverable. In a browser, the samples imported
 from MySQL 8.0 and a generated design of 2,608 objects are served by `schema-forge serve`. Every object opens with its
@@ -432,7 +429,8 @@ What is on main today is the store, installed and proven in containers, with no 
 
 ```
 python3 tools/local/schema_forge_install.py              # a store on a PostgreSQL 18 server with pgvector
-python3 tools/local/desktop_store_upgrade.py             # after a merge: upgrade, compared whole, drift-checked
+python3 tools/local/schema_update.py --test              # after a merge, Claude: deployed to a copy of the store
+python3 tools/local/schema_update.py                     # then the owner: deployed to the store, its copy compared
 python3 tools/cortex/cortex_proofs.py                    # every cortex proof, in fresh containers
 python3 tools/knowledge/knowledge_refresh_proof.py       # the knowledge harvested from MySQL 5.7 and 8.0, twice, and stored
 ```
@@ -474,9 +472,9 @@ spec, in order, and reports back before anything changes ([how it goes](https://
 
 ## Built with
 
-Today: the store is **PostgreSQL 18** with **pgvector**, and the schema is its core: plain SQL files, one per table,
-and numbered migrations ([schema/cortex](schema/cortex), [schema/knowledge](schema/knowledge),
-[schema/insight](schema/insight), [schema/ui](schema/ui), [engines/mysql](engines/mysql)), every column commented in the
+Today: the store is **PostgreSQL 18** with **pgvector**, and the schema is its core: plain SQL files, one per table
+and per function, no migrations ([schema/cortex](schema/cortex), [schema/knowledge](schema/knowledge),
+[schema/insight](schema/insight), [schema/ui](schema/ui), [schema/engine_mysql](schema/engine_mysql)), every column commented in the
 database. The tools that install, prove and fill it ([tools/](tools/)) are **Python**; every check runs in fresh
 **Docker** containers of each server (MySQL, PostgreSQL), in **GitHub Actions** on every pull request. The app comes
 back in modules, in **Rust**: the store and core, each engine, the server (**axum**), the MCP (**rmcp**) and the query

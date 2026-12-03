@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Plugs ui (schema/ui, the UI's own state, a feature) into a fresh store holding the cortex and two engines, at its
-card's version, and proves it (version 2: the locked screens' tables, ui/screen_map.toml):
+"""Proves ui (schema/ui, the UI's own state, a feature) in a store installed from the source with a second engine
+beside MySQL (the locked screens' tables, ui/screen_map.toml):
 
-  what it is      every table ui holds at its version (categories, category_members) made, each a plug in
+  what it is      a table for every file of schema/ui/tables (categories, category_members), each a plug in
                   cortex.plugin_tables, commented, logged, fenced; ui_owner (no login) owns it, ui_service (login) writes it
   its rights      ui_service reads and writes ui's rows for a design of either engine, reads the model, writes none of
                   it nor an engine's table
@@ -11,33 +11,27 @@ card's version, and proves it (version 2: the locked screens' tables, ui/screen_
                   not #rrggbb; deleting a table takes it out of its category, and undoing that turn brings every row
                   back exactly
 
-check(store, card) is what the installer runs after every install and upgrade (tools/local/schema_forge_install.py).
-
   python3 tools/ui/ui_plugin_load.py
 """
 import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from sf.cortex_test_fixture import in_turn, installed, new_design, plugin_turn, turn_id  # noqa: E402
-from sf.plugin_installer import plug_folder  # noqa: E402
-from sf.store_container import Failed  # noqa: E402
+from sf.cortex_test_fixture import MYSQL_TABLE, MYSQL_TABLE_VALUES, in_turn, installed, new_design, plugin_turn, turn_id  # noqa: E402
+from sf.source_loader import plugin  # noqa: E402
 
 MODEL = ("namespaces", "objects", "columns", "indexes", "index_parts", "constraints", "constraint_columns", "dependencies")
 
 
 def check(store, card):
-    """What the database holds of ui once it is plugged in: (findings, lines)."""
+    """What the database holds of ui against its source: (findings, lines)."""
     bad, lines = [], []
     ns = card["namespace"]
     tables = store.value(f"SELECT string_agg(relname, ' ' ORDER BY relname) FROM pg_class WHERE relnamespace = '{ns}'::regnamespace AND relkind = 'r'").split()
-    # what ui is at its card's version: its version-1 files as its migrations leave them, every one a plug
     plugs = store.value(f"SELECT coalesce(string_agg(name, ' ' ORDER BY name), '') FROM cortex.plugin_tables WHERE plugin = '{card['id']}'").split()
-    lines.append(f"tables: {len(tables)} made ({' '.join(tables)}), {len(plugs)} plugs in cortex.plugin_tables")
-    if sorted(tables) != sorted(plugs):
-        bad.append(f"tables and plugs differ: not plugs {sorted(set(tables) - set(plugs))}, plugs with no table {sorted(set(plugs) - set(tables))}")
-    if card.get("version", 1) >= 2 and sorted(tables) != ["categories", "category_members"]:
-        bad.append(f"ui at version {card['version']} holds the screens' tables, categories and category_members alone: {tables}")
+    lines.append(f"tables: {len(tables)} made ({' '.join(tables)}), {len(plugs)} plugs in cortex.plugin_tables, {len(card['tables'])} files")
+    if sorted(tables) != sorted(plugs) or sorted(tables) != card["tables"]:
+        bad.append(f"tables, plugs and files differ: tables {tables}, plugs {plugs}, files {card['tables']}")
     nocomment = store.value(f"""SELECT coalesce(string_agg(c.relname || coalesce('.' || a.attname, ''), ' '), '')
         FROM pg_class c LEFT JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
         WHERE c.relnamespace = '{ns}'::regnamespace AND c.relkind = 'r'
@@ -79,12 +73,7 @@ def main():
 
     store = installed("sf-ui-load")
     try:
-        try:
-            card = plug_folder(store, "schema/ui")
-        except Failed as e:
-            print(f"FAIL  ui does not plug in: {e}")
-            return 1
-        found, lines = check(store, card)
+        found, lines = check(store, plugin("ui"))
         for line in lines:
             print(f"  {line}")
         for f in found:
@@ -110,7 +99,7 @@ def main():
                                  "ui_service", op_kind="edit", check=False)
         ok(rc == 0, "ui_service makes a category for a PostgreSQL design too" + ("" if rc == 0 else f" ({err.strip()[:200]})"))
         for what, sql in (("a cortex table", f"INSERT INTO cortex.namespaces (design, name, position) VALUES ('{d}', 'by_ui', 9);"),
-                          ("an engine's table", f"INSERT INTO engine_mysql.tables (id, design, note) SELECT id, '{d}', 'x' FROM cortex.objects WHERE design = '{d}' LIMIT 1;")):
+                          ("an engine's table", f"INSERT INTO engine_mysql.tables (id, design, {MYSQL_TABLE}) SELECT id, '{d}', {MYSQL_TABLE_VALUES} FROM cortex.objects WHERE design = '{d}' LIMIT 1;")):
             rc, _, _ = plugin_turn(store, d, b, sql, "ui_service", op_kind="edit", check=False)
             ok(rc != 0, f"ui_service may not write {what}")
         for what, sql in (

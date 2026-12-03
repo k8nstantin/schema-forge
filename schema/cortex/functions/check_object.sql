@@ -1,8 +1,11 @@
--- cortex.check_object: what every engine refuses the same way, as an object is written: a kind its design's version
--- does not have (cortex.object_kinds since and until, compared by the versions' order) and a kind its design's flavor
--- refuses (cortex.engine_flavors refuses.kinds). What only one engine refuses is its plugin's check.
+--
+-- Name: check_object(); Type: FUNCTION; Schema: cortex; Owner: cortex_owner
+--
 
-CREATE FUNCTION cortex.check_object() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, cortex AS $$
+CREATE FUNCTION cortex.check_object() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'cortex'
+    AS $$
 DECLARE
   bad record;
 BEGIN
@@ -25,7 +28,18 @@ BEGIN
   RETURN NULL;
 END $$;
 
-CREATE CONSTRAINT TRIGGER check_object AFTER INSERT OR UPDATE OF kind ON cortex.objects
-  DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION cortex.check_object();
+
+ALTER FUNCTION cortex.check_object() OWNER TO cortex_owner;
+
+--
+-- Name: FUNCTION check_object(); Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
 
 COMMENT ON FUNCTION cortex.check_object() IS 'refuses an object of a kind its design''s version lacks or its design''s flavor refuses';
+
+--
+-- Name: FUNCTION check_object(); Type: ACL; Schema: cortex; Owner: cortex_owner
+--
+
+REVOKE ALL ON FUNCTION cortex.check_object() FROM PUBLIC;
+
