@@ -9,6 +9,45 @@
     beside its mockup before any merge. This file lists the screens; docs/canvas_perspectives.xml says what each
     perspective is for.</p>
 
+  <section title="The full design, held for internal testing">
+    <p>On 2026-12-02 the owner agreed the UI's full design: nineteen screens, drawn on the owner's large private schema.
+      The page and the data it reads are kept outside this repository, in the owner's private lab folder
+      (tools/ui/design_snapshot.py keeps a dated copy there and refuses a folder inside the repository), and are used for
+      internal testing until release. What the app ships is the public sample; the owner imports a real schema with the
+      tool itself. This section says what the design holds, in words, with no name from the private schema.</p>
+    <list>
+      <item><b>The screens:</b> 1 Home · 2 New from a source · 3 Extracting · 4 Overview · 5 Map · 6 Walk · 7 Table · 8
+        Procedure · 9 Peek · 10 Find · 11 Categories · 12 Source · 13 Build · 14 Not pulled · 15 Impact by column · 16 Edit
+        any object · 17 Super mode · 18 Impact by dimension · 19 Runtime parameters.</item>
+      <item><b>Every processing shows the engine:</b> a meshing gear train above, no labels, the turning gear lit, and a
+        black terminal with green text below, typing each actual statement as it is sent (real MySQL to a source, the
+        store's real SQL to the store, full object definitions), a check after each. The terminal keeps the whole round
+        trip and scrolls. Nothing says "cannot say yet": either the answer, or the engine at work.</item>
+      <item><b>A failure breaks the gears:</b> the failing statement is shown with a cross, the train jams, the gear
+        bursts (teeth flung off, split along a crack, the halves falling), the train stops, and the server's own error
+        types out in red under the statement. How many gears break follows how bad it is: one statement refused (for
+        example ERROR 1142) breaks one; a run that cannot go on (ERROR 1045 at sign-in, ERROR 1370 on a DROP) breaks
+        three; the server gone (ERROR 2013) breaks the whole train. Reduced motion shows the broken gear still.</item>
+      <item><b>18 · Impact, by dimension:</b> one question read as a sentence ("What happens to this if that?"), built in
+        three steps: what (an object, a collection, everything), if (change an object, upgrade or downgrade across 5.7,
+        8.0, 8.4 and 9.7 both ways, a server setting, an account, another server), how (the move). The answer comes first,
+        as large counts and one proportional bar; then rings by database and kind; then what catches them, each finding
+        with how it is known. What is still being worked out is drawn striped, with the engine running below it. A change
+        waiting in the design shows its impact graph, and its counts agree with the graph. Load, and another flavour or
+        engine (soft rules), come later.</item>
+      <item><b>19 · Runtime parameters:</b> every system variable of each version, harvested from that version's own
+        server (tools/mysql/variables_harvest.py: 5.7.44, 8.0.46, 8.4.13, 9.7.4), grouped by what it governs (the grouping
+        is ours, by name). Each shows its default, its scope, its range, and whether it changes while the server runs,
+        proven by setting it to its own value on a throwaway server, the server's answer kept as the proof; a read-only
+        one is also tried with SET PERSIST_ONLY. A value that differs between two fresh servers (its name, uuid, files
+        named after it) says so instead of posing as a default. What is new in a version, and what it dropped, is marked.
+        In super mode a value becomes editable, its impact is drawn on the schema with the same rules as screen 18, and
+        Apply runs SET GLOBAL, SET PERSIST, SET PERSIST_ONLY or the config file, as the variable allows.</item>
+      <item><b>Super mode</b> is a key combination only (no button), on every screen at once; it marks the screens with an
+        orange band and lets a change run live on the server, each one drawn before it runs.</item>
+    </list>
+  </section>
+
   <section title="The module">
     <list>
       <item><b>One folder, ui/,</b> holds all of it: the pages, their build, their proofs and their CI job. Removing the UI
