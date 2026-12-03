@@ -140,6 +140,15 @@ def restore():
         print(f"FAIL  the copy's grants are not the store's, in {len(differ)} lines (first: {differ[:4]}): the copy is not exact")
         return 1
     print(f"  the grants of every schema, relation and function, as the store holds them, entry by entry: the same ({len(store)} objects)")
+    # the roles made in the store's order: pg_dump writes a policy's roles in that order, so it must be the same
+    if os.path.exists(STORE_ROLE_ORDER):
+        want = open(STORE_ROLE_ORDER).read().split()
+        have = docker("exec", "-i", NAME, "psql", "-U", "postgres", "-d", "postgres", "-At", stdin=ROLE_ORDER).stdout.split()
+        # the container's own postgres role is made before every copied one: it is not compared
+        if [r for r in have if r != "postgres"] != [r for r in want if r != "postgres"]:
+            print(f"FAIL  the copy's roles were made in another order than the store's: store {want}, copy {have}")
+            return 1
+        print(f"  the roles made in the store's order ({len(want)})")
     counts = docker("exec", "-i", NAME, "psql", "-U", "postgres", "-d", "schema_forge", "-At",
                     stdin="SELECT (SELECT count(*) FROM pg_class WHERE relkind = 'r' AND relnamespace NOT IN ('pg_catalog'::regnamespace, 'information_schema'::regnamespace)) || ' tables, ' || (SELECT count(*) FROM cortex.designs) || ' designs';").stdout.strip()
     print(f"pass  the copy: container {NAME} on 127.0.0.1:{PORT}, {counts}; its dba password and accounts in {FOLDER}")
