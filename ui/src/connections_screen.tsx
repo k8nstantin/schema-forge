@@ -2,7 +2,7 @@
 // connections; adding one through its engine's form; its test, each of the five steps with what the server said.
 // Every field of a form is its engine's (GET /api/engines/{engine}/form): this page draws them and reads none. The
 // password is asked for here and sent once; axon keeps it in the keychain or takes an environment variable's name.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Connection, Engine, Form, Test, TestStep, get, post } from "./api";
 import { Topbar } from "./topbar";
 
@@ -196,21 +196,27 @@ export function TestConnectionScreen({ id }: { id: string }) {
   const [conn, setConn] = useState<Connection | null>(null);
   const [test, setTest] = useState<Test | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // a test is a write (it is kept): run once per page, though React's checks mount it twice in development; the page
+  // is keyed by the connection's id, so another connection is a new page
+  const started = useRef(false);
+  const mounted = useRef(true);
 
   useEffect(() => {
-    let live = true;
-    get<Connection[]>("/api/connections")
-      .then((all) => {
-        const c = all.find((x) => x.id === id) ?? null;
-        if (!live) return null;
-        setConn(c);
-        if (!c) throw new Error("no such connection");
-        return post<Test>(`/api/connections/${encodeURIComponent(id)}/test`);
-      })
-      .then((t) => live && t && setTest(t))
-      .catch((e: Error) => live && setError(e.message));
+    mounted.current = true;
+    if (!started.current) {
+      started.current = true;
+      get<Connection[]>("/api/connections")
+        .then((all) => {
+          const c = all.find((x) => x.id === id) ?? null;
+          if (mounted.current) setConn(c);
+          if (!c) throw new Error("no such connection");
+          return post<Test>(`/api/connections/${encodeURIComponent(id)}/test`);
+        })
+        .then((t) => mounted.current && setTest(t))
+        .catch((e: Error) => mounted.current && setError(e.message));
+    }
     return () => {
-      live = false;
+      mounted.current = false;
     };
   }, [id]);
 

@@ -138,6 +138,8 @@ def main():
             check(status == 400 and "exists already" in str(said), "a name taken twice is refused, said plainly", said)
             status, said = axon.call("POST", "/api/connections", {"engine": "mysql", "name": "proof-none", "values": {"host": "127.0.0.1", "user_name": "x", "tls": "off"}})
             check(status == 400, "a connection with no password and no variable is refused", said)
+            status, said = add("proof-store-secret", secret_env="SF_STORE_PASSWORD")
+            check(status == 400 and "axon's own" in str(said), "axon's own store password cannot be named as a source's", said)
             status, _ = axon.call("POST", "/api/connections", "engine=mysql&name=x", content_type="application/x-www-form-urlencoded")
             check(status == 415, "a form post is refused: JSON alone is taken", status)
             status, _ = axon.call("POST", "/api/connections", {"engine": "mysql", "name": "x"}, host="evil.example:80")

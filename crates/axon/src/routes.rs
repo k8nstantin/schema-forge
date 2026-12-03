@@ -331,6 +331,8 @@ async fn add_connection(State(s): State<AppState>, Json(c): Json<NewConnection>)
     }
     let kept = match (c.secret, c.secret_env) {
         (Some(v), None) if !v.is_empty() => engines_installed::SecretKept::Keychain(v),
+        // axon's own secrets are never handed to a source a connection points at
+        (None, Some(var)) if var.starts_with("SF_STORE") => return said(StatusCode::BAD_REQUEST, "that variable holds axon's own store password: name the variable of the source's"),
         (None, Some(var)) if is_env_name(&var) => engines_installed::SecretKept::Env(var),
         (None, Some(_)) => return said(StatusCode::BAD_REQUEST, "an environment variable's name is upper case letters, digits and _"),
         _ => return said(StatusCode::BAD_REQUEST, "a password to keep in the keychain, or the environment variable that holds it: one of the two"),

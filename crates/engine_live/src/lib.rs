@@ -104,7 +104,7 @@ impl TestResult {
     }
 }
 
-/// Fills the steps after `from` as skipped, saying which step stopped the test.
+/// Fills every step not yet run as skipped, saying which step (`stopped_at`) stopped the test.
 pub fn skip_after(steps: &mut Vec<Step>, stopped_at: &'static str) {
     for name in STEPS.iter().skip(steps.len()) {
         steps.push(Step { step: name, outcome: Outcome::Skipped, said: format!("not run: {} failed", stopped_at.replace('_', " ")) });

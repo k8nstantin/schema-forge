@@ -83,12 +83,16 @@ pub async fn save(engine: &Pool, name: &str, comment: Option<&str>, values: &Map
     )
     .await
     .map_err(|e| said_by_store(&e, name))?;
-    if let SecretKept::Keychain(value) = &kept {
-        secrets::keep(&id, "password", value)?;
+    // the keychain may wait on the person (macOS asks to allow access): off the async workers
+    let in_keychain = matches!(kept, SecretKept::Keychain(_));
+    if let SecretKept::Keychain(value) = kept {
+        let id = id.clone();
+        tokio::task::spawn_blocking(move || secrets::keep(&id, "password", &value)).await.map_err(|e| format!("the keychain: {e}"))??;
     }
     if let Err(e) = tx.commit().await {
-        if matches!(kept, SecretKept::Keychain(_)) {
-            let _ = secrets::forget(&id, "password");
+        if in_keychain {
+            let id = id.clone();
+            let _ = tokio::task::spawn_blocking(move || secrets::forget(&id, "password")).await;
         }
         return Err(format!("the store did not keep the connection: {e}"));
     }
@@ -159,6 +163,8 @@ pub async fn test(reader: &Pool, id: &str) -> Result<TestResult, String> {
         .map_err(|e| format!("the store: {e}"))?
         .ok_or("no such connection")?;
     let c = Row { host: row.get(0), port: row.get(1), socket: row.get(2), user: row.get(3), kept: row.get(4), env: row.get(5), tls: row.get(6), ca_file: row.get(7) };
+    // the store's connection goes back to the pool while the server is tested (seconds, up to the waits below)
+    drop(db);
     let mut steps = Vec::with_capacity(5);
     let mut result = TestResult { steps: vec![], source_version: None, rights: vec![] };
 
@@ -179,7 +185,11 @@ pub async fn test(reader: &Pool, id: &str) -> Result<TestResult, String> {
     // the secret, from where the app keeps it
     let secret = match (c.kept.as_str(), &c.env) {
         ("env", Some(var)) => secrets::from_env(var),
-        _ => secrets::read(id, "password"),
+        _ => {
+            // the keychain may wait on the person (macOS asks to allow access): off the async workers
+            let id = id.to_string();
+            tokio::task::spawn_blocking(move || secrets::read(&id, "password")).await.unwrap_or_else(|e| Err(format!("the keychain: {e}")))
+        }
     };
     let secret = match secret {
         Ok(s) => s,
@@ -247,7 +257,10 @@ pub async fn test(reader: &Pool, id: &str) -> Result<TestResult, String> {
         .map_err(|e| format!("the server: {e}"))?
         .unwrap_or_default();
     let major_minor: String = full.split('.').take(2).collect::<Vec<_>>().join(".");
-    let declared: Option<String> = db
+    let declared: Option<String> = reader
+        .get()
+        .await
+        .map_err(|e| format!("the store: {e}"))?
         .query_opt("SELECT name FROM cortex.engine_versions WHERE engine = $1 AND version = $2", &[&ENGINE, &major_minor])
         .await
         .map_err(|e| format!("the store: {e}"))?

@@ -54,6 +54,6 @@ function screen([place, id, sub]: string[]) {
   if (place === "schema" && id && !sub) return <SchemaScreen id={id} />;
   if (place === "connections" && !id) return <ConnectionsScreen />;
   if (place === "connections" && id === "new") return <AddConnectionScreen />;
-  if (place === "connections" && id && sub === "test") return <TestConnectionScreen id={id} />;
+  if (place === "connections" && id && sub === "test") return <TestConnectionScreen key={id} id={id} />;
   return <NotBuilt what={place === "schema" || place === "connections" ? sub ?? "" : place} />;
 }
