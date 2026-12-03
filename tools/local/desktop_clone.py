@@ -77,6 +77,21 @@ def make():
     secret_file(os.path.join(FOLDER, "clone.env"), f"PORT={PORT}\nDBA_PASSWORD={clone_pw}\n")
     shutil.copyfile(ACCOUNTS, os.path.join(FOLDER, "local-accounts.env"))
     os.chmod(os.path.join(FOLDER, "local-accounts.env"), 0o600)
+    # pg_dump writes each object's grants as statements, and replaying them can leave the entries in another order
+    # than the store's: the grants' text, object by object, compared between the store and the copy
+    acls = ("SELECT 'schema ' || nspname || ' ' || coalesce(nspacl::text, '-') FROM pg_namespace WHERE nspname NOT LIKE 'pg\\_%' AND nspname <> 'information_schema' "
+            "UNION ALL SELECT 'relation ' || c.oid::regclass::text || ' ' || coalesce(c.relacl::text, '-') FROM pg_class c "
+            "WHERE c.relnamespace NOT IN ('pg_catalog'::regnamespace, 'information_schema'::regnamespace) AND c.relkind IN ('r', 'v', 'S', 'm', 'p') "
+            "UNION ALL SELECT 'function ' || p.oid::regprocedure::text || ' ' || coalesce(p.proacl::text, '-') FROM pg_proc p "
+            "WHERE p.pronamespace NOT IN ('pg_catalog'::regnamespace, 'information_schema'::regnamespace) ORDER BY 1;")
+    store = subprocess.run([f"{BIN}/psql", "-h", "127.0.0.1", "-p", "5432", "-U", "dba", "-d", "schema_forge", "-At", "-c", acls],
+                           capture_output=True, text=True, env=env).stdout.splitlines()
+    copy = docker("exec", "-i", NAME, "psql", "-U", "postgres", "-d", "schema_forge", "-At", stdin=acls).stdout.splitlines()
+    differ = sorted(set(store) ^ set(copy))
+    if differ:
+        print(f"FAIL  the copy's grants are not the store's, in {len(differ)} lines (first: {differ[:4]}): the copy is not exact")
+        return 1
+    print(f"  the grants of every schema, relation and function, as the store holds them, entry by entry: the same ({len(store)} objects)")
     counts = docker("exec", "-i", NAME, "psql", "-U", "postgres", "-d", "schema_forge", "-At",
                     stdin="SELECT (SELECT count(*) FROM pg_class WHERE relkind = 'r' AND relnamespace NOT IN ('pg_catalog'::regnamespace, 'information_schema'::regnamespace)) || ' tables, ' || (SELECT count(*) FROM cortex.designs) || ' designs';").stdout.strip()
     print(f"pass  the copy: container {NAME} on 127.0.0.1:{PORT}, {counts}; its dba password and accounts in {FOLDER}")
