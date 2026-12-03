@@ -631,7 +631,7 @@ BEGIN
   EXECUTE format('GRANT REFERENCES ON cortex.engines, cortex.engine_versions, cortex.engine_flavors, cortex.object_kinds TO %I', p.namespace || '_owner');
   EXECUTE format('GRANT EXECUTE ON FUNCTION cortex.log_row(), cortex.designs_of(name), cortex.attach_history(text, text[]), cortex.fence(text, text[]), cortex.fit_plugin(text) TO %I',
                  p.namespace || '_owner');
-  EXECUTE format('GRANT EXECUTE ON FUNCTION cortex.register_table(text, text, text, text) TO %I', p.namespace || '_owner');
+  EXECUTE format('GRANT EXECUTE ON FUNCTION cortex.register_table(text, text, text, text), cortex.register_object_kind(text, text, text, boolean, text, text) TO %I', p.namespace || '_owner');
   EXECUTE format('GRANT EXECUTE ON FUNCTION cortex.register_global_table(text, text, text), cortex.share_globals(text) TO %I', p.namespace || '_owner');
   PERFORM cortex.open_globals(plugin);
 END $$;
@@ -643,7 +643,7 @@ ALTER FUNCTION cortex.open_to(plugin text) OWNER TO cortex_owner;
 -- Name: FUNCTION open_to(plugin text); Type: COMMENT; Schema: cortex; Owner: cortex_owner
 --
 
-COMMENT ON FUNCTION cortex.open_to(plugin text) IS 'what a plugin''s owner needs of the cortex to build on it: to see it, to reference the tables its own extend (a workspace''s connection, the engines'' declarations and every other plugin''s global table among them), and to register a table its migration adds';
+COMMENT ON FUNCTION cortex.open_to(plugin text) IS 'what a plugin''s owner needs of the cortex to build on it: to see it, to reference the tables its own extend (a workspace''s connection, the engines'' declarations and every other plugin''s global table among them), and to register a table or a kind of object its migration adds';
 
 
 --
@@ -737,6 +737,42 @@ ALTER FUNCTION cortex.register_global_table(plugin text, name text, comment text
 --
 
 COMMENT ON FUNCTION cortex.register_global_table(plugin text, name text, comment text) IS 'registers a global table a plugin''s migration adds, as a row of cortex.plugin_tables: refused unless run as the plugin''s owner for a table of its namespace it owns, and checked as plug_in checks a plugin''s tables';
+
+
+--
+-- Name: register_object_kind(text, text, text, boolean, text, text); Type: FUNCTION; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE FUNCTION cortex.register_object_kind(plugin text, kind text, name text, has_columns boolean, details text, since text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'cortex'
+    AS $$
+DECLARE
+  p cortex.plugins;
+BEGIN
+  SELECT * INTO STRICT p FROM cortex.plugins WHERE id = register_object_kind.plugin;
+  IF current_setting('role') IS DISTINCT FROM p.owner THEN
+    RAISE EXCEPTION 'register_object_kind %: run it as %, the owner of %', plugin, p.owner, p.namespace USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF p.kind <> 'engine' OR NOT EXISTS (SELECT 1 FROM cortex.engines e WHERE e.id = p.id) THEN
+    RAISE EXCEPTION 'register_object_kind %: only an engine plugin declares kinds of object', plugin USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF details IS NOT NULL AND NOT EXISTS (SELECT 1 FROM cortex.plugin_tables pt WHERE pt.plugin = p.id AND pt.name = register_object_kind.details) THEN
+    RAISE EXCEPTION 'register_object_kind %: % is not a registered table of %', plugin, details, plugin USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  INSERT INTO cortex.object_kinds (id, engine, kind, name, has_columns, details, position, since)
+  VALUES (p.id || '/' || register_object_kind.kind, p.id, register_object_kind.kind, register_object_kind.name, register_object_kind.has_columns,
+          register_object_kind.details, (SELECT coalesce(max(k.position), 0) + 1 FROM cortex.object_kinds k WHERE k.engine = p.id), register_object_kind.since);
+END $$;
+
+
+ALTER FUNCTION cortex.register_object_kind(plugin text, kind text, name text, has_columns boolean, details text, since text) OWNER TO cortex_owner;
+
+--
+-- Name: FUNCTION register_object_kind(plugin text, kind text, name text, has_columns boolean, details text, since text); Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON FUNCTION cortex.register_object_kind(plugin text, kind text, name text, has_columns boolean, details text, since text) IS 'registers a kind of object an engine plugin''s migration adds, as a row of cortex.object_kinds after the engine''s last: refused unless run as the plugin''s owner, for an engine, with a details table the plugin registered';
 
 
 --
@@ -5519,6 +5555,13 @@ REVOKE ALL ON FUNCTION cortex.plug_in(plugin text) FROM PUBLIC;
 --
 
 REVOKE ALL ON FUNCTION cortex.register_global_table(plugin text, name text, comment text) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION register_object_kind(plugin text, kind text, name text, has_columns boolean, details text, since text); Type: ACL; Schema: cortex; Owner: cortex_owner
+--
+
+REVOKE ALL ON FUNCTION cortex.register_object_kind(plugin text, kind text, name text, has_columns boolean, details text, since text) FROM PUBLIC;
 
 
 --

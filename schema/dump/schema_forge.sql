@@ -690,7 +690,7 @@ BEGIN
   EXECUTE format('GRANT REFERENCES ON cortex.engines, cortex.engine_versions, cortex.engine_flavors, cortex.object_kinds TO %I', p.namespace || '_owner');
   EXECUTE format('GRANT EXECUTE ON FUNCTION cortex.log_row(), cortex.designs_of(name), cortex.attach_history(text, text[]), cortex.fence(text, text[]), cortex.fit_plugin(text) TO %I',
                  p.namespace || '_owner');
-  EXECUTE format('GRANT EXECUTE ON FUNCTION cortex.register_table(text, text, text, text) TO %I', p.namespace || '_owner');
+  EXECUTE format('GRANT EXECUTE ON FUNCTION cortex.register_table(text, text, text, text), cortex.register_object_kind(text, text, text, boolean, text, text) TO %I', p.namespace || '_owner');
   EXECUTE format('GRANT EXECUTE ON FUNCTION cortex.register_global_table(text, text, text), cortex.share_globals(text) TO %I', p.namespace || '_owner');
   PERFORM cortex.open_globals(plugin);
 END $$;
@@ -702,7 +702,7 @@ ALTER FUNCTION cortex.open_to(plugin text) OWNER TO cortex_owner;
 -- Name: FUNCTION open_to(plugin text); Type: COMMENT; Schema: cortex; Owner: cortex_owner
 --
 
-COMMENT ON FUNCTION cortex.open_to(plugin text) IS 'what a plugin''s owner needs of the cortex to build on it: to see it, to reference the tables its own extend (a workspace''s connection, the engines'' declarations and every other plugin''s global table among them), and to register a table its migration adds';
+COMMENT ON FUNCTION cortex.open_to(plugin text) IS 'what a plugin''s owner needs of the cortex to build on it: to see it, to reference the tables its own extend (a workspace''s connection, the engines'' declarations and every other plugin''s global table among them), and to register a table or a kind of object its migration adds';
 
 
 --
@@ -796,6 +796,42 @@ ALTER FUNCTION cortex.register_global_table(plugin text, name text, comment text
 --
 
 COMMENT ON FUNCTION cortex.register_global_table(plugin text, name text, comment text) IS 'registers a global table a plugin''s migration adds, as a row of cortex.plugin_tables: refused unless run as the plugin''s owner for a table of its namespace it owns, and checked as plug_in checks a plugin''s tables';
+
+
+--
+-- Name: register_object_kind(text, text, text, boolean, text, text); Type: FUNCTION; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE FUNCTION cortex.register_object_kind(plugin text, kind text, name text, has_columns boolean, details text, since text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'cortex'
+    AS $$
+DECLARE
+  p cortex.plugins;
+BEGIN
+  SELECT * INTO STRICT p FROM cortex.plugins WHERE id = register_object_kind.plugin;
+  IF current_setting('role') IS DISTINCT FROM p.owner THEN
+    RAISE EXCEPTION 'register_object_kind %: run it as %, the owner of %', plugin, p.owner, p.namespace USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF p.kind <> 'engine' OR NOT EXISTS (SELECT 1 FROM cortex.engines e WHERE e.id = p.id) THEN
+    RAISE EXCEPTION 'register_object_kind %: only an engine plugin declares kinds of object', plugin USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF details IS NOT NULL AND NOT EXISTS (SELECT 1 FROM cortex.plugin_tables pt WHERE pt.plugin = p.id AND pt.name = register_object_kind.details) THEN
+    RAISE EXCEPTION 'register_object_kind %: % is not a registered table of %', plugin, details, plugin USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  INSERT INTO cortex.object_kinds (id, engine, kind, name, has_columns, details, position, since)
+  VALUES (p.id || '/' || register_object_kind.kind, p.id, register_object_kind.kind, register_object_kind.name, register_object_kind.has_columns,
+          register_object_kind.details, (SELECT coalesce(max(k.position), 0) + 1 FROM cortex.object_kinds k WHERE k.engine = p.id), register_object_kind.since);
+END $$;
+
+
+ALTER FUNCTION cortex.register_object_kind(plugin text, kind text, name text, has_columns boolean, details text, since text) OWNER TO cortex_owner;
+
+--
+-- Name: FUNCTION register_object_kind(plugin text, kind text, name text, has_columns boolean, details text, since text); Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON FUNCTION cortex.register_object_kind(plugin text, kind text, name text, has_columns boolean, details text, since text) IS 'registers a kind of object an engine plugin''s migration adds, as a row of cortex.object_kinds after the engine''s last: refused unless run as the plugin''s owner, for an engine, with a details table the plugin registered';
 
 
 --
@@ -4307,6 +4343,160 @@ COMMENT ON COLUMN engine_mysql.events.database_collation IS 'its database''s col
 
 
 --
+-- Name: group_replication_actions; Type: TABLE; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE TABLE engine_mysql.group_replication_actions (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    design uuid NOT NULL,
+    instance uuid NOT NULL,
+    name text NOT NULL,
+    event text NOT NULL,
+    enabled boolean NOT NULL,
+    type text NOT NULL,
+    priority smallint NOT NULL,
+    error_handling text NOT NULL,
+    CONSTRAINT group_replication_actions_error_handling_check CHECK ((error_handling = ANY (ARRAY['IGNORE'::text, 'CRITICAL'::text]))),
+    CONSTRAINT group_replication_actions_event_check CHECK ((length(event) >= 1)),
+    CONSTRAINT group_replication_actions_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT group_replication_actions_name_check CHECK ((length(name) >= 1)),
+    CONSTRAINT group_replication_actions_priority_check CHECK (((priority >= 1) AND (priority <= 100))),
+    CONSTRAINT group_replication_actions_type_check CHECK ((length(type) >= 1))
+);
+
+
+ALTER TABLE engine_mysql.group_replication_actions OWNER TO engine_mysql_owner;
+
+--
+-- Name: TABLE group_replication_actions; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON TABLE engine_mysql.group_replication_actions IS 'an action the instance takes as a group replication member at an event, as mysql.replication_group_member_actions keeps it (8.0 and later)';
+
+
+--
+-- Name: COLUMN group_replication_actions.id; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.group_replication_actions.id IS 'a UUIDv7 made with its row';
+
+
+--
+-- Name: COLUMN group_replication_actions.design; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.group_replication_actions.design IS 'the design';
+
+
+--
+-- Name: COLUMN group_replication_actions.instance; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.group_replication_actions.instance IS 'the member instance';
+
+
+--
+-- Name: COLUMN group_replication_actions.name; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.group_replication_actions.name IS 'the action, as the server names it (mysql_disable_super_read_only_if_primary)';
+
+
+--
+-- Name: COLUMN group_replication_actions.event; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.group_replication_actions.event IS 'the event it is taken at (AFTER_PRIMARY_ELECTION)';
+
+
+--
+-- Name: COLUMN group_replication_actions.enabled; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.group_replication_actions.enabled IS 'true when it is taken';
+
+
+--
+-- Name: COLUMN group_replication_actions.type; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.group_replication_actions.type IS 'its type as the server gives it (INTERNAL)';
+
+
+--
+-- Name: COLUMN group_replication_actions.priority; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.group_replication_actions.priority IS 'its order among the event''s actions, 1 to 100, the lower first';
+
+
+--
+-- Name: COLUMN group_replication_actions.error_handling; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.group_replication_actions.error_handling IS 'what a failure of it does: IGNORE, or CRITICAL (the member leaves the group)';
+
+
+--
+-- Name: histograms; Type: TABLE; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE TABLE engine_mysql.histograms (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    design uuid NOT NULL,
+    "column" uuid NOT NULL,
+    buckets integer NOT NULL,
+    auto_update boolean,
+    CONSTRAINT histograms_buckets_check CHECK (((buckets >= 1) AND (buckets <= 1024))),
+    CONSTRAINT histograms_id_check CHECK ((uuid_extract_version(id) = 7))
+);
+
+
+ALTER TABLE engine_mysql.histograms OWNER TO engine_mysql_owner;
+
+--
+-- Name: TABLE histograms; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON TABLE engine_mysql.histograms IS 'a column''s histogram as asked for (ANALYZE TABLE ... UPDATE HISTOGRAM ON column WITH n BUCKETS [AUTO UPDATE], 8.0 and later): the bucket count and how it is kept; its buckets are statistics of the data, never kept';
+
+
+--
+-- Name: COLUMN histograms.id; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.histograms.id IS 'a UUIDv7 made with its row';
+
+
+--
+-- Name: COLUMN histograms.design; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.histograms.design IS 'the design';
+
+
+--
+-- Name: COLUMN histograms."column"; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.histograms."column" IS 'the column it is of';
+
+
+--
+-- Name: COLUMN histograms.buckets; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.histograms.buckets IS 'WITH n BUCKETS (the histogram''s number-of-buckets-specified)';
+
+
+--
+-- Name: COLUMN histograms.auto_update; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.histograms.auto_update IS 'AUTO UPDATE: true; MANUAL UPDATE: false (its auto-update, 8.4 and later); NULL before 8.4, which has neither';
+
+
+--
 -- Name: index_parts; Type: TABLE; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
@@ -4442,6 +4632,93 @@ COMMENT ON COLUMN engine_mysql.indexes.flavor_options IS 'what only its flavor s
 
 
 --
+-- Name: instance_settings; Type: TABLE; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE TABLE engine_mysql.instance_settings (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    design uuid NOT NULL,
+    instance uuid NOT NULL,
+    name text NOT NULL,
+    value text,
+    how text NOT NULL,
+    config_path text,
+    attributes jsonb DEFAULT '{}'::jsonb NOT NULL,
+    CONSTRAINT instance_settings_attributes_check CHECK ((jsonb_typeof(attributes) = 'object'::text)),
+    CONSTRAINT instance_settings_check CHECK (((how = 'config_file'::text) = (config_path IS NOT NULL))),
+    CONSTRAINT instance_settings_config_path_check CHECK ((length(config_path) >= 1)),
+    CONSTRAINT instance_settings_how_check CHECK ((how = ANY (ARRAY['persist'::text, 'persist_only'::text, 'config_file'::text, 'command_line'::text, 'set_global'::text]))),
+    CONSTRAINT instance_settings_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT instance_settings_name_check CHECK ((name ~ '^[a-z][a-z0-9_]*(\.[a-z0-9_]+)?$'::text))
+);
+
+
+ALTER TABLE engine_mysql.instance_settings OWNER TO engine_mysql_owner;
+
+--
+-- Name: TABLE instance_settings; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON TABLE engine_mysql.instance_settings IS 'a system variable the instance is configured with, not left at its build''s default: its value and how it is set (SET PERSIST, SET PERSIST_ONLY, an option file, the command line, or SET GLOBAL until the next start)';
+
+
+--
+-- Name: COLUMN instance_settings.id; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.instance_settings.id IS 'a UUIDv7 made with its row';
+
+
+--
+-- Name: COLUMN instance_settings.design; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.instance_settings.design IS 'the design';
+
+
+--
+-- Name: COLUMN instance_settings.instance; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.instance_settings.instance IS 'the instance it is a setting of';
+
+
+--
+-- Name: COLUMN instance_settings.name; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.instance_settings.name IS 'the variable, as the server names it (innodb_buffer_pool_size; a component''s with its prefix, validate_password.length)';
+
+
+--
+-- Name: COLUMN instance_settings.value; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.instance_settings.value IS 'its value as the server gives it (persisted_variables.VARIABLE_VALUE, or the global value); NULL where the server gives NULL';
+
+
+--
+-- Name: COLUMN instance_settings.how; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.instance_settings.how IS 'how it is set, from performance_schema.variables_info.VARIABLE_SOURCE: persist (PERSISTED, SET PERSIST), persist_only (SET PERSIST_ONLY, taking effect at the next start), config_file (EXPLICIT), command_line (COMMAND_LINE), set_global (DYNAMIC: SET GLOBAL, lost at the next start)';
+
+
+--
+-- Name: COLUMN instance_settings.config_path; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.instance_settings.config_path IS 'the option file it is set in (variables_info.VARIABLE_PATH), exactly when it is set in one';
+
+
+--
+-- Name: COLUMN instance_settings.attributes; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.instance_settings.attributes IS 'its attributes (performance_schema.global_variable_attributes, 9.7: SET GLOBAL ... with attributes), by name; empty where it has none';
+
+
+--
 -- Name: instances; Type: TABLE; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
@@ -4523,6 +4800,128 @@ COMMENT ON COLUMN engine_mysql.instances.sql_mode IS 'the server''s default SQL 
 --
 
 COMMENT ON COLUMN engine_mysql.instances.flavor_options IS 'what only its flavor says of the server, by the keys its flavor declares';
+
+
+--
+-- Name: k_account_grants_at; Type: TABLE; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE TABLE engine_mysql.k_account_grants_at (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    subject uuid NOT NULL,
+    build uuid NOT NULL,
+    state text NOT NULL,
+    written_by uuid NOT NULL,
+    harvest uuid,
+    passage uuid,
+    superseded_by uuid,
+    grantee text,
+    on_object text,
+    privilege text,
+    grantable boolean,
+    CONSTRAINT k_account_grants_at_check CHECK (((state <> 'documented'::text) OR (passage IS NOT NULL))),
+    CONSTRAINT k_account_grants_at_check1 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
+    CONSTRAINT k_account_grants_at_check2 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
+    CONSTRAINT k_account_grants_at_check3 CHECK (((state = 'absent'::text) = (grantee IS NULL))),
+    CONSTRAINT k_account_grants_at_check4 CHECK (((state <> 'absent'::text) OR (num_nonnulls(on_object, privilege, grantable) = 0))),
+    CONSTRAINT k_account_grants_at_check5 CHECK (((state = 'absent'::text) OR (num_nonnulls(on_object, privilege, grantable) = 3))),
+    CONSTRAINT k_account_grants_at_check6 CHECK ((superseded_by IS DISTINCT FROM id)),
+    CONSTRAINT k_account_grants_at_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT k_account_grants_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text])))
+);
+
+
+ALTER TABLE engine_mysql.k_account_grants_at OWNER TO engine_mysql_owner;
+
+--
+-- Name: TABLE k_account_grants_at; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON TABLE engine_mysql.k_account_grants_at IS 'a grant a fresh server of one build holds for the accounts it ships, named grantee privilege ON object';
+
+
+--
+-- Name: COLUMN k_account_grants_at.id; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_account_grants_at.id IS 'a UUIDv7 made with its row';
+
+
+--
+-- Name: COLUMN k_account_grants_at.subject; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_account_grants_at.subject IS 'the subject it is a fact of (knowledge.subjects)';
+
+
+--
+-- Name: COLUMN k_account_grants_at.build; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_account_grants_at.build IS 'the build it is a fact of';
+
+
+--
+-- Name: COLUMN k_account_grants_at.state; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_account_grants_at.state IS 'proven: the build''s own server said so; documented: only a document says so; contradicted: a document says otherwise, the server''s value kept here; absent: a complete harvest of the build does not list it';
+
+
+--
+-- Name: COLUMN k_account_grants_at.written_by; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_account_grants_at.written_by IS 'the refresher''s stage run that wrote it';
+
+
+--
+-- Name: COLUMN k_account_grants_at.harvest; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_account_grants_at.harvest IS 'the harvest that listed it, or, when absent, the complete harvest that did not';
+
+
+--
+-- Name: COLUMN k_account_grants_at.passage; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_account_grants_at.passage IS 'the passage that documents it, or contradicts the server';
+
+
+--
+-- Name: COLUMN k_account_grants_at.superseded_by; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_account_grants_at.superseded_by IS 'the newer row that replaces it; NULL for the fact in force';
+
+
+--
+-- Name: COLUMN k_account_grants_at.grantee; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_account_grants_at.grantee IS 'the account, as the build writes it (''mysql.sys''@''localhost'')';
+
+
+--
+-- Name: COLUMN k_account_grants_at.on_object; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_account_grants_at.on_object IS 'what it is granted on: *.*, a schema.*, or a schema.table';
+
+
+--
+-- Name: COLUMN k_account_grants_at.privilege; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_account_grants_at.privilege IS 'the privilege, as the build names it (SELECT, SYSTEM_USER)';
+
+
+--
+-- Name: COLUMN k_account_grants_at.grantable; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_account_grants_at.grantable IS 'true when held WITH GRANT OPTION';
 
 
 --
@@ -4627,6 +5026,146 @@ COMMENT ON COLUMN engine_mysql.k_accounts_at.plugin IS 'its authentication plugi
 --
 
 COMMENT ON COLUMN engine_mysql.k_accounts_at.locked IS 'true when it is locked on a fresh server';
+
+
+--
+-- Name: k_builtin_routines_at; Type: TABLE; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE TABLE engine_mysql.k_builtin_routines_at (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    subject uuid NOT NULL,
+    build uuid NOT NULL,
+    state text NOT NULL,
+    written_by uuid NOT NULL,
+    harvest uuid,
+    passage uuid,
+    superseded_by uuid,
+    routine_type text,
+    returns text,
+    security text,
+    definer text,
+    data_access text,
+    deterministic boolean,
+    CONSTRAINT k_builtin_routines_at_check CHECK (((state <> 'documented'::text) OR (passage IS NOT NULL))),
+    CONSTRAINT k_builtin_routines_at_check1 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
+    CONSTRAINT k_builtin_routines_at_check2 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
+    CONSTRAINT k_builtin_routines_at_check3 CHECK (((state = 'absent'::text) = (routine_type IS NULL))),
+    CONSTRAINT k_builtin_routines_at_check4 CHECK (((state <> 'absent'::text) OR (num_nonnulls(returns, security, definer, data_access, deterministic) = 0))),
+    CONSTRAINT k_builtin_routines_at_check5 CHECK ((superseded_by IS DISTINCT FROM id)),
+    CONSTRAINT k_builtin_routines_at_data_access_check CHECK ((data_access = ANY (ARRAY['CONTAINS SQL'::text, 'NO SQL'::text, 'READS SQL DATA'::text, 'MODIFIES SQL DATA'::text]))),
+    CONSTRAINT k_builtin_routines_at_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT k_builtin_routines_at_routine_type_check CHECK ((routine_type = ANY (ARRAY['PROCEDURE'::text, 'FUNCTION'::text]))),
+    CONSTRAINT k_builtin_routines_at_security_check CHECK ((security = ANY (ARRAY['DEFINER'::text, 'INVOKER'::text]))),
+    CONSTRAINT k_builtin_routines_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text])))
+);
+
+
+ALTER TABLE engine_mysql.k_builtin_routines_at OWNER TO engine_mysql_owner;
+
+--
+-- Name: TABLE k_builtin_routines_at; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON TABLE engine_mysql.k_builtin_routines_at IS 'a procedure or function a fresh server of one build ships in sys or mysql, named schema.routine';
+
+
+--
+-- Name: COLUMN k_builtin_routines_at.id; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_builtin_routines_at.id IS 'a UUIDv7 made with its row';
+
+
+--
+-- Name: COLUMN k_builtin_routines_at.subject; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_builtin_routines_at.subject IS 'the subject it is a fact of (knowledge.subjects)';
+
+
+--
+-- Name: COLUMN k_builtin_routines_at.build; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_builtin_routines_at.build IS 'the build it is a fact of';
+
+
+--
+-- Name: COLUMN k_builtin_routines_at.state; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_builtin_routines_at.state IS 'proven: the build''s own server said so; documented: only a document says so; contradicted: a document says otherwise, the server''s value kept here; absent: a complete harvest of the build does not list it';
+
+
+--
+-- Name: COLUMN k_builtin_routines_at.written_by; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_builtin_routines_at.written_by IS 'the refresher''s stage run that wrote it';
+
+
+--
+-- Name: COLUMN k_builtin_routines_at.harvest; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_builtin_routines_at.harvest IS 'the harvest that listed it, or, when absent, the complete harvest that did not';
+
+
+--
+-- Name: COLUMN k_builtin_routines_at.passage; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_builtin_routines_at.passage IS 'the passage that documents it, or contradicts the server';
+
+
+--
+-- Name: COLUMN k_builtin_routines_at.superseded_by; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_builtin_routines_at.superseded_by IS 'the newer row that replaces it; NULL for the fact in force';
+
+
+--
+-- Name: COLUMN k_builtin_routines_at.routine_type; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_builtin_routines_at.routine_type IS 'PROCEDURE or FUNCTION';
+
+
+--
+-- Name: COLUMN k_builtin_routines_at.returns; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_builtin_routines_at.returns IS 'a function''s return type as the build gives it (DTD_IDENTIFIER); NULL for a procedure';
+
+
+--
+-- Name: COLUMN k_builtin_routines_at.security; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_builtin_routines_at.security IS 'SQL SECURITY: DEFINER or INVOKER';
+
+
+--
+-- Name: COLUMN k_builtin_routines_at.definer; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_builtin_routines_at.definer IS 'its DEFINER as the build ships it (mysql.sys@localhost)';
+
+
+--
+-- Name: COLUMN k_builtin_routines_at.data_access; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_builtin_routines_at.data_access IS 'its SQL data access as declared: CONTAINS SQL, NO SQL, READS SQL DATA or MODIFIES SQL DATA';
+
+
+--
+-- Name: COLUMN k_builtin_routines_at.deterministic; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_builtin_routines_at.deterministic IS 'true when declared DETERMINISTIC';
 
 
 --
@@ -5083,6 +5622,145 @@ COMMENT ON COLUMN engine_mysql.k_components_at.installed IS 'true when a fresh s
 
 
 --
+-- Name: k_costs_at; Type: TABLE; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE TABLE engine_mysql.k_costs_at (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    subject uuid NOT NULL,
+    build uuid NOT NULL,
+    state text NOT NULL,
+    written_by uuid NOT NULL,
+    harvest uuid,
+    passage uuid,
+    superseded_by uuid,
+    applies_to text,
+    engine_name text,
+    device_type integer,
+    cost_value text,
+    default_value text,
+    comment text,
+    CONSTRAINT k_costs_at_applies_to_check CHECK ((applies_to = ANY (ARRAY['server'::text, 'engine'::text]))),
+    CONSTRAINT k_costs_at_check CHECK (((state <> 'documented'::text) OR (passage IS NOT NULL))),
+    CONSTRAINT k_costs_at_check1 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
+    CONSTRAINT k_costs_at_check2 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
+    CONSTRAINT k_costs_at_check3 CHECK (((state = 'absent'::text) = (applies_to IS NULL))),
+    CONSTRAINT k_costs_at_check4 CHECK (((state <> 'absent'::text) OR (num_nonnulls(engine_name, device_type, cost_value, default_value, comment) = 0))),
+    CONSTRAINT k_costs_at_check5 CHECK (((applies_to = 'engine'::text) = ((engine_name IS NOT NULL) AND (device_type IS NOT NULL)))),
+    CONSTRAINT k_costs_at_check6 CHECK ((superseded_by IS DISTINCT FROM id)),
+    CONSTRAINT k_costs_at_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT k_costs_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text])))
+);
+
+
+ALTER TABLE engine_mysql.k_costs_at OWNER TO engine_mysql_owner;
+
+--
+-- Name: TABLE k_costs_at; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON TABLE engine_mysql.k_costs_at IS 'an optimizer cost constant as of one build (mysql.server_cost, mysql.engine_cost), with its value on a fresh server and its default';
+
+
+--
+-- Name: COLUMN k_costs_at.id; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_costs_at.id IS 'a UUIDv7 made with its row';
+
+
+--
+-- Name: COLUMN k_costs_at.subject; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_costs_at.subject IS 'the subject it is a fact of (knowledge.subjects)';
+
+
+--
+-- Name: COLUMN k_costs_at.build; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_costs_at.build IS 'the build it is a fact of';
+
+
+--
+-- Name: COLUMN k_costs_at.state; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_costs_at.state IS 'proven: the build''s own server said so; documented: only a document says so; contradicted: a document says otherwise, the server''s value kept here; absent: a complete harvest of the build does not list it';
+
+
+--
+-- Name: COLUMN k_costs_at.written_by; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_costs_at.written_by IS 'the refresher''s stage run that wrote it';
+
+
+--
+-- Name: COLUMN k_costs_at.harvest; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_costs_at.harvest IS 'the harvest that listed it, or, when absent, the complete harvest that did not';
+
+
+--
+-- Name: COLUMN k_costs_at.passage; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_costs_at.passage IS 'the passage that documents it, or contradicts the server';
+
+
+--
+-- Name: COLUMN k_costs_at.superseded_by; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_costs_at.superseded_by IS 'the newer row that replaces it; NULL for the fact in force';
+
+
+--
+-- Name: COLUMN k_costs_at.applies_to; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_costs_at.applies_to IS 'server (mysql.server_cost) or engine (mysql.engine_cost); the subject is its cost_name';
+
+
+--
+-- Name: COLUMN k_costs_at.engine_name; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_costs_at.engine_name IS 'an engine cost''s engine_name (default for every engine); NULL for a server cost';
+
+
+--
+-- Name: COLUMN k_costs_at.device_type; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_costs_at.device_type IS 'an engine cost''s device_type; NULL for a server cost';
+
+
+--
+-- Name: COLUMN k_costs_at.cost_value; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_costs_at.cost_value IS 'cost_value on a fresh server, as it prints; NULL where the build uses its default';
+
+
+--
+-- Name: COLUMN k_costs_at.default_value; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_costs_at.default_value IS 'default_value as it prints (8.0 and later); NULL where the build does not show it';
+
+
+--
+-- Name: COLUMN k_costs_at.comment; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_costs_at.comment IS 'its comment on a fresh server; NULL where none';
+
+
+--
 -- Name: k_errors_at; Type: TABLE; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
@@ -5302,6 +5980,264 @@ COMMENT ON COLUMN engine_mysql.k_functions_at.probe_run IS 'the probe run that c
 
 
 --
+-- Name: k_help_topics_at; Type: TABLE; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE TABLE engine_mysql.k_help_topics_at (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    subject uuid NOT NULL,
+    build uuid NOT NULL,
+    state text NOT NULL,
+    written_by uuid NOT NULL,
+    harvest uuid,
+    passage uuid,
+    superseded_by uuid,
+    category text,
+    parent_category text,
+    description text,
+    example text,
+    url text,
+    keywords text[],
+    CONSTRAINT k_help_topics_at_check CHECK (((state <> 'documented'::text) OR (passage IS NOT NULL))),
+    CONSTRAINT k_help_topics_at_check1 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
+    CONSTRAINT k_help_topics_at_check2 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
+    CONSTRAINT k_help_topics_at_check3 CHECK (((state = 'absent'::text) = (category IS NULL))),
+    CONSTRAINT k_help_topics_at_check4 CHECK (((state <> 'absent'::text) OR (num_nonnulls(parent_category, description, example, url, keywords) = 0))),
+    CONSTRAINT k_help_topics_at_check5 CHECK ((superseded_by IS DISTINCT FROM id)),
+    CONSTRAINT k_help_topics_at_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT k_help_topics_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text])))
+);
+
+
+ALTER TABLE engine_mysql.k_help_topics_at OWNER TO engine_mysql_owner;
+
+--
+-- Name: TABLE k_help_topics_at; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON TABLE engine_mysql.k_help_topics_at IS 'a topic of the server''s own help as of one build: its category, text, example, manual page and keywords, exactly as the build ships them';
+
+
+--
+-- Name: COLUMN k_help_topics_at.id; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_help_topics_at.id IS 'a UUIDv7 made with its row';
+
+
+--
+-- Name: COLUMN k_help_topics_at.subject; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_help_topics_at.subject IS 'the subject it is a fact of (knowledge.subjects)';
+
+
+--
+-- Name: COLUMN k_help_topics_at.build; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_help_topics_at.build IS 'the build it is a fact of';
+
+
+--
+-- Name: COLUMN k_help_topics_at.state; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_help_topics_at.state IS 'proven: the build''s own server said so; documented: only a document says so; contradicted: a document says otherwise, the server''s value kept here; absent: a complete harvest of the build does not list it';
+
+
+--
+-- Name: COLUMN k_help_topics_at.written_by; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_help_topics_at.written_by IS 'the refresher''s stage run that wrote it';
+
+
+--
+-- Name: COLUMN k_help_topics_at.harvest; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_help_topics_at.harvest IS 'the harvest that listed it, or, when absent, the complete harvest that did not';
+
+
+--
+-- Name: COLUMN k_help_topics_at.passage; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_help_topics_at.passage IS 'the passage that documents it, or contradicts the server';
+
+
+--
+-- Name: COLUMN k_help_topics_at.superseded_by; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_help_topics_at.superseded_by IS 'the newer row that replaces it; NULL for the fact in force';
+
+
+--
+-- Name: COLUMN k_help_topics_at.category; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_help_topics_at.category IS 'its help category, as the build names it (mysql.help_category.name)';
+
+
+--
+-- Name: COLUMN k_help_topics_at.parent_category; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_help_topics_at.parent_category IS 'its category''s parent category; NULL at the top';
+
+
+--
+-- Name: COLUMN k_help_topics_at.description; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_help_topics_at.description IS 'its text, its syntax and what it does, exactly as the build ships it';
+
+
+--
+-- Name: COLUMN k_help_topics_at.example; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_help_topics_at.example IS 'its example, exactly as the build ships it; empty where it has none';
+
+
+--
+-- Name: COLUMN k_help_topics_at.url; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_help_topics_at.url IS 'the manual page it points to, as the build gives it';
+
+
+--
+-- Name: COLUMN k_help_topics_at.keywords; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_help_topics_at.keywords IS 'the help keywords that find it (mysql.help_relation), sorted';
+
+
+--
+-- Name: k_innodb_metrics_at; Type: TABLE; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE TABLE engine_mysql.k_innodb_metrics_at (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    subject uuid NOT NULL,
+    build uuid NOT NULL,
+    state text NOT NULL,
+    written_by uuid NOT NULL,
+    harvest uuid,
+    passage uuid,
+    superseded_by uuid,
+    subsystem text,
+    metric_type text,
+    description text,
+    enabled boolean,
+    CONSTRAINT k_innodb_metrics_at_check CHECK (((state <> 'documented'::text) OR (passage IS NOT NULL))),
+    CONSTRAINT k_innodb_metrics_at_check1 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
+    CONSTRAINT k_innodb_metrics_at_check2 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
+    CONSTRAINT k_innodb_metrics_at_check3 CHECK (((state = 'absent'::text) = (subsystem IS NULL))),
+    CONSTRAINT k_innodb_metrics_at_check4 CHECK (((state <> 'absent'::text) OR (num_nonnulls(metric_type, description, enabled) = 0))),
+    CONSTRAINT k_innodb_metrics_at_check5 CHECK ((superseded_by IS DISTINCT FROM id)),
+    CONSTRAINT k_innodb_metrics_at_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT k_innodb_metrics_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text])))
+);
+
+
+ALTER TABLE engine_mysql.k_innodb_metrics_at OWNER TO engine_mysql_owner;
+
+--
+-- Name: TABLE k_innodb_metrics_at; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON TABLE engine_mysql.k_innodb_metrics_at IS 'an InnoDB metric as of one build (INFORMATION_SCHEMA.INNODB_METRICS), with whether a fresh server has it enabled; its counts are live, never kept';
+
+
+--
+-- Name: COLUMN k_innodb_metrics_at.id; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_innodb_metrics_at.id IS 'a UUIDv7 made with its row';
+
+
+--
+-- Name: COLUMN k_innodb_metrics_at.subject; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_innodb_metrics_at.subject IS 'the subject it is a fact of (knowledge.subjects)';
+
+
+--
+-- Name: COLUMN k_innodb_metrics_at.build; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_innodb_metrics_at.build IS 'the build it is a fact of';
+
+
+--
+-- Name: COLUMN k_innodb_metrics_at.state; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_innodb_metrics_at.state IS 'proven: the build''s own server said so; documented: only a document says so; contradicted: a document says otherwise, the server''s value kept here; absent: a complete harvest of the build does not list it';
+
+
+--
+-- Name: COLUMN k_innodb_metrics_at.written_by; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_innodb_metrics_at.written_by IS 'the refresher''s stage run that wrote it';
+
+
+--
+-- Name: COLUMN k_innodb_metrics_at.harvest; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_innodb_metrics_at.harvest IS 'the harvest that listed it, or, when absent, the complete harvest that did not';
+
+
+--
+-- Name: COLUMN k_innodb_metrics_at.passage; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_innodb_metrics_at.passage IS 'the passage that documents it, or contradicts the server';
+
+
+--
+-- Name: COLUMN k_innodb_metrics_at.superseded_by; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_innodb_metrics_at.superseded_by IS 'the newer row that replaces it; NULL for the fact in force';
+
+
+--
+-- Name: COLUMN k_innodb_metrics_at.subsystem; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_innodb_metrics_at.subsystem IS 'the part of InnoDB it counts (SUBSYSTEM)';
+
+
+--
+-- Name: COLUMN k_innodb_metrics_at.metric_type; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_innodb_metrics_at.metric_type IS 'its TYPE: counter, value, status_counter, set_owner or set_member';
+
+
+--
+-- Name: COLUMN k_innodb_metrics_at.description; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_innodb_metrics_at.description IS 'what it counts, as the build words it (COMMENT)';
+
+
+--
+-- Name: COLUMN k_innodb_metrics_at.enabled; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_innodb_metrics_at.enabled IS 'true when a fresh server of the build has it enabled (STATUS)';
+
+
+--
 -- Name: k_keywords_at; Type: TABLE; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
@@ -5332,7 +6268,7 @@ ALTER TABLE engine_mysql.k_keywords_at OWNER TO engine_mysql_owner;
 -- Name: TABLE k_keywords_at; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-COMMENT ON TABLE engine_mysql.k_keywords_at IS 'a word as of one build, reserved or not: from INFORMATION_SCHEMA.KEYWORDS on 8.0 and later, from a probe on 5.7';
+COMMENT ON TABLE engine_mysql.k_keywords_at IS 'a word as of one build, reserved or not: from INFORMATION_SCHEMA.KEYWORDS on 8.0 and later; 5.7 has no such table and its probe is not built';
 
 
 --
@@ -5527,6 +6463,102 @@ COMMENT ON COLUMN engine_mysql.k_limits_at.at_limit_run IS 'the probe run at the
 --
 
 COMMENT ON COLUMN engine_mysql.k_limits_at.past_limit_run IS 'the probe run one past it, which the server refuses: together the proof of the limit';
+
+
+--
+-- Name: k_optimizer_switches_at; Type: TABLE; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE TABLE engine_mysql.k_optimizer_switches_at (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    subject uuid NOT NULL,
+    build uuid NOT NULL,
+    state text NOT NULL,
+    written_by uuid NOT NULL,
+    harvest uuid,
+    passage uuid,
+    superseded_by uuid,
+    default_on boolean,
+    CONSTRAINT k_optimizer_switches_at_check CHECK (((state <> 'documented'::text) OR (passage IS NOT NULL))),
+    CONSTRAINT k_optimizer_switches_at_check1 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
+    CONSTRAINT k_optimizer_switches_at_check2 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
+    CONSTRAINT k_optimizer_switches_at_check3 CHECK (((state = 'absent'::text) = (default_on IS NULL))),
+    CONSTRAINT k_optimizer_switches_at_check4 CHECK ((superseded_by IS DISTINCT FROM id)),
+    CONSTRAINT k_optimizer_switches_at_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT k_optimizer_switches_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text])))
+);
+
+
+ALTER TABLE engine_mysql.k_optimizer_switches_at OWNER TO engine_mysql_owner;
+
+--
+-- Name: TABLE k_optimizer_switches_at; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON TABLE engine_mysql.k_optimizer_switches_at IS 'a flag of optimizer_switch as of one build, on or off on a fresh server';
+
+
+--
+-- Name: COLUMN k_optimizer_switches_at.id; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_optimizer_switches_at.id IS 'a UUIDv7 made with its row';
+
+
+--
+-- Name: COLUMN k_optimizer_switches_at.subject; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_optimizer_switches_at.subject IS 'the subject it is a fact of (knowledge.subjects)';
+
+
+--
+-- Name: COLUMN k_optimizer_switches_at.build; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_optimizer_switches_at.build IS 'the build it is a fact of';
+
+
+--
+-- Name: COLUMN k_optimizer_switches_at.state; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_optimizer_switches_at.state IS 'proven: the build''s own server said so; documented: only a document says so; contradicted: a document says otherwise, the server''s value kept here; absent: a complete harvest of the build does not list it';
+
+
+--
+-- Name: COLUMN k_optimizer_switches_at.written_by; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_optimizer_switches_at.written_by IS 'the refresher''s stage run that wrote it';
+
+
+--
+-- Name: COLUMN k_optimizer_switches_at.harvest; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_optimizer_switches_at.harvest IS 'the harvest that listed it, or, when absent, the complete harvest that did not';
+
+
+--
+-- Name: COLUMN k_optimizer_switches_at.passage; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_optimizer_switches_at.passage IS 'the passage that documents it, or contradicts the server';
+
+
+--
+-- Name: COLUMN k_optimizer_switches_at.superseded_by; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_optimizer_switches_at.superseded_by IS 'the newer row that replaces it; NULL for the fact in force';
+
+
+--
+-- Name: COLUMN k_optimizer_switches_at.default_on; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_optimizer_switches_at.default_on IS 'true when the flag is on in a fresh server''s @@GLOBAL.optimizer_switch';
 
 
 --
@@ -5779,6 +6811,357 @@ COMMENT ON COLUMN engine_mysql.k_privileges_at.dynamic IS 'true for a dynamic pr
 
 
 --
+-- Name: k_ps_setup_at; Type: TABLE; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE TABLE engine_mysql.k_ps_setup_at (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    subject uuid NOT NULL,
+    build uuid NOT NULL,
+    state text NOT NULL,
+    written_by uuid NOT NULL,
+    harvest uuid,
+    passage uuid,
+    superseded_by uuid,
+    setup text,
+    enabled boolean,
+    timed boolean,
+    history boolean,
+    properties text,
+    flags text,
+    volatility integer,
+    documentation text,
+    level text,
+    frequency integer,
+    meter text,
+    metric_type text,
+    num_type text,
+    unit text,
+    description text,
+    timer_name text,
+    CONSTRAINT k_ps_setup_at_check CHECK (((state <> 'documented'::text) OR (passage IS NOT NULL))),
+    CONSTRAINT k_ps_setup_at_check1 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
+    CONSTRAINT k_ps_setup_at_check2 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
+    CONSTRAINT k_ps_setup_at_check3 CHECK (((state = 'absent'::text) = (setup IS NULL))),
+    CONSTRAINT k_ps_setup_at_check4 CHECK (((state <> 'absent'::text) OR (num_nonnulls(enabled, timed, history, properties, flags, volatility, documentation, level, frequency, meter, metric_type, num_type, unit, description, timer_name) = 0))),
+    CONSTRAINT k_ps_setup_at_check5 CHECK ((superseded_by IS DISTINCT FROM id)),
+    CONSTRAINT k_ps_setup_at_frequency_check CHECK ((frequency >= 0)),
+    CONSTRAINT k_ps_setup_at_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT k_ps_setup_at_level_check CHECK ((level = ANY (ARRAY['none'::text, 'error'::text, 'warn'::text, 'info'::text, 'debug'::text]))),
+    CONSTRAINT k_ps_setup_at_num_type_check CHECK ((num_type = ANY (ARRAY['INTEGER'::text, 'DOUBLE'::text]))),
+    CONSTRAINT k_ps_setup_at_setup_check CHECK ((setup = ANY (ARRAY['instrument'::text, 'consumer'::text, 'thread'::text, 'logger'::text, 'meter'::text, 'metric'::text, 'actor'::text, 'object'::text, 'timer'::text]))),
+    CONSTRAINT k_ps_setup_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text])))
+);
+
+
+ALTER TABLE engine_mysql.k_ps_setup_at OWNER TO engine_mysql_owner;
+
+--
+-- Name: TABLE k_ps_setup_at; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON TABLE engine_mysql.k_ps_setup_at IS 'a performance_schema setup entry as of one build (instrument, consumer, thread, logger, meter, metric, actor, object, timer), as a fresh server has it';
+
+
+--
+-- Name: COLUMN k_ps_setup_at.id; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_ps_setup_at.id IS 'a UUIDv7 made with its row';
+
+
+--
+-- Name: COLUMN k_ps_setup_at.subject; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_ps_setup_at.subject IS 'the subject it is a fact of (knowledge.subjects)';
+
+
+--
+-- Name: COLUMN k_ps_setup_at.build; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_ps_setup_at.build IS 'the build it is a fact of';
+
+
+--
+-- Name: COLUMN k_ps_setup_at.state; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_ps_setup_at.state IS 'proven: the build''s own server said so; documented: only a document says so; contradicted: a document says otherwise, the server''s value kept here; absent: a complete harvest of the build does not list it';
+
+
+--
+-- Name: COLUMN k_ps_setup_at.written_by; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_ps_setup_at.written_by IS 'the refresher''s stage run that wrote it';
+
+
+--
+-- Name: COLUMN k_ps_setup_at.harvest; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_ps_setup_at.harvest IS 'the harvest that listed it, or, when absent, the complete harvest that did not';
+
+
+--
+-- Name: COLUMN k_ps_setup_at.passage; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_ps_setup_at.passage IS 'the passage that documents it, or contradicts the server';
+
+
+--
+-- Name: COLUMN k_ps_setup_at.superseded_by; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_ps_setup_at.superseded_by IS 'the newer row that replaces it; NULL for the fact in force';
+
+
+--
+-- Name: COLUMN k_ps_setup_at.setup; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_ps_setup_at.setup IS 'which setup table it is of: instrument (setup_instruments), consumer, thread, logger, meter, metric (8.4 and later), actor, object, timer (5.7); the subject is named "<setup> <its name>" (instrument wait/io/file/sql/binlog)';
+
+
+--
+-- Name: COLUMN k_ps_setup_at.enabled; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_ps_setup_at.enabled IS 'ENABLED on a fresh server; NULL where the setup has none (a logger, a metric, a timer)';
+
+
+--
+-- Name: COLUMN k_ps_setup_at.timed; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_ps_setup_at.timed IS 'TIMED on a fresh server (an instrument, an object); NULL where the build gives none';
+
+
+--
+-- Name: COLUMN k_ps_setup_at.history; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_ps_setup_at.history IS 'HISTORY on a fresh server (a thread, an actor)';
+
+
+--
+-- Name: COLUMN k_ps_setup_at.properties; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_ps_setup_at.properties IS 'PROPERTIES as the build lists them (an instrument, a thread; 8.0 and later)';
+
+
+--
+-- Name: COLUMN k_ps_setup_at.flags; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_ps_setup_at.flags IS 'FLAGS as the build lists them (an instrument; 8.0 and later)';
+
+
+--
+-- Name: COLUMN k_ps_setup_at.volatility; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_ps_setup_at.volatility IS 'VOLATILITY (an instrument, a thread; 8.0 and later)';
+
+
+--
+-- Name: COLUMN k_ps_setup_at.documentation; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_ps_setup_at.documentation IS 'what it measures, as the build documents it (an instrument, a thread; 8.0 and later); NULL where none';
+
+
+--
+-- Name: COLUMN k_ps_setup_at.level; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_ps_setup_at.level IS 'a logger''s LEVEL on a fresh server (8.4 and later)';
+
+
+--
+-- Name: COLUMN k_ps_setup_at.frequency; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_ps_setup_at.frequency IS 'a meter''s FREQUENCY in seconds (8.4 and later)';
+
+
+--
+-- Name: COLUMN k_ps_setup_at.meter; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_ps_setup_at.meter IS 'a metric''s meter (8.4 and later)';
+
+
+--
+-- Name: COLUMN k_ps_setup_at.metric_type; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_ps_setup_at.metric_type IS 'a metric''s METRIC_TYPE as the build gives it (8.4 and later)';
+
+
+--
+-- Name: COLUMN k_ps_setup_at.num_type; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_ps_setup_at.num_type IS 'a metric''s NUM_TYPE: INTEGER or DOUBLE (8.4 and later)';
+
+
+--
+-- Name: COLUMN k_ps_setup_at.unit; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_ps_setup_at.unit IS 'a metric''s UNIT, as the build gives it (8.4 and later)';
+
+
+--
+-- Name: COLUMN k_ps_setup_at.description; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_ps_setup_at.description IS 'a logger''s, meter''s or metric''s DESCRIPTION (8.4 and later)';
+
+
+--
+-- Name: COLUMN k_ps_setup_at.timer_name; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_ps_setup_at.timer_name IS 'a timer''s TIMER_NAME on a fresh server (5.7''s setup_timers)';
+
+
+--
+-- Name: k_spatial_systems_at; Type: TABLE; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE TABLE engine_mysql.k_spatial_systems_at (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    subject uuid NOT NULL,
+    build uuid NOT NULL,
+    state text NOT NULL,
+    written_by uuid NOT NULL,
+    harvest uuid,
+    passage uuid,
+    superseded_by uuid,
+    srs_name text,
+    organization text,
+    organization_id bigint,
+    definition text,
+    description text,
+    CONSTRAINT k_spatial_systems_at_check CHECK (((state <> 'documented'::text) OR (passage IS NOT NULL))),
+    CONSTRAINT k_spatial_systems_at_check1 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
+    CONSTRAINT k_spatial_systems_at_check2 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
+    CONSTRAINT k_spatial_systems_at_check3 CHECK (((state = 'absent'::text) = (srs_name IS NULL))),
+    CONSTRAINT k_spatial_systems_at_check4 CHECK (((state <> 'absent'::text) OR (num_nonnulls(organization, organization_id, definition, description) = 0))),
+    CONSTRAINT k_spatial_systems_at_check5 CHECK ((superseded_by IS DISTINCT FROM id)),
+    CONSTRAINT k_spatial_systems_at_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT k_spatial_systems_at_organization_id_check CHECK ((organization_id >= 0)),
+    CONSTRAINT k_spatial_systems_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text])))
+);
+
+
+ALTER TABLE engine_mysql.k_spatial_systems_at OWNER TO engine_mysql_owner;
+
+--
+-- Name: TABLE k_spatial_systems_at; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON TABLE engine_mysql.k_spatial_systems_at IS 'a spatial reference system the build ships (8.0 and later), named by its SRID';
+
+
+--
+-- Name: COLUMN k_spatial_systems_at.id; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_spatial_systems_at.id IS 'a UUIDv7 made with its row';
+
+
+--
+-- Name: COLUMN k_spatial_systems_at.subject; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_spatial_systems_at.subject IS 'the subject it is a fact of (knowledge.subjects)';
+
+
+--
+-- Name: COLUMN k_spatial_systems_at.build; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_spatial_systems_at.build IS 'the build it is a fact of';
+
+
+--
+-- Name: COLUMN k_spatial_systems_at.state; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_spatial_systems_at.state IS 'proven: the build''s own server said so; documented: only a document says so; contradicted: a document says otherwise, the server''s value kept here; absent: a complete harvest of the build does not list it';
+
+
+--
+-- Name: COLUMN k_spatial_systems_at.written_by; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_spatial_systems_at.written_by IS 'the refresher''s stage run that wrote it';
+
+
+--
+-- Name: COLUMN k_spatial_systems_at.harvest; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_spatial_systems_at.harvest IS 'the harvest that listed it, or, when absent, the complete harvest that did not';
+
+
+--
+-- Name: COLUMN k_spatial_systems_at.passage; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_spatial_systems_at.passage IS 'the passage that documents it, or contradicts the server';
+
+
+--
+-- Name: COLUMN k_spatial_systems_at.superseded_by; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_spatial_systems_at.superseded_by IS 'the newer row that replaces it; NULL for the fact in force';
+
+
+--
+-- Name: COLUMN k_spatial_systems_at.srs_name; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_spatial_systems_at.srs_name IS 'SRS_NAME as the build gives it; the subject is its SRS_ID';
+
+
+--
+-- Name: COLUMN k_spatial_systems_at.organization; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_spatial_systems_at.organization IS 'ORGANIZATION that defines it (EPSG); NULL where none';
+
+
+--
+-- Name: COLUMN k_spatial_systems_at.organization_id; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_spatial_systems_at.organization_id IS 'ORGANIZATION_COORDSYS_ID; NULL where none';
+
+
+--
+-- Name: COLUMN k_spatial_systems_at.definition; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_spatial_systems_at.definition IS 'DEFINITION, exactly as the build gives it';
+
+
+--
+-- Name: COLUMN k_spatial_systems_at.description; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_spatial_systems_at.description IS 'DESCRIPTION; NULL where none';
+
+
+--
 -- Name: k_sql_mode_flags_at; Type: TABLE; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
@@ -5883,6 +7266,128 @@ COMMENT ON COLUMN engine_mysql.k_sql_mode_flags_at.probe_run IS 'the probe run t
 
 
 --
+-- Name: k_startup_options_at; Type: TABLE; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE TABLE engine_mysql.k_startup_options_at (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    subject uuid NOT NULL,
+    build uuid NOT NULL,
+    state text NOT NULL,
+    written_by uuid NOT NULL,
+    harvest uuid,
+    passage uuid,
+    superseded_by uuid,
+    argument text,
+    default_value text,
+    description text,
+    is_variable boolean,
+    CONSTRAINT k_startup_options_at_argument_check CHECK ((argument = ANY (ARRAY['none'::text, 'number'::text, 'name'::text]))),
+    CONSTRAINT k_startup_options_at_check CHECK (((state <> 'documented'::text) OR (passage IS NOT NULL))),
+    CONSTRAINT k_startup_options_at_check1 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
+    CONSTRAINT k_startup_options_at_check2 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
+    CONSTRAINT k_startup_options_at_check3 CHECK (((state = 'absent'::text) = (argument IS NULL))),
+    CONSTRAINT k_startup_options_at_check4 CHECK (((state <> 'absent'::text) OR (num_nonnulls(default_value, description, is_variable) = 0))),
+    CONSTRAINT k_startup_options_at_check5 CHECK ((superseded_by IS DISTINCT FROM id)),
+    CONSTRAINT k_startup_options_at_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT k_startup_options_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text])))
+);
+
+
+ALTER TABLE engine_mysql.k_startup_options_at OWNER TO engine_mysql_owner;
+
+--
+-- Name: TABLE k_startup_options_at; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON TABLE engine_mysql.k_startup_options_at IS 'a command-line option of one build''s server (mysqld --verbose --help), what it takes and its default';
+
+
+--
+-- Name: COLUMN k_startup_options_at.id; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_startup_options_at.id IS 'a UUIDv7 made with its row';
+
+
+--
+-- Name: COLUMN k_startup_options_at.subject; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_startup_options_at.subject IS 'the subject it is a fact of (knowledge.subjects)';
+
+
+--
+-- Name: COLUMN k_startup_options_at.build; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_startup_options_at.build IS 'the build it is a fact of';
+
+
+--
+-- Name: COLUMN k_startup_options_at.state; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_startup_options_at.state IS 'proven: the build''s own server said so; documented: only a document says so; contradicted: a document says otherwise, the server''s value kept here; absent: a complete harvest of the build does not list it';
+
+
+--
+-- Name: COLUMN k_startup_options_at.written_by; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_startup_options_at.written_by IS 'the refresher''s stage run that wrote it';
+
+
+--
+-- Name: COLUMN k_startup_options_at.harvest; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_startup_options_at.harvest IS 'the harvest that listed it, or, when absent, the complete harvest that did not';
+
+
+--
+-- Name: COLUMN k_startup_options_at.passage; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_startup_options_at.passage IS 'the passage that documents it, or contradicts the server';
+
+
+--
+-- Name: COLUMN k_startup_options_at.superseded_by; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_startup_options_at.superseded_by IS 'the newer row that replaces it; NULL for the fact in force';
+
+
+--
+-- Name: COLUMN k_startup_options_at.argument; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_startup_options_at.argument IS 'what it takes: none (a switch), number (--name=#) or name (--name=name); the subject is its name as mysqld writes it (admin-port)';
+
+
+--
+-- Name: COLUMN k_startup_options_at.default_value; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_startup_options_at.default_value IS 'its value after reading options on a fresh server, as mysqld prints it; NULL where it prints (No default value)';
+
+
+--
+-- Name: COLUMN k_startup_options_at.description; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_startup_options_at.description IS 'what it does, as mysqld words it';
+
+
+--
+-- Name: COLUMN k_startup_options_at.is_variable; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_startup_options_at.is_variable IS 'true when the build also has it as a system variable (its dashes read as underscores)';
+
+
+--
 -- Name: k_status_variables_at; Type: TABLE; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
@@ -5977,6 +7482,102 @@ COMMENT ON COLUMN engine_mysql.k_status_variables_at.superseded_by IS 'the newer
 --
 
 COMMENT ON COLUMN engine_mysql.k_status_variables_at.scope IS 'global, session or both, as SHOW GLOBAL STATUS and SHOW SESSION STATUS list it';
+
+
+--
+-- Name: k_stopwords_at; Type: TABLE; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE TABLE engine_mysql.k_stopwords_at (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    subject uuid NOT NULL,
+    build uuid NOT NULL,
+    state text NOT NULL,
+    written_by uuid NOT NULL,
+    harvest uuid,
+    passage uuid,
+    superseded_by uuid,
+    in_default boolean,
+    CONSTRAINT k_stopwords_at_check CHECK (((state <> 'documented'::text) OR (passage IS NOT NULL))),
+    CONSTRAINT k_stopwords_at_check1 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
+    CONSTRAINT k_stopwords_at_check2 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
+    CONSTRAINT k_stopwords_at_check3 CHECK (((state = 'absent'::text) = (in_default IS NULL))),
+    CONSTRAINT k_stopwords_at_check4 CHECK ((superseded_by IS DISTINCT FROM id)),
+    CONSTRAINT k_stopwords_at_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT k_stopwords_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text])))
+);
+
+
+ALTER TABLE engine_mysql.k_stopwords_at OWNER TO engine_mysql_owner;
+
+--
+-- Name: TABLE k_stopwords_at; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON TABLE engine_mysql.k_stopwords_at IS 'a word of InnoDB''s default full-text stopword list as of one build';
+
+
+--
+-- Name: COLUMN k_stopwords_at.id; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_stopwords_at.id IS 'a UUIDv7 made with its row';
+
+
+--
+-- Name: COLUMN k_stopwords_at.subject; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_stopwords_at.subject IS 'the subject it is a fact of (knowledge.subjects)';
+
+
+--
+-- Name: COLUMN k_stopwords_at.build; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_stopwords_at.build IS 'the build it is a fact of';
+
+
+--
+-- Name: COLUMN k_stopwords_at.state; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_stopwords_at.state IS 'proven: the build''s own server said so; documented: only a document says so; contradicted: a document says otherwise, the server''s value kept here; absent: a complete harvest of the build does not list it';
+
+
+--
+-- Name: COLUMN k_stopwords_at.written_by; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_stopwords_at.written_by IS 'the refresher''s stage run that wrote it';
+
+
+--
+-- Name: COLUMN k_stopwords_at.harvest; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_stopwords_at.harvest IS 'the harvest that listed it, or, when absent, the complete harvest that did not';
+
+
+--
+-- Name: COLUMN k_stopwords_at.passage; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_stopwords_at.passage IS 'the passage that documents it, or contradicts the server';
+
+
+--
+-- Name: COLUMN k_stopwords_at.superseded_by; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_stopwords_at.superseded_by IS 'the newer row that replaces it; NULL for the fact in force';
+
+
+--
+-- Name: COLUMN k_stopwords_at.in_default; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_stopwords_at.in_default IS 'true: the build''s default InnoDB full-text stopword list has the word';
 
 
 --
@@ -6224,6 +7825,102 @@ COMMENT ON COLUMN engine_mysql.k_syntax_at.probe_run IS 'the probe run that sent
 
 
 --
+-- Name: k_sys_config_at; Type: TABLE; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE TABLE engine_mysql.k_sys_config_at (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    subject uuid NOT NULL,
+    build uuid NOT NULL,
+    state text NOT NULL,
+    written_by uuid NOT NULL,
+    harvest uuid,
+    passage uuid,
+    superseded_by uuid,
+    default_value text,
+    CONSTRAINT k_sys_config_at_check CHECK (((state <> 'documented'::text) OR (passage IS NOT NULL))),
+    CONSTRAINT k_sys_config_at_check1 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
+    CONSTRAINT k_sys_config_at_check2 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
+    CONSTRAINT k_sys_config_at_check3 CHECK (((state = 'absent'::text) = (default_value IS NULL))),
+    CONSTRAINT k_sys_config_at_check4 CHECK ((superseded_by IS DISTINCT FROM id)),
+    CONSTRAINT k_sys_config_at_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT k_sys_config_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text])))
+);
+
+
+ALTER TABLE engine_mysql.k_sys_config_at OWNER TO engine_mysql_owner;
+
+--
+-- Name: TABLE k_sys_config_at; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON TABLE engine_mysql.k_sys_config_at IS 'a setting of the sys schema as a fresh server of one build ships it';
+
+
+--
+-- Name: COLUMN k_sys_config_at.id; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_sys_config_at.id IS 'a UUIDv7 made with its row';
+
+
+--
+-- Name: COLUMN k_sys_config_at.subject; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_sys_config_at.subject IS 'the subject it is a fact of (knowledge.subjects)';
+
+
+--
+-- Name: COLUMN k_sys_config_at.build; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_sys_config_at.build IS 'the build it is a fact of';
+
+
+--
+-- Name: COLUMN k_sys_config_at.state; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_sys_config_at.state IS 'proven: the build''s own server said so; documented: only a document says so; contradicted: a document says otherwise, the server''s value kept here; absent: a complete harvest of the build does not list it';
+
+
+--
+-- Name: COLUMN k_sys_config_at.written_by; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_sys_config_at.written_by IS 'the refresher''s stage run that wrote it';
+
+
+--
+-- Name: COLUMN k_sys_config_at.harvest; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_sys_config_at.harvest IS 'the harvest that listed it, or, when absent, the complete harvest that did not';
+
+
+--
+-- Name: COLUMN k_sys_config_at.passage; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_sys_config_at.passage IS 'the passage that documents it, or contradicts the server';
+
+
+--
+-- Name: COLUMN k_sys_config_at.superseded_by; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_sys_config_at.superseded_by IS 'the newer row that replaces it; NULL for the fact in force';
+
+
+--
+-- Name: COLUMN k_sys_config_at.default_value; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_sys_config_at.default_value IS 'its value on a fresh server (sys.sys_config.value); the subject is its variable';
+
+
+--
 -- Name: k_time_zones_at; Type: TABLE; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
@@ -6432,6 +8129,119 @@ COMMENT ON COLUMN engine_mysql.k_types_at.probe_run IS 'the probe run that made 
 
 
 --
+-- Name: k_units_at; Type: TABLE; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE TABLE engine_mysql.k_units_at (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    subject uuid NOT NULL,
+    build uuid NOT NULL,
+    state text NOT NULL,
+    written_by uuid NOT NULL,
+    harvest uuid,
+    passage uuid,
+    superseded_by uuid,
+    unit_type text,
+    conversion_factor text,
+    description text,
+    CONSTRAINT k_units_at_check CHECK (((state <> 'documented'::text) OR (passage IS NOT NULL))),
+    CONSTRAINT k_units_at_check1 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
+    CONSTRAINT k_units_at_check2 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
+    CONSTRAINT k_units_at_check3 CHECK (((state = 'absent'::text) = (unit_type IS NULL))),
+    CONSTRAINT k_units_at_check4 CHECK (((state <> 'absent'::text) OR (num_nonnulls(conversion_factor, description) = 0))),
+    CONSTRAINT k_units_at_check5 CHECK ((superseded_by IS DISTINCT FROM id)),
+    CONSTRAINT k_units_at_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT k_units_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text])))
+);
+
+
+ALTER TABLE engine_mysql.k_units_at OWNER TO engine_mysql_owner;
+
+--
+-- Name: TABLE k_units_at; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON TABLE engine_mysql.k_units_at IS 'a unit of measure as of one build (8.0 and later), with its conversion factor';
+
+
+--
+-- Name: COLUMN k_units_at.id; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_units_at.id IS 'a UUIDv7 made with its row';
+
+
+--
+-- Name: COLUMN k_units_at.subject; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_units_at.subject IS 'the subject it is a fact of (knowledge.subjects)';
+
+
+--
+-- Name: COLUMN k_units_at.build; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_units_at.build IS 'the build it is a fact of';
+
+
+--
+-- Name: COLUMN k_units_at.state; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_units_at.state IS 'proven: the build''s own server said so; documented: only a document says so; contradicted: a document says otherwise, the server''s value kept here; absent: a complete harvest of the build does not list it';
+
+
+--
+-- Name: COLUMN k_units_at.written_by; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_units_at.written_by IS 'the refresher''s stage run that wrote it';
+
+
+--
+-- Name: COLUMN k_units_at.harvest; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_units_at.harvest IS 'the harvest that listed it, or, when absent, the complete harvest that did not';
+
+
+--
+-- Name: COLUMN k_units_at.passage; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_units_at.passage IS 'the passage that documents it, or contradicts the server';
+
+
+--
+-- Name: COLUMN k_units_at.superseded_by; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_units_at.superseded_by IS 'the newer row that replaces it; NULL for the fact in force';
+
+
+--
+-- Name: COLUMN k_units_at.unit_type; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_units_at.unit_type IS 'UNIT_TYPE as the build gives it (LINEAR); the subject is its UNIT_NAME';
+
+
+--
+-- Name: COLUMN k_units_at.conversion_factor; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_units_at.conversion_factor IS 'CONVERSION_FACTOR to the metre, exactly as the build prints it';
+
+
+--
+-- Name: COLUMN k_units_at.description; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_units_at.description IS 'DESCRIPTION as the build gives it';
+
+
+--
 -- Name: k_variables_at; Type: TABLE; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
@@ -6456,13 +8266,17 @@ CREATE TABLE engine_mysql.k_variables_at (
     persist_only_run uuid,
     deprecated boolean,
     deprecation_run uuid,
+    data_type text,
+    documentation text,
     CONSTRAINT k_variables_at_check CHECK (((state <> 'documented'::text) OR (passage IS NOT NULL))),
     CONSTRAINT k_variables_at_check1 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
     CONSTRAINT k_variables_at_check2 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
-    CONSTRAINT k_variables_at_check3 CHECK (((state <> 'absent'::text) OR (num_nonnulls(default_global, default_session, scope, set_global_run, set_session_run, persist_only_run, deprecated, deprecation_run) = 0))),
+    CONSTRAINT k_variables_at_check3 CHECK (((state <> 'absent'::text) OR (num_nonnulls(default_global, default_session, scope, set_global_run, set_session_run, persist_only_run, deprecated, deprecation_run, data_type, documentation) = 0))),
     CONSTRAINT k_variables_at_check4 CHECK (((deprecation_run IS NULL) OR (deprecated IS NOT NULL))),
     CONSTRAINT k_variables_at_check5 CHECK (((state = 'absent'::text) OR (scope IS NOT NULL))),
     CONSTRAINT k_variables_at_check6 CHECK ((superseded_by IS DISTINCT FROM id)),
+    CONSTRAINT k_variables_at_data_type_check CHECK ((data_type = ANY (ARRAY['Integer'::text, 'Numeric'::text, 'String'::text, 'Enumeration'::text, 'Boolean'::text, 'Set'::text]))),
+    CONSTRAINT k_variables_at_documentation_check CHECK ((length(documentation) >= 1)),
     CONSTRAINT k_variables_at_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT k_variables_at_scope_check CHECK ((scope = ANY (ARRAY['global'::text, 'session'::text, 'both'::text, 'unknown'::text]))),
     CONSTRAINT k_variables_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text]))),
@@ -6617,6 +8431,20 @@ COMMENT ON COLUMN engine_mysql.k_variables_at.deprecated IS 'true when setting i
 --
 
 COMMENT ON COLUMN engine_mysql.k_variables_at.deprecation_run IS 'the probe run that set it and read the warnings back';
+
+
+--
+-- Name: COLUMN k_variables_at.data_type; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_variables_at.data_type IS 'its type as the build declares it (performance_schema.variables_metadata.DATA_TYPE, 9.7 and later): Integer, Numeric, String, Enumeration, Boolean or Set; NULL where the build does not say';
+
+
+--
+-- Name: COLUMN k_variables_at.documentation; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.k_variables_at.documentation IS 'what it does, as the build documents it (variables_metadata.DOCUMENTATION, 9.7 and later); NULL where the build does not say';
 
 
 --
@@ -6982,6 +8810,66 @@ COMMENT ON COLUMN engine_mysql.partitions.flavor_options IS 'what only its flavo
 
 
 --
+-- Name: plugins; Type: TABLE; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE TABLE engine_mysql.plugins (
+    id uuid NOT NULL,
+    design uuid NOT NULL,
+    library text NOT NULL,
+    load_option text DEFAULT 'ON'::text NOT NULL,
+    installed_by text NOT NULL,
+    CONSTRAINT plugins_installed_by_check CHECK ((installed_by = ANY (ARRAY['install_plugin'::text, 'plugin_load'::text]))),
+    CONSTRAINT plugins_library_check CHECK ((length(library) >= 1)),
+    CONSTRAINT plugins_load_option_check CHECK ((load_option = ANY (ARRAY['ON'::text, 'OFF'::text, 'FORCE'::text, 'FORCE_PLUS_PERMANENT'::text])))
+);
+
+
+ALTER TABLE engine_mysql.plugins OWNER TO engine_mysql_owner;
+
+--
+-- Name: TABLE plugins; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON TABLE engine_mysql.plugins IS 'a plugin installed on the instance (INSTALL PLUGIN, in mysql.plugin; or loaded at start with --plugin-load), named as installed; a plugin the build ships compiled in is knowledge (engine_mysql.k_plugins_at)';
+
+
+--
+-- Name: COLUMN plugins.id; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.plugins.id IS 'its cortex object';
+
+
+--
+-- Name: COLUMN plugins.design; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.plugins.design IS 'the design';
+
+
+--
+-- Name: COLUMN plugins.library; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.plugins.library IS 'SONAME, the library file it is loaded from (mysql.plugin.dl)';
+
+
+--
+-- Name: COLUMN plugins.load_option; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.plugins.load_option IS 'how the server loads it at start (INFORMATION_SCHEMA.PLUGINS.LOAD_OPTION): ON, OFF, FORCE or FORCE_PLUS_PERMANENT';
+
+
+--
+-- Name: COLUMN plugins.installed_by; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.plugins.installed_by IS 'install_plugin: INSTALL PLUGIN, kept in mysql.plugin; plugin_load: the --plugin-load or --plugin-load-add option';
+
+
+--
 -- Name: privileges; Type: TABLE; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
@@ -7121,6 +9009,510 @@ COMMENT ON COLUMN engine_mysql.privileges.proxied_user IS 'for a PROXY privilege
 --
 
 COMMENT ON COLUMN engine_mysql.privileges.proxied_host IS 'for a PROXY privilege naming an account not in the design, its host; NULL otherwise';
+
+
+--
+-- Name: replication_channels; Type: TABLE; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE TABLE engine_mysql.replication_channels (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    design uuid NOT NULL,
+    instance uuid NOT NULL,
+    channel_name text DEFAULT ''::text NOT NULL,
+    host text,
+    port integer,
+    user_name text,
+    network_interface text,
+    network_namespace text,
+    auto_position boolean DEFAULT false NOT NULL,
+    ssl_allowed text,
+    ssl_ca_file text,
+    ssl_ca_path text,
+    ssl_certificate text,
+    ssl_cipher text,
+    ssl_key text,
+    ssl_verify_server_certificate boolean,
+    ssl_crl_file text,
+    ssl_crl_path text,
+    tls_version text,
+    tls_ciphersuites text,
+    public_key_path text,
+    get_public_key boolean,
+    connection_retry_interval integer,
+    connection_retry_count bigint,
+    heartbeat_interval numeric(10,3),
+    compression_algorithms text,
+    zstd_compression_level integer,
+    source_connection_auto_failover boolean,
+    gtid_only boolean,
+    desired_delay integer,
+    privilege_checks_user text,
+    require_row_format boolean,
+    require_table_primary_key_check text,
+    assign_gtids_to_anonymous_transactions text,
+    CONSTRAINT replication_channels_assign_gtids_to_anonymous_transactio_check CHECK ((assign_gtids_to_anonymous_transactions ~ '^(OFF|LOCAL|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$'::text)),
+    CONSTRAINT replication_channels_connection_retry_count_check CHECK ((connection_retry_count >= 0)),
+    CONSTRAINT replication_channels_connection_retry_interval_check CHECK ((connection_retry_interval >= 0)),
+    CONSTRAINT replication_channels_desired_delay_check CHECK ((desired_delay >= 0)),
+    CONSTRAINT replication_channels_heartbeat_interval_check CHECK ((heartbeat_interval >= (0)::numeric)),
+    CONSTRAINT replication_channels_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT replication_channels_port_check CHECK (((port >= 0) AND (port <= 65535))),
+    CONSTRAINT replication_channels_require_table_primary_key_check_check CHECK ((require_table_primary_key_check = ANY (ARRAY['STREAM'::text, 'ON'::text, 'OFF'::text, 'GENERATE'::text]))),
+    CONSTRAINT replication_channels_ssl_allowed_check CHECK ((ssl_allowed = ANY (ARRAY['YES'::text, 'NO'::text, 'IGNORED'::text])))
+);
+
+
+ALTER TABLE engine_mysql.replication_channels OWNER TO engine_mysql_owner;
+
+--
+-- Name: TABLE replication_channels; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON TABLE engine_mysql.replication_channels IS 'a replication channel of the instance (CHANGE REPLICATION SOURCE TO, CHANGE MASTER TO on 5.7, FOR CHANNEL): its source and how it connects and applies, as performance_schema.replication_connection_configuration and replication_applier_configuration give it; never its password';
+
+
+--
+-- Name: COLUMN replication_channels.id; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_channels.id IS 'a UUIDv7 made with its row';
+
+
+--
+-- Name: COLUMN replication_channels.design; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_channels.design IS 'the design';
+
+
+--
+-- Name: COLUMN replication_channels.instance; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_channels.instance IS 'the instance that replicates';
+
+
+--
+-- Name: COLUMN replication_channels.channel_name; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_channels.channel_name IS 'FOR CHANNEL; empty for the default channel';
+
+
+--
+-- Name: COLUMN replication_channels.host; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_channels.host IS 'SOURCE_HOST';
+
+
+--
+-- Name: COLUMN replication_channels.port; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_channels.port IS 'SOURCE_PORT';
+
+
+--
+-- Name: COLUMN replication_channels.user_name; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_channels.user_name IS 'SOURCE_USER; its SOURCE_PASSWORD is never kept';
+
+
+--
+-- Name: COLUMN replication_channels.network_interface; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_channels.network_interface IS 'SOURCE_BIND';
+
+
+--
+-- Name: COLUMN replication_channels.network_namespace; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_channels.network_namespace IS 'NETWORK_NAMESPACE (8.0 and later)';
+
+
+--
+-- Name: COLUMN replication_channels.auto_position; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_channels.auto_position IS 'SOURCE_AUTO_POSITION: GTID auto-positioning';
+
+
+--
+-- Name: COLUMN replication_channels.ssl_allowed; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_channels.ssl_allowed IS 'SOURCE_SSL: YES, NO, or IGNORED where the server has no SSL';
+
+
+--
+-- Name: COLUMN replication_channels.ssl_ca_file; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_channels.ssl_ca_file IS 'SOURCE_SSL_CA';
+
+
+--
+-- Name: COLUMN replication_channels.ssl_ca_path; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_channels.ssl_ca_path IS 'SOURCE_SSL_CAPATH';
+
+
+--
+-- Name: COLUMN replication_channels.ssl_certificate; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_channels.ssl_certificate IS 'SOURCE_SSL_CERT';
+
+
+--
+-- Name: COLUMN replication_channels.ssl_cipher; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_channels.ssl_cipher IS 'SOURCE_SSL_CIPHER';
+
+
+--
+-- Name: COLUMN replication_channels.ssl_key; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_channels.ssl_key IS 'SOURCE_SSL_KEY';
+
+
+--
+-- Name: COLUMN replication_channels.ssl_verify_server_certificate; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_channels.ssl_verify_server_certificate IS 'SOURCE_SSL_VERIFY_SERVER_CERT';
+
+
+--
+-- Name: COLUMN replication_channels.ssl_crl_file; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_channels.ssl_crl_file IS 'SOURCE_SSL_CRL';
+
+
+--
+-- Name: COLUMN replication_channels.ssl_crl_path; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_channels.ssl_crl_path IS 'SOURCE_SSL_CRLPATH';
+
+
+--
+-- Name: COLUMN replication_channels.tls_version; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_channels.tls_version IS 'SOURCE_TLS_VERSION';
+
+
+--
+-- Name: COLUMN replication_channels.tls_ciphersuites; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_channels.tls_ciphersuites IS 'SOURCE_TLS_CIPHERSUITES (8.0 and later)';
+
+
+--
+-- Name: COLUMN replication_channels.public_key_path; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_channels.public_key_path IS 'SOURCE_PUBLIC_KEY_PATH (8.0 and later)';
+
+
+--
+-- Name: COLUMN replication_channels.get_public_key; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_channels.get_public_key IS 'GET_SOURCE_PUBLIC_KEY (8.0 and later)';
+
+
+--
+-- Name: COLUMN replication_channels.connection_retry_interval; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_channels.connection_retry_interval IS 'SOURCE_CONNECT_RETRY, in seconds';
+
+
+--
+-- Name: COLUMN replication_channels.connection_retry_count; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_channels.connection_retry_count IS 'SOURCE_RETRY_COUNT';
+
+
+--
+-- Name: COLUMN replication_channels.heartbeat_interval; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_channels.heartbeat_interval IS 'SOURCE_HEARTBEAT_PERIOD, in seconds';
+
+
+--
+-- Name: COLUMN replication_channels.compression_algorithms; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_channels.compression_algorithms IS 'SOURCE_COMPRESSION_ALGORITHMS (8.0 and later)';
+
+
+--
+-- Name: COLUMN replication_channels.zstd_compression_level; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_channels.zstd_compression_level IS 'SOURCE_ZSTD_COMPRESSION_LEVEL (8.0 and later)';
+
+
+--
+-- Name: COLUMN replication_channels.source_connection_auto_failover; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_channels.source_connection_auto_failover IS 'SOURCE_CONNECTION_AUTO_FAILOVER (8.0 and later)';
+
+
+--
+-- Name: COLUMN replication_channels.gtid_only; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_channels.gtid_only IS 'GTID_ONLY (8.0 and later)';
+
+
+--
+-- Name: COLUMN replication_channels.desired_delay; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_channels.desired_delay IS 'SOURCE_DELAY, in seconds';
+
+
+--
+-- Name: COLUMN replication_channels.privilege_checks_user; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_channels.privilege_checks_user IS 'PRIVILEGE_CHECKS_USER, the account the applier checks privileges as (8.0 and later)';
+
+
+--
+-- Name: COLUMN replication_channels.require_row_format; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_channels.require_row_format IS 'REQUIRE_ROW_FORMAT (8.0 and later)';
+
+
+--
+-- Name: COLUMN replication_channels.require_table_primary_key_check; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_channels.require_table_primary_key_check IS 'REQUIRE_TABLE_PRIMARY_KEY_CHECK: STREAM, ON, OFF or GENERATE (8.0 and later)';
+
+
+--
+-- Name: COLUMN replication_channels.assign_gtids_to_anonymous_transactions; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_channels.assign_gtids_to_anonymous_transactions IS 'ASSIGN_GTIDS_TO_ANONYMOUS_TRANSACTIONS: OFF, LOCAL, or the UUID it assigns them (8.0 and later)';
+
+
+--
+-- Name: replication_failover_sources; Type: TABLE; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE TABLE engine_mysql.replication_failover_sources (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    design uuid NOT NULL,
+    channel uuid NOT NULL,
+    kind text NOT NULL,
+    host text,
+    port integer,
+    network_namespace text DEFAULT ''::text NOT NULL,
+    weight smallint,
+    managed_name text DEFAULT ''::text NOT NULL,
+    managed_type text,
+    primary_weight smallint,
+    secondary_weight smallint,
+    CONSTRAINT replication_failover_sources_check CHECK (((kind <> 'source'::text) OR ((host IS NOT NULL) AND (port IS NOT NULL) AND (weight IS NOT NULL) AND (managed_type IS NULL) AND (primary_weight IS NULL) AND (secondary_weight IS NULL)))),
+    CONSTRAINT replication_failover_sources_check1 CHECK (((kind <> 'managed_group'::text) OR ((managed_name <> ''::text) AND (managed_type IS NOT NULL) AND (primary_weight IS NOT NULL) AND (secondary_weight IS NOT NULL) AND (host IS NULL) AND (port IS NULL) AND (weight IS NULL)))),
+    CONSTRAINT replication_failover_sources_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT replication_failover_sources_kind_check CHECK ((kind = ANY (ARRAY['source'::text, 'managed_group'::text]))),
+    CONSTRAINT replication_failover_sources_managed_type_check CHECK ((managed_type = 'GroupReplication'::text)),
+    CONSTRAINT replication_failover_sources_port_check CHECK (((port >= 0) AND (port <= 65535))),
+    CONSTRAINT replication_failover_sources_primary_weight_check CHECK (((primary_weight >= 1) AND (primary_weight <= 100))),
+    CONSTRAINT replication_failover_sources_secondary_weight_check CHECK (((secondary_weight >= 1) AND (secondary_weight <= 100))),
+    CONSTRAINT replication_failover_sources_weight_check CHECK (((weight >= 1) AND (weight <= 100)))
+);
+
+
+ALTER TABLE engine_mysql.replication_failover_sources OWNER TO engine_mysql_owner;
+
+--
+-- Name: TABLE replication_failover_sources; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON TABLE engine_mysql.replication_failover_sources IS 'a source a channel may fail over to, or a managed group whose members it follows (mysql.replication_asynchronous_connection_failover and its _managed table, 8.0 and later)';
+
+
+--
+-- Name: COLUMN replication_failover_sources.id; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_failover_sources.id IS 'a UUIDv7 made with its row';
+
+
+--
+-- Name: COLUMN replication_failover_sources.design; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_failover_sources.design IS 'the design';
+
+
+--
+-- Name: COLUMN replication_failover_sources.channel; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_failover_sources.channel IS 'the channel that fails over';
+
+
+--
+-- Name: COLUMN replication_failover_sources.kind; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_failover_sources.kind IS 'source: one server (asynchronous_connection_failover_add_source); managed_group: a group (asynchronous_connection_failover_add_managed)';
+
+
+--
+-- Name: COLUMN replication_failover_sources.host; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_failover_sources.host IS 'a source''s host; NULL for a managed group';
+
+
+--
+-- Name: COLUMN replication_failover_sources.port; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_failover_sources.port IS 'a source''s port; NULL for a managed group';
+
+
+--
+-- Name: COLUMN replication_failover_sources.network_namespace; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_failover_sources.network_namespace IS 'a source''s network namespace; empty for none';
+
+
+--
+-- Name: COLUMN replication_failover_sources.weight; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_failover_sources.weight IS 'a source''s weight, 1 to 100, the higher preferred; NULL for a managed group';
+
+
+--
+-- Name: COLUMN replication_failover_sources.managed_name; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_failover_sources.managed_name IS 'the managed group''s name (its group replication UUID); a source the server keeps for a managed group carries its name; empty for none';
+
+
+--
+-- Name: COLUMN replication_failover_sources.managed_type; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_failover_sources.managed_type IS 'a managed group''s type: GroupReplication; NULL for a source';
+
+
+--
+-- Name: COLUMN replication_failover_sources.primary_weight; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_failover_sources.primary_weight IS 'a managed group''s weight for its primary (Primary_weight)';
+
+
+--
+-- Name: COLUMN replication_failover_sources.secondary_weight; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_failover_sources.secondary_weight IS 'a managed group''s weight for its secondaries (Secondary_weight)';
+
+
+--
+-- Name: replication_filters; Type: TABLE; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE TABLE engine_mysql.replication_filters (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    design uuid NOT NULL,
+    instance uuid NOT NULL,
+    channel uuid,
+    filter_name text NOT NULL,
+    rule text NOT NULL,
+    configured_by text NOT NULL,
+    CONSTRAINT replication_filters_configured_by_check CHECK ((configured_by = ANY (ARRAY['startup_options'::text, 'change_replication_filter'::text]))),
+    CONSTRAINT replication_filters_filter_name_check CHECK ((filter_name = ANY (ARRAY['REPLICATE_DO_DB'::text, 'REPLICATE_IGNORE_DB'::text, 'REPLICATE_DO_TABLE'::text, 'REPLICATE_IGNORE_TABLE'::text, 'REPLICATE_WILD_DO_TABLE'::text, 'REPLICATE_WILD_IGNORE_TABLE'::text, 'REPLICATE_REWRITE_DB'::text]))),
+    CONSTRAINT replication_filters_id_check CHECK ((uuid_extract_version(id) = 7))
+);
+
+
+ALTER TABLE engine_mysql.replication_filters OWNER TO engine_mysql_owner;
+
+--
+-- Name: TABLE replication_filters; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON TABLE engine_mysql.replication_filters IS 'a replication filter of the instance, for every channel or one (performance_schema.replication_applier_global_filters and replication_applier_filters, 8.0 and later)';
+
+
+--
+-- Name: COLUMN replication_filters.id; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_filters.id IS 'a UUIDv7 made with its row';
+
+
+--
+-- Name: COLUMN replication_filters.design; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_filters.design IS 'the design';
+
+
+--
+-- Name: COLUMN replication_filters.instance; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_filters.instance IS 'the instance it filters for';
+
+
+--
+-- Name: COLUMN replication_filters.channel; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_filters.channel IS 'the channel it filters; NULL for a global filter, every channel''s';
+
+
+--
+-- Name: COLUMN replication_filters.filter_name; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_filters.filter_name IS 'the filter (REPLICATE_DO_DB, REPLICATE_IGNORE_TABLE, REPLICATE_REWRITE_DB, ...)';
+
+
+--
+-- Name: COLUMN replication_filters.rule; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_filters.rule IS 'its rule, exactly as the server gives it (FILTER_RULE)';
+
+
+--
+-- Name: COLUMN replication_filters.configured_by; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+COMMENT ON COLUMN engine_mysql.replication_filters.configured_by IS 'startup_options: a --replicate-* option; change_replication_filter: the statement';
 
 
 --
@@ -11115,6 +13507,54 @@ ALTER TABLE ONLY engine_mysql.events
 
 
 --
+-- Name: group_replication_actions group_replication_actions_design_id_key; Type: CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.group_replication_actions
+    ADD CONSTRAINT group_replication_actions_design_id_key UNIQUE (design, id);
+
+
+--
+-- Name: group_replication_actions group_replication_actions_design_instance_name_event_key; Type: CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.group_replication_actions
+    ADD CONSTRAINT group_replication_actions_design_instance_name_event_key UNIQUE (design, instance, name, event) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: group_replication_actions group_replication_actions_pkey; Type: CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.group_replication_actions
+    ADD CONSTRAINT group_replication_actions_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: histograms histograms_design_column_key; Type: CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.histograms
+    ADD CONSTRAINT histograms_design_column_key UNIQUE (design, "column") DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: histograms histograms_design_id_key; Type: CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.histograms
+    ADD CONSTRAINT histograms_design_id_key UNIQUE (design, id);
+
+
+--
+-- Name: histograms histograms_pkey; Type: CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.histograms
+    ADD CONSTRAINT histograms_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: index_parts index_parts_design_id_key; Type: CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
@@ -11147,6 +13587,30 @@ ALTER TABLE ONLY engine_mysql.indexes
 
 
 --
+-- Name: instance_settings instance_settings_design_id_key; Type: CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.instance_settings
+    ADD CONSTRAINT instance_settings_design_id_key UNIQUE (design, id);
+
+
+--
+-- Name: instance_settings instance_settings_design_instance_name_key; Type: CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.instance_settings
+    ADD CONSTRAINT instance_settings_design_instance_name_key UNIQUE (design, instance, name) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: instance_settings instance_settings_pkey; Type: CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.instance_settings
+    ADD CONSTRAINT instance_settings_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: instances instances_design_id_key; Type: CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
@@ -11163,11 +13627,27 @@ ALTER TABLE ONLY engine_mysql.instances
 
 
 --
+-- Name: k_account_grants_at k_account_grants_at_pkey; Type: CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_account_grants_at
+    ADD CONSTRAINT k_account_grants_at_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: k_accounts_at k_accounts_at_pkey; Type: CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
 ALTER TABLE ONLY engine_mysql.k_accounts_at
     ADD CONSTRAINT k_accounts_at_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: k_builtin_routines_at k_builtin_routines_at_pkey; Type: CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_builtin_routines_at
+    ADD CONSTRAINT k_builtin_routines_at_pkey PRIMARY KEY (id);
 
 
 --
@@ -11203,6 +13683,14 @@ ALTER TABLE ONLY engine_mysql.k_components_at
 
 
 --
+-- Name: k_costs_at k_costs_at_pkey; Type: CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_costs_at
+    ADD CONSTRAINT k_costs_at_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: k_errors_at k_errors_at_pkey; Type: CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
@@ -11216,6 +13704,22 @@ ALTER TABLE ONLY engine_mysql.k_errors_at
 
 ALTER TABLE ONLY engine_mysql.k_functions_at
     ADD CONSTRAINT k_functions_at_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: k_help_topics_at k_help_topics_at_pkey; Type: CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_help_topics_at
+    ADD CONSTRAINT k_help_topics_at_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: k_innodb_metrics_at k_innodb_metrics_at_pkey; Type: CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_innodb_metrics_at
+    ADD CONSTRAINT k_innodb_metrics_at_pkey PRIMARY KEY (id);
 
 
 --
@@ -11235,6 +13739,14 @@ ALTER TABLE ONLY engine_mysql.k_limits_at
 
 
 --
+-- Name: k_optimizer_switches_at k_optimizer_switches_at_pkey; Type: CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_optimizer_switches_at
+    ADD CONSTRAINT k_optimizer_switches_at_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: k_plugins_at k_plugins_at_pkey; Type: CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
@@ -11251,6 +13763,22 @@ ALTER TABLE ONLY engine_mysql.k_privileges_at
 
 
 --
+-- Name: k_ps_setup_at k_ps_setup_at_pkey; Type: CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_ps_setup_at
+    ADD CONSTRAINT k_ps_setup_at_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: k_spatial_systems_at k_spatial_systems_at_pkey; Type: CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_spatial_systems_at
+    ADD CONSTRAINT k_spatial_systems_at_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: k_sql_mode_flags_at k_sql_mode_flags_at_pkey; Type: CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
@@ -11259,11 +13787,27 @@ ALTER TABLE ONLY engine_mysql.k_sql_mode_flags_at
 
 
 --
+-- Name: k_startup_options_at k_startup_options_at_pkey; Type: CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_startup_options_at
+    ADD CONSTRAINT k_startup_options_at_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: k_status_variables_at k_status_variables_at_pkey; Type: CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
 ALTER TABLE ONLY engine_mysql.k_status_variables_at
     ADD CONSTRAINT k_status_variables_at_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: k_stopwords_at k_stopwords_at_pkey; Type: CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_stopwords_at
+    ADD CONSTRAINT k_stopwords_at_pkey PRIMARY KEY (id);
 
 
 --
@@ -11283,6 +13827,14 @@ ALTER TABLE ONLY engine_mysql.k_syntax_at
 
 
 --
+-- Name: k_sys_config_at k_sys_config_at_pkey; Type: CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_sys_config_at
+    ADD CONSTRAINT k_sys_config_at_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: k_time_zones_at k_time_zones_at_pkey; Type: CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
@@ -11296,6 +13848,14 @@ ALTER TABLE ONLY engine_mysql.k_time_zones_at
 
 ALTER TABLE ONLY engine_mysql.k_types_at
     ADD CONSTRAINT k_types_at_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: k_units_at k_units_at_pkey; Type: CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_units_at
+    ADD CONSTRAINT k_units_at_pkey PRIMARY KEY (id);
 
 
 --
@@ -11387,6 +13947,22 @@ ALTER TABLE ONLY engine_mysql.partitions
 
 
 --
+-- Name: plugins plugins_design_id_key; Type: CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.plugins
+    ADD CONSTRAINT plugins_design_id_key UNIQUE (design, id);
+
+
+--
+-- Name: plugins plugins_pkey; Type: CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.plugins
+    ADD CONSTRAINT plugins_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: privileges privileges_design_id_key; Type: CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
@@ -11400,6 +13976,78 @@ ALTER TABLE ONLY engine_mysql.privileges
 
 ALTER TABLE ONLY engine_mysql.privileges
     ADD CONSTRAINT privileges_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: replication_channels replication_channels_design_id_key; Type: CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.replication_channels
+    ADD CONSTRAINT replication_channels_design_id_key UNIQUE (design, id);
+
+
+--
+-- Name: replication_channels replication_channels_design_instance_channel_name_key; Type: CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.replication_channels
+    ADD CONSTRAINT replication_channels_design_instance_channel_name_key UNIQUE (design, instance, channel_name) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: replication_channels replication_channels_pkey; Type: CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.replication_channels
+    ADD CONSTRAINT replication_channels_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: replication_failover_sources replication_failover_sources_design_channel_kind_host_port__key; Type: CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.replication_failover_sources
+    ADD CONSTRAINT replication_failover_sources_design_channel_kind_host_port__key UNIQUE NULLS NOT DISTINCT (design, channel, kind, host, port, network_namespace, managed_name);
+
+
+--
+-- Name: replication_failover_sources replication_failover_sources_design_id_key; Type: CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.replication_failover_sources
+    ADD CONSTRAINT replication_failover_sources_design_id_key UNIQUE (design, id);
+
+
+--
+-- Name: replication_failover_sources replication_failover_sources_pkey; Type: CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.replication_failover_sources
+    ADD CONSTRAINT replication_failover_sources_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: replication_filters replication_filters_design_id_key; Type: CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.replication_filters
+    ADD CONSTRAINT replication_filters_design_id_key UNIQUE (design, id);
+
+
+--
+-- Name: replication_filters replication_filters_design_instance_channel_filter_name_key; Type: CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.replication_filters
+    ADD CONSTRAINT replication_filters_design_instance_channel_filter_name_key UNIQUE NULLS NOT DISTINCT (design, instance, channel, filter_name);
+
+
+--
+-- Name: replication_filters replication_filters_pkey; Type: CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.replication_filters
+    ADD CONSTRAINT replication_filters_pkey PRIMARY KEY (id);
 
 
 --
@@ -12382,10 +15030,24 @@ CREATE INDEX columns_compression_dictionary ON engine_mysql.columns USING btree 
 
 
 --
+-- Name: k_account_grants_at_in_force; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE UNIQUE INDEX k_account_grants_at_in_force ON engine_mysql.k_account_grants_at USING btree (subject, build) WHERE (superseded_by IS NULL);
+
+
+--
 -- Name: k_accounts_at_in_force; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
 CREATE UNIQUE INDEX k_accounts_at_in_force ON engine_mysql.k_accounts_at USING btree (subject, build) WHERE (superseded_by IS NULL);
+
+
+--
+-- Name: k_builtin_routines_at_in_force; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE UNIQUE INDEX k_builtin_routines_at_in_force ON engine_mysql.k_builtin_routines_at USING btree (subject, build) WHERE (superseded_by IS NULL);
 
 
 --
@@ -12417,6 +15079,13 @@ CREATE UNIQUE INDEX k_components_at_in_force ON engine_mysql.k_components_at USI
 
 
 --
+-- Name: k_costs_at_in_force; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE UNIQUE INDEX k_costs_at_in_force ON engine_mysql.k_costs_at USING btree (subject, build) WHERE (superseded_by IS NULL);
+
+
+--
 -- Name: k_errors_at_in_force; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
@@ -12428,6 +15097,20 @@ CREATE UNIQUE INDEX k_errors_at_in_force ON engine_mysql.k_errors_at USING btree
 --
 
 CREATE UNIQUE INDEX k_functions_at_in_force ON engine_mysql.k_functions_at USING btree (subject, build) WHERE (superseded_by IS NULL);
+
+
+--
+-- Name: k_help_topics_at_in_force; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE UNIQUE INDEX k_help_topics_at_in_force ON engine_mysql.k_help_topics_at USING btree (subject, build) WHERE (superseded_by IS NULL);
+
+
+--
+-- Name: k_innodb_metrics_at_in_force; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE UNIQUE INDEX k_innodb_metrics_at_in_force ON engine_mysql.k_innodb_metrics_at USING btree (subject, build) WHERE (superseded_by IS NULL);
 
 
 --
@@ -12445,6 +15128,13 @@ CREATE UNIQUE INDEX k_limits_at_in_force ON engine_mysql.k_limits_at USING btree
 
 
 --
+-- Name: k_optimizer_switches_at_in_force; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE UNIQUE INDEX k_optimizer_switches_at_in_force ON engine_mysql.k_optimizer_switches_at USING btree (subject, build) WHERE (superseded_by IS NULL);
+
+
+--
 -- Name: k_plugins_at_in_force; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
@@ -12459,6 +15149,20 @@ CREATE UNIQUE INDEX k_privileges_at_in_force ON engine_mysql.k_privileges_at USI
 
 
 --
+-- Name: k_ps_setup_at_in_force; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE UNIQUE INDEX k_ps_setup_at_in_force ON engine_mysql.k_ps_setup_at USING btree (subject, build) WHERE (superseded_by IS NULL);
+
+
+--
+-- Name: k_spatial_systems_at_in_force; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE UNIQUE INDEX k_spatial_systems_at_in_force ON engine_mysql.k_spatial_systems_at USING btree (subject, build) WHERE (superseded_by IS NULL);
+
+
+--
 -- Name: k_sql_mode_flags_at_in_force; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
@@ -12466,10 +15170,24 @@ CREATE UNIQUE INDEX k_sql_mode_flags_at_in_force ON engine_mysql.k_sql_mode_flag
 
 
 --
+-- Name: k_startup_options_at_in_force; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE UNIQUE INDEX k_startup_options_at_in_force ON engine_mysql.k_startup_options_at USING btree (subject, build) WHERE (superseded_by IS NULL);
+
+
+--
 -- Name: k_status_variables_at_in_force; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
 CREATE UNIQUE INDEX k_status_variables_at_in_force ON engine_mysql.k_status_variables_at USING btree (subject, build) WHERE (superseded_by IS NULL);
+
+
+--
+-- Name: k_stopwords_at_in_force; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE UNIQUE INDEX k_stopwords_at_in_force ON engine_mysql.k_stopwords_at USING btree (subject, build) WHERE (superseded_by IS NULL);
 
 
 --
@@ -12487,6 +15205,13 @@ CREATE UNIQUE INDEX k_syntax_at_in_force ON engine_mysql.k_syntax_at USING btree
 
 
 --
+-- Name: k_sys_config_at_in_force; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE UNIQUE INDEX k_sys_config_at_in_force ON engine_mysql.k_sys_config_at USING btree (subject, build) WHERE (superseded_by IS NULL);
+
+
+--
 -- Name: k_time_zones_at_in_force; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
@@ -12498,6 +15223,13 @@ CREATE UNIQUE INDEX k_time_zones_at_in_force ON engine_mysql.k_time_zones_at USI
 --
 
 CREATE UNIQUE INDEX k_types_at_in_force ON engine_mysql.k_types_at USING btree (subject, build) WHERE (superseded_by IS NULL);
+
+
+--
+-- Name: k_units_at_in_force; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE UNIQUE INDEX k_units_at_in_force ON engine_mysql.k_units_at USING btree (subject, build) WHERE (superseded_by IS NULL);
 
 
 --
@@ -12900,6 +15632,20 @@ CREATE TRIGGER log_row AFTER INSERT OR DELETE OR UPDATE ON engine_mysql.events F
 
 
 --
+-- Name: group_replication_actions log_row; Type: TRIGGER; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE TRIGGER log_row AFTER INSERT OR DELETE OR UPDATE ON engine_mysql.group_replication_actions FOR EACH ROW EXECUTE FUNCTION cortex.log_row();
+
+
+--
+-- Name: histograms log_row; Type: TRIGGER; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE TRIGGER log_row AFTER INSERT OR DELETE OR UPDATE ON engine_mysql.histograms FOR EACH ROW EXECUTE FUNCTION cortex.log_row();
+
+
+--
 -- Name: index_parts log_row; Type: TRIGGER; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
@@ -12911,6 +15657,13 @@ CREATE TRIGGER log_row AFTER INSERT OR DELETE OR UPDATE ON engine_mysql.index_pa
 --
 
 CREATE TRIGGER log_row AFTER INSERT OR DELETE OR UPDATE ON engine_mysql.indexes FOR EACH ROW EXECUTE FUNCTION cortex.log_row();
+
+
+--
+-- Name: instance_settings log_row; Type: TRIGGER; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE TRIGGER log_row AFTER INSERT OR DELETE OR UPDATE ON engine_mysql.instance_settings FOR EACH ROW EXECUTE FUNCTION cortex.log_row();
 
 
 --
@@ -12949,10 +15702,38 @@ CREATE TRIGGER log_row AFTER INSERT OR DELETE OR UPDATE ON engine_mysql.partitio
 
 
 --
+-- Name: plugins log_row; Type: TRIGGER; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE TRIGGER log_row AFTER INSERT OR DELETE OR UPDATE ON engine_mysql.plugins FOR EACH ROW EXECUTE FUNCTION cortex.log_row();
+
+
+--
 -- Name: privileges log_row; Type: TRIGGER; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
 CREATE TRIGGER log_row AFTER INSERT OR DELETE OR UPDATE ON engine_mysql.privileges FOR EACH ROW EXECUTE FUNCTION cortex.log_row();
+
+
+--
+-- Name: replication_channels log_row; Type: TRIGGER; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE TRIGGER log_row AFTER INSERT OR DELETE OR UPDATE ON engine_mysql.replication_channels FOR EACH ROW EXECUTE FUNCTION cortex.log_row();
+
+
+--
+-- Name: replication_failover_sources log_row; Type: TRIGGER; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE TRIGGER log_row AFTER INSERT OR DELETE OR UPDATE ON engine_mysql.replication_failover_sources FOR EACH ROW EXECUTE FUNCTION cortex.log_row();
+
+
+--
+-- Name: replication_filters log_row; Type: TRIGGER; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE TRIGGER log_row AFTER INSERT OR DELETE OR UPDATE ON engine_mysql.replication_filters FOR EACH ROW EXECUTE FUNCTION cortex.log_row();
 
 
 --
@@ -13716,6 +16497,38 @@ ALTER TABLE ONLY engine_mysql.events
 
 
 --
+-- Name: group_replication_actions group_replication_actions_design_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.group_replication_actions
+    ADD CONSTRAINT group_replication_actions_design_fkey FOREIGN KEY (design) REFERENCES cortex.designs(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: group_replication_actions group_replication_actions_design_instance_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.group_replication_actions
+    ADD CONSTRAINT group_replication_actions_design_instance_fkey FOREIGN KEY (design, instance) REFERENCES engine_mysql.instances(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: histograms histograms_design_column_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.histograms
+    ADD CONSTRAINT histograms_design_column_fkey FOREIGN KEY (design, "column") REFERENCES cortex.columns(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: histograms histograms_design_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.histograms
+    ADD CONSTRAINT histograms_design_fkey FOREIGN KEY (design) REFERENCES cortex.designs(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
 -- Name: index_parts index_parts_design_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
@@ -13748,6 +16561,22 @@ ALTER TABLE ONLY engine_mysql.indexes
 
 
 --
+-- Name: instance_settings instance_settings_design_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.instance_settings
+    ADD CONSTRAINT instance_settings_design_fkey FOREIGN KEY (design) REFERENCES cortex.designs(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: instance_settings instance_settings_design_instance_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.instance_settings
+    ADD CONSTRAINT instance_settings_design_instance_fkey FOREIGN KEY (design, instance) REFERENCES engine_mysql.instances(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
 -- Name: instances instances_design_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
@@ -13761,6 +16590,54 @@ ALTER TABLE ONLY engine_mysql.instances
 
 ALTER TABLE ONLY engine_mysql.instances
     ADD CONSTRAINT instances_design_id_fkey FOREIGN KEY (design, id) REFERENCES cortex.namespaces(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: k_account_grants_at k_account_grants_at_build_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_account_grants_at
+    ADD CONSTRAINT k_account_grants_at_build_fkey FOREIGN KEY (build) REFERENCES knowledge.builds(id);
+
+
+--
+-- Name: k_account_grants_at k_account_grants_at_harvest_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_account_grants_at
+    ADD CONSTRAINT k_account_grants_at_harvest_fkey FOREIGN KEY (harvest) REFERENCES knowledge.harvests(id);
+
+
+--
+-- Name: k_account_grants_at k_account_grants_at_passage_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_account_grants_at
+    ADD CONSTRAINT k_account_grants_at_passage_fkey FOREIGN KEY (passage) REFERENCES knowledge.passages(id);
+
+
+--
+-- Name: k_account_grants_at k_account_grants_at_subject_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_account_grants_at
+    ADD CONSTRAINT k_account_grants_at_subject_fkey FOREIGN KEY (subject) REFERENCES knowledge.subjects(id);
+
+
+--
+-- Name: k_account_grants_at k_account_grants_at_superseded_by_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_account_grants_at
+    ADD CONSTRAINT k_account_grants_at_superseded_by_fkey FOREIGN KEY (superseded_by) REFERENCES engine_mysql.k_account_grants_at(id) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: k_account_grants_at k_account_grants_at_written_by_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_account_grants_at
+    ADD CONSTRAINT k_account_grants_at_written_by_fkey FOREIGN KEY (written_by) REFERENCES knowledge.stage_runs(id);
 
 
 --
@@ -13809,6 +16686,54 @@ ALTER TABLE ONLY engine_mysql.k_accounts_at
 
 ALTER TABLE ONLY engine_mysql.k_accounts_at
     ADD CONSTRAINT k_accounts_at_written_by_fkey FOREIGN KEY (written_by) REFERENCES knowledge.stage_runs(id);
+
+
+--
+-- Name: k_builtin_routines_at k_builtin_routines_at_build_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_builtin_routines_at
+    ADD CONSTRAINT k_builtin_routines_at_build_fkey FOREIGN KEY (build) REFERENCES knowledge.builds(id);
+
+
+--
+-- Name: k_builtin_routines_at k_builtin_routines_at_harvest_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_builtin_routines_at
+    ADD CONSTRAINT k_builtin_routines_at_harvest_fkey FOREIGN KEY (harvest) REFERENCES knowledge.harvests(id);
+
+
+--
+-- Name: k_builtin_routines_at k_builtin_routines_at_passage_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_builtin_routines_at
+    ADD CONSTRAINT k_builtin_routines_at_passage_fkey FOREIGN KEY (passage) REFERENCES knowledge.passages(id);
+
+
+--
+-- Name: k_builtin_routines_at k_builtin_routines_at_subject_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_builtin_routines_at
+    ADD CONSTRAINT k_builtin_routines_at_subject_fkey FOREIGN KEY (subject) REFERENCES knowledge.subjects(id);
+
+
+--
+-- Name: k_builtin_routines_at k_builtin_routines_at_superseded_by_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_builtin_routines_at
+    ADD CONSTRAINT k_builtin_routines_at_superseded_by_fkey FOREIGN KEY (superseded_by) REFERENCES engine_mysql.k_builtin_routines_at(id) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: k_builtin_routines_at k_builtin_routines_at_written_by_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_builtin_routines_at
+    ADD CONSTRAINT k_builtin_routines_at_written_by_fkey FOREIGN KEY (written_by) REFERENCES knowledge.stage_runs(id);
 
 
 --
@@ -14004,6 +16929,54 @@ ALTER TABLE ONLY engine_mysql.k_components_at
 
 
 --
+-- Name: k_costs_at k_costs_at_build_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_costs_at
+    ADD CONSTRAINT k_costs_at_build_fkey FOREIGN KEY (build) REFERENCES knowledge.builds(id);
+
+
+--
+-- Name: k_costs_at k_costs_at_harvest_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_costs_at
+    ADD CONSTRAINT k_costs_at_harvest_fkey FOREIGN KEY (harvest) REFERENCES knowledge.harvests(id);
+
+
+--
+-- Name: k_costs_at k_costs_at_passage_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_costs_at
+    ADD CONSTRAINT k_costs_at_passage_fkey FOREIGN KEY (passage) REFERENCES knowledge.passages(id);
+
+
+--
+-- Name: k_costs_at k_costs_at_subject_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_costs_at
+    ADD CONSTRAINT k_costs_at_subject_fkey FOREIGN KEY (subject) REFERENCES knowledge.subjects(id);
+
+
+--
+-- Name: k_costs_at k_costs_at_superseded_by_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_costs_at
+    ADD CONSTRAINT k_costs_at_superseded_by_fkey FOREIGN KEY (superseded_by) REFERENCES engine_mysql.k_costs_at(id) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: k_costs_at k_costs_at_written_by_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_costs_at
+    ADD CONSTRAINT k_costs_at_written_by_fkey FOREIGN KEY (written_by) REFERENCES knowledge.stage_runs(id);
+
+
+--
 -- Name: k_errors_at k_errors_at_build_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
@@ -14105,6 +17078,102 @@ ALTER TABLE ONLY engine_mysql.k_functions_at
 
 ALTER TABLE ONLY engine_mysql.k_functions_at
     ADD CONSTRAINT k_functions_at_written_by_fkey FOREIGN KEY (written_by) REFERENCES knowledge.stage_runs(id);
+
+
+--
+-- Name: k_help_topics_at k_help_topics_at_build_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_help_topics_at
+    ADD CONSTRAINT k_help_topics_at_build_fkey FOREIGN KEY (build) REFERENCES knowledge.builds(id);
+
+
+--
+-- Name: k_help_topics_at k_help_topics_at_harvest_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_help_topics_at
+    ADD CONSTRAINT k_help_topics_at_harvest_fkey FOREIGN KEY (harvest) REFERENCES knowledge.harvests(id);
+
+
+--
+-- Name: k_help_topics_at k_help_topics_at_passage_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_help_topics_at
+    ADD CONSTRAINT k_help_topics_at_passage_fkey FOREIGN KEY (passage) REFERENCES knowledge.passages(id);
+
+
+--
+-- Name: k_help_topics_at k_help_topics_at_subject_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_help_topics_at
+    ADD CONSTRAINT k_help_topics_at_subject_fkey FOREIGN KEY (subject) REFERENCES knowledge.subjects(id);
+
+
+--
+-- Name: k_help_topics_at k_help_topics_at_superseded_by_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_help_topics_at
+    ADD CONSTRAINT k_help_topics_at_superseded_by_fkey FOREIGN KEY (superseded_by) REFERENCES engine_mysql.k_help_topics_at(id) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: k_help_topics_at k_help_topics_at_written_by_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_help_topics_at
+    ADD CONSTRAINT k_help_topics_at_written_by_fkey FOREIGN KEY (written_by) REFERENCES knowledge.stage_runs(id);
+
+
+--
+-- Name: k_innodb_metrics_at k_innodb_metrics_at_build_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_innodb_metrics_at
+    ADD CONSTRAINT k_innodb_metrics_at_build_fkey FOREIGN KEY (build) REFERENCES knowledge.builds(id);
+
+
+--
+-- Name: k_innodb_metrics_at k_innodb_metrics_at_harvest_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_innodb_metrics_at
+    ADD CONSTRAINT k_innodb_metrics_at_harvest_fkey FOREIGN KEY (harvest) REFERENCES knowledge.harvests(id);
+
+
+--
+-- Name: k_innodb_metrics_at k_innodb_metrics_at_passage_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_innodb_metrics_at
+    ADD CONSTRAINT k_innodb_metrics_at_passage_fkey FOREIGN KEY (passage) REFERENCES knowledge.passages(id);
+
+
+--
+-- Name: k_innodb_metrics_at k_innodb_metrics_at_subject_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_innodb_metrics_at
+    ADD CONSTRAINT k_innodb_metrics_at_subject_fkey FOREIGN KEY (subject) REFERENCES knowledge.subjects(id);
+
+
+--
+-- Name: k_innodb_metrics_at k_innodb_metrics_at_superseded_by_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_innodb_metrics_at
+    ADD CONSTRAINT k_innodb_metrics_at_superseded_by_fkey FOREIGN KEY (superseded_by) REFERENCES engine_mysql.k_innodb_metrics_at(id) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: k_innodb_metrics_at k_innodb_metrics_at_written_by_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_innodb_metrics_at
+    ADD CONSTRAINT k_innodb_metrics_at_written_by_fkey FOREIGN KEY (written_by) REFERENCES knowledge.stage_runs(id);
 
 
 --
@@ -14228,6 +17297,54 @@ ALTER TABLE ONLY engine_mysql.k_limits_at
 
 
 --
+-- Name: k_optimizer_switches_at k_optimizer_switches_at_build_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_optimizer_switches_at
+    ADD CONSTRAINT k_optimizer_switches_at_build_fkey FOREIGN KEY (build) REFERENCES knowledge.builds(id);
+
+
+--
+-- Name: k_optimizer_switches_at k_optimizer_switches_at_harvest_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_optimizer_switches_at
+    ADD CONSTRAINT k_optimizer_switches_at_harvest_fkey FOREIGN KEY (harvest) REFERENCES knowledge.harvests(id);
+
+
+--
+-- Name: k_optimizer_switches_at k_optimizer_switches_at_passage_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_optimizer_switches_at
+    ADD CONSTRAINT k_optimizer_switches_at_passage_fkey FOREIGN KEY (passage) REFERENCES knowledge.passages(id);
+
+
+--
+-- Name: k_optimizer_switches_at k_optimizer_switches_at_subject_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_optimizer_switches_at
+    ADD CONSTRAINT k_optimizer_switches_at_subject_fkey FOREIGN KEY (subject) REFERENCES knowledge.subjects(id);
+
+
+--
+-- Name: k_optimizer_switches_at k_optimizer_switches_at_superseded_by_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_optimizer_switches_at
+    ADD CONSTRAINT k_optimizer_switches_at_superseded_by_fkey FOREIGN KEY (superseded_by) REFERENCES engine_mysql.k_optimizer_switches_at(id) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: k_optimizer_switches_at k_optimizer_switches_at_written_by_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_optimizer_switches_at
+    ADD CONSTRAINT k_optimizer_switches_at_written_by_fkey FOREIGN KEY (written_by) REFERENCES knowledge.stage_runs(id);
+
+
+--
 -- Name: k_plugins_at k_plugins_at_build_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
@@ -14324,6 +17441,102 @@ ALTER TABLE ONLY engine_mysql.k_privileges_at
 
 
 --
+-- Name: k_ps_setup_at k_ps_setup_at_build_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_ps_setup_at
+    ADD CONSTRAINT k_ps_setup_at_build_fkey FOREIGN KEY (build) REFERENCES knowledge.builds(id);
+
+
+--
+-- Name: k_ps_setup_at k_ps_setup_at_harvest_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_ps_setup_at
+    ADD CONSTRAINT k_ps_setup_at_harvest_fkey FOREIGN KEY (harvest) REFERENCES knowledge.harvests(id);
+
+
+--
+-- Name: k_ps_setup_at k_ps_setup_at_passage_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_ps_setup_at
+    ADD CONSTRAINT k_ps_setup_at_passage_fkey FOREIGN KEY (passage) REFERENCES knowledge.passages(id);
+
+
+--
+-- Name: k_ps_setup_at k_ps_setup_at_subject_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_ps_setup_at
+    ADD CONSTRAINT k_ps_setup_at_subject_fkey FOREIGN KEY (subject) REFERENCES knowledge.subjects(id);
+
+
+--
+-- Name: k_ps_setup_at k_ps_setup_at_superseded_by_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_ps_setup_at
+    ADD CONSTRAINT k_ps_setup_at_superseded_by_fkey FOREIGN KEY (superseded_by) REFERENCES engine_mysql.k_ps_setup_at(id) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: k_ps_setup_at k_ps_setup_at_written_by_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_ps_setup_at
+    ADD CONSTRAINT k_ps_setup_at_written_by_fkey FOREIGN KEY (written_by) REFERENCES knowledge.stage_runs(id);
+
+
+--
+-- Name: k_spatial_systems_at k_spatial_systems_at_build_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_spatial_systems_at
+    ADD CONSTRAINT k_spatial_systems_at_build_fkey FOREIGN KEY (build) REFERENCES knowledge.builds(id);
+
+
+--
+-- Name: k_spatial_systems_at k_spatial_systems_at_harvest_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_spatial_systems_at
+    ADD CONSTRAINT k_spatial_systems_at_harvest_fkey FOREIGN KEY (harvest) REFERENCES knowledge.harvests(id);
+
+
+--
+-- Name: k_spatial_systems_at k_spatial_systems_at_passage_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_spatial_systems_at
+    ADD CONSTRAINT k_spatial_systems_at_passage_fkey FOREIGN KEY (passage) REFERENCES knowledge.passages(id);
+
+
+--
+-- Name: k_spatial_systems_at k_spatial_systems_at_subject_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_spatial_systems_at
+    ADD CONSTRAINT k_spatial_systems_at_subject_fkey FOREIGN KEY (subject) REFERENCES knowledge.subjects(id);
+
+
+--
+-- Name: k_spatial_systems_at k_spatial_systems_at_superseded_by_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_spatial_systems_at
+    ADD CONSTRAINT k_spatial_systems_at_superseded_by_fkey FOREIGN KEY (superseded_by) REFERENCES engine_mysql.k_spatial_systems_at(id) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: k_spatial_systems_at k_spatial_systems_at_written_by_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_spatial_systems_at
+    ADD CONSTRAINT k_spatial_systems_at_written_by_fkey FOREIGN KEY (written_by) REFERENCES knowledge.stage_runs(id);
+
+
+--
 -- Name: k_sql_mode_flags_at k_sql_mode_flags_at_build_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
@@ -14380,6 +17593,54 @@ ALTER TABLE ONLY engine_mysql.k_sql_mode_flags_at
 
 
 --
+-- Name: k_startup_options_at k_startup_options_at_build_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_startup_options_at
+    ADD CONSTRAINT k_startup_options_at_build_fkey FOREIGN KEY (build) REFERENCES knowledge.builds(id);
+
+
+--
+-- Name: k_startup_options_at k_startup_options_at_harvest_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_startup_options_at
+    ADD CONSTRAINT k_startup_options_at_harvest_fkey FOREIGN KEY (harvest) REFERENCES knowledge.harvests(id);
+
+
+--
+-- Name: k_startup_options_at k_startup_options_at_passage_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_startup_options_at
+    ADD CONSTRAINT k_startup_options_at_passage_fkey FOREIGN KEY (passage) REFERENCES knowledge.passages(id);
+
+
+--
+-- Name: k_startup_options_at k_startup_options_at_subject_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_startup_options_at
+    ADD CONSTRAINT k_startup_options_at_subject_fkey FOREIGN KEY (subject) REFERENCES knowledge.subjects(id);
+
+
+--
+-- Name: k_startup_options_at k_startup_options_at_superseded_by_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_startup_options_at
+    ADD CONSTRAINT k_startup_options_at_superseded_by_fkey FOREIGN KEY (superseded_by) REFERENCES engine_mysql.k_startup_options_at(id) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: k_startup_options_at k_startup_options_at_written_by_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_startup_options_at
+    ADD CONSTRAINT k_startup_options_at_written_by_fkey FOREIGN KEY (written_by) REFERENCES knowledge.stage_runs(id);
+
+
+--
 -- Name: k_status_variables_at k_status_variables_at_build_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
@@ -14425,6 +17686,54 @@ ALTER TABLE ONLY engine_mysql.k_status_variables_at
 
 ALTER TABLE ONLY engine_mysql.k_status_variables_at
     ADD CONSTRAINT k_status_variables_at_written_by_fkey FOREIGN KEY (written_by) REFERENCES knowledge.stage_runs(id);
+
+
+--
+-- Name: k_stopwords_at k_stopwords_at_build_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_stopwords_at
+    ADD CONSTRAINT k_stopwords_at_build_fkey FOREIGN KEY (build) REFERENCES knowledge.builds(id);
+
+
+--
+-- Name: k_stopwords_at k_stopwords_at_harvest_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_stopwords_at
+    ADD CONSTRAINT k_stopwords_at_harvest_fkey FOREIGN KEY (harvest) REFERENCES knowledge.harvests(id);
+
+
+--
+-- Name: k_stopwords_at k_stopwords_at_passage_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_stopwords_at
+    ADD CONSTRAINT k_stopwords_at_passage_fkey FOREIGN KEY (passage) REFERENCES knowledge.passages(id);
+
+
+--
+-- Name: k_stopwords_at k_stopwords_at_subject_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_stopwords_at
+    ADD CONSTRAINT k_stopwords_at_subject_fkey FOREIGN KEY (subject) REFERENCES knowledge.subjects(id);
+
+
+--
+-- Name: k_stopwords_at k_stopwords_at_superseded_by_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_stopwords_at
+    ADD CONSTRAINT k_stopwords_at_superseded_by_fkey FOREIGN KEY (superseded_by) REFERENCES engine_mysql.k_stopwords_at(id) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: k_stopwords_at k_stopwords_at_written_by_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_stopwords_at
+    ADD CONSTRAINT k_stopwords_at_written_by_fkey FOREIGN KEY (written_by) REFERENCES knowledge.stage_runs(id);
 
 
 --
@@ -14532,6 +17841,54 @@ ALTER TABLE ONLY engine_mysql.k_syntax_at
 
 
 --
+-- Name: k_sys_config_at k_sys_config_at_build_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_sys_config_at
+    ADD CONSTRAINT k_sys_config_at_build_fkey FOREIGN KEY (build) REFERENCES knowledge.builds(id);
+
+
+--
+-- Name: k_sys_config_at k_sys_config_at_harvest_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_sys_config_at
+    ADD CONSTRAINT k_sys_config_at_harvest_fkey FOREIGN KEY (harvest) REFERENCES knowledge.harvests(id);
+
+
+--
+-- Name: k_sys_config_at k_sys_config_at_passage_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_sys_config_at
+    ADD CONSTRAINT k_sys_config_at_passage_fkey FOREIGN KEY (passage) REFERENCES knowledge.passages(id);
+
+
+--
+-- Name: k_sys_config_at k_sys_config_at_subject_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_sys_config_at
+    ADD CONSTRAINT k_sys_config_at_subject_fkey FOREIGN KEY (subject) REFERENCES knowledge.subjects(id);
+
+
+--
+-- Name: k_sys_config_at k_sys_config_at_superseded_by_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_sys_config_at
+    ADD CONSTRAINT k_sys_config_at_superseded_by_fkey FOREIGN KEY (superseded_by) REFERENCES engine_mysql.k_sys_config_at(id) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: k_sys_config_at k_sys_config_at_written_by_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_sys_config_at
+    ADD CONSTRAINT k_sys_config_at_written_by_fkey FOREIGN KEY (written_by) REFERENCES knowledge.stage_runs(id);
+
+
+--
 -- Name: k_time_zones_at k_time_zones_at_build_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
@@ -14633,6 +17990,54 @@ ALTER TABLE ONLY engine_mysql.k_types_at
 
 ALTER TABLE ONLY engine_mysql.k_types_at
     ADD CONSTRAINT k_types_at_written_by_fkey FOREIGN KEY (written_by) REFERENCES knowledge.stage_runs(id);
+
+
+--
+-- Name: k_units_at k_units_at_build_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_units_at
+    ADD CONSTRAINT k_units_at_build_fkey FOREIGN KEY (build) REFERENCES knowledge.builds(id);
+
+
+--
+-- Name: k_units_at k_units_at_harvest_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_units_at
+    ADD CONSTRAINT k_units_at_harvest_fkey FOREIGN KEY (harvest) REFERENCES knowledge.harvests(id);
+
+
+--
+-- Name: k_units_at k_units_at_passage_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_units_at
+    ADD CONSTRAINT k_units_at_passage_fkey FOREIGN KEY (passage) REFERENCES knowledge.passages(id);
+
+
+--
+-- Name: k_units_at k_units_at_subject_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_units_at
+    ADD CONSTRAINT k_units_at_subject_fkey FOREIGN KEY (subject) REFERENCES knowledge.subjects(id);
+
+
+--
+-- Name: k_units_at k_units_at_superseded_by_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_units_at
+    ADD CONSTRAINT k_units_at_superseded_by_fkey FOREIGN KEY (superseded_by) REFERENCES engine_mysql.k_units_at(id) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: k_units_at k_units_at_written_by_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.k_units_at
+    ADD CONSTRAINT k_units_at_written_by_fkey FOREIGN KEY (written_by) REFERENCES knowledge.stage_runs(id);
 
 
 --
@@ -14788,6 +18193,22 @@ ALTER TABLE ONLY engine_mysql.partitions
 
 
 --
+-- Name: plugins plugins_design_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.plugins
+    ADD CONSTRAINT plugins_design_fkey FOREIGN KEY (design) REFERENCES cortex.designs(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: plugins plugins_design_id_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.plugins
+    ADD CONSTRAINT plugins_design_id_fkey FOREIGN KEY (design, id) REFERENCES cortex.objects(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
 -- Name: privileges privileges_design_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
@@ -14817,6 +18238,62 @@ ALTER TABLE ONLY engine_mysql.privileges
 
 ALTER TABLE ONLY engine_mysql.privileges
     ADD CONSTRAINT privileges_design_proxied_fkey FOREIGN KEY (design, proxied) REFERENCES engine_mysql.accounts(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: replication_channels replication_channels_design_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.replication_channels
+    ADD CONSTRAINT replication_channels_design_fkey FOREIGN KEY (design) REFERENCES cortex.designs(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: replication_channels replication_channels_design_instance_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.replication_channels
+    ADD CONSTRAINT replication_channels_design_instance_fkey FOREIGN KEY (design, instance) REFERENCES engine_mysql.instances(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: replication_failover_sources replication_failover_sources_design_channel_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.replication_failover_sources
+    ADD CONSTRAINT replication_failover_sources_design_channel_fkey FOREIGN KEY (design, channel) REFERENCES engine_mysql.replication_channels(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: replication_failover_sources replication_failover_sources_design_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.replication_failover_sources
+    ADD CONSTRAINT replication_failover_sources_design_fkey FOREIGN KEY (design) REFERENCES cortex.designs(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: replication_filters replication_filters_design_channel_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.replication_filters
+    ADD CONSTRAINT replication_filters_design_channel_fkey FOREIGN KEY (design, channel) REFERENCES engine_mysql.replication_channels(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: replication_filters replication_filters_design_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.replication_filters
+    ADD CONSTRAINT replication_filters_design_fkey FOREIGN KEY (design) REFERENCES cortex.designs(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: replication_filters replication_filters_design_instance_fkey; Type: FK CONSTRAINT; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE ONLY engine_mysql.replication_filters
+    ADD CONSTRAINT replication_filters_design_instance_fkey FOREIGN KEY (design, instance) REFERENCES engine_mysql.instances(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
 
 
 --
@@ -15931,6 +19408,20 @@ CREATE POLICY everyone ON engine_mysql.events TO cortex_owner, cortex_service, c
 
 
 --
+-- Name: group_replication_actions everyone; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE POLICY everyone ON engine_mysql.group_replication_actions TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+
+
+--
+-- Name: histograms everyone; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE POLICY everyone ON engine_mysql.histograms TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+
+
+--
 -- Name: index_parts everyone; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
@@ -15942,6 +19433,13 @@ CREATE POLICY everyone ON engine_mysql.index_parts TO cortex_owner, cortex_servi
 --
 
 CREATE POLICY everyone ON engine_mysql.indexes TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+
+
+--
+-- Name: instance_settings everyone; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE POLICY everyone ON engine_mysql.instance_settings TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
 
 
 --
@@ -15980,10 +19478,38 @@ CREATE POLICY everyone ON engine_mysql.partitions TO cortex_owner, cortex_servic
 
 
 --
+-- Name: plugins everyone; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE POLICY everyone ON engine_mysql.plugins TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+
+
+--
 -- Name: privileges everyone; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
 CREATE POLICY everyone ON engine_mysql.privileges TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+
+
+--
+-- Name: replication_channels everyone; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE POLICY everyone ON engine_mysql.replication_channels TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+
+
+--
+-- Name: replication_failover_sources everyone; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE POLICY everyone ON engine_mysql.replication_failover_sources TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+
+
+--
+-- Name: replication_filters everyone; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE POLICY everyone ON engine_mysql.replication_filters TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
 
 
 --
@@ -16057,6 +19583,18 @@ CREATE POLICY everyone ON engine_mysql.views TO cortex_owner, cortex_service, co
 
 
 --
+-- Name: group_replication_actions; Type: ROW SECURITY; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE engine_mysql.group_replication_actions ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: histograms; Type: ROW SECURITY; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE engine_mysql.histograms ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: index_parts; Type: ROW SECURITY; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
@@ -16067,6 +19605,12 @@ ALTER TABLE engine_mysql.index_parts ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE engine_mysql.indexes ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: instance_settings; Type: ROW SECURITY; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE engine_mysql.instance_settings ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: instances; Type: ROW SECURITY; Schema: engine_mysql; Owner: engine_mysql_owner
@@ -16140,6 +19684,20 @@ CREATE POLICY own_engine ON engine_mysql.events USING ((design IN ( SELECT corte
 
 
 --
+-- Name: group_replication_actions own_engine; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE POLICY own_engine ON engine_mysql.group_replication_actions USING ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of))) WITH CHECK ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of)));
+
+
+--
+-- Name: histograms own_engine; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE POLICY own_engine ON engine_mysql.histograms USING ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of))) WITH CHECK ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of)));
+
+
+--
 -- Name: index_parts own_engine; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
@@ -16151,6 +19709,13 @@ CREATE POLICY own_engine ON engine_mysql.index_parts USING ((design IN ( SELECT 
 --
 
 CREATE POLICY own_engine ON engine_mysql.indexes USING ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of))) WITH CHECK ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of)));
+
+
+--
+-- Name: instance_settings own_engine; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE POLICY own_engine ON engine_mysql.instance_settings USING ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of))) WITH CHECK ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of)));
 
 
 --
@@ -16189,10 +19754,38 @@ CREATE POLICY own_engine ON engine_mysql.partitions USING ((design IN ( SELECT c
 
 
 --
+-- Name: plugins own_engine; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE POLICY own_engine ON engine_mysql.plugins USING ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of))) WITH CHECK ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of)));
+
+
+--
 -- Name: privileges own_engine; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
 CREATE POLICY own_engine ON engine_mysql.privileges USING ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of))) WITH CHECK ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of)));
+
+
+--
+-- Name: replication_channels own_engine; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE POLICY own_engine ON engine_mysql.replication_channels USING ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of))) WITH CHECK ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of)));
+
+
+--
+-- Name: replication_failover_sources own_engine; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE POLICY own_engine ON engine_mysql.replication_failover_sources USING ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of))) WITH CHECK ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of)));
+
+
+--
+-- Name: replication_filters own_engine; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE POLICY own_engine ON engine_mysql.replication_filters USING ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of))) WITH CHECK ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of)));
 
 
 --
@@ -16278,10 +19871,34 @@ ALTER TABLE engine_mysql.partitionings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE engine_mysql.partitions ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: plugins; Type: ROW SECURITY; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE engine_mysql.plugins ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: privileges; Type: ROW SECURITY; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
 ALTER TABLE engine_mysql.privileges ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: replication_channels; Type: ROW SECURITY; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE engine_mysql.replication_channels ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: replication_failover_sources; Type: ROW SECURITY; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE engine_mysql.replication_failover_sources ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: replication_filters; Type: ROW SECURITY; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+ALTER TABLE engine_mysql.replication_filters ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: resource_groups; Type: ROW SECURITY; Schema: engine_mysql; Owner: engine_mysql_owner
@@ -16790,6 +20407,17 @@ GRANT ALL ON FUNCTION cortex.register_global_table(plugin text, name text, comme
 GRANT ALL ON FUNCTION cortex.register_global_table(plugin text, name text, comment text) TO insight_owner;
 GRANT ALL ON FUNCTION cortex.register_global_table(plugin text, name text, comment text) TO knowledge_owner;
 GRANT ALL ON FUNCTION cortex.register_global_table(plugin text, name text, comment text) TO ui_owner;
+
+
+--
+-- Name: FUNCTION register_object_kind(plugin text, kind text, name text, has_columns boolean, details text, since text); Type: ACL; Schema: cortex; Owner: cortex_owner
+--
+
+REVOKE ALL ON FUNCTION cortex.register_object_kind(plugin text, kind text, name text, has_columns boolean, details text, since text) FROM PUBLIC;
+GRANT ALL ON FUNCTION cortex.register_object_kind(plugin text, kind text, name text, has_columns boolean, details text, since text) TO engine_mysql_owner;
+GRANT ALL ON FUNCTION cortex.register_object_kind(plugin text, kind text, name text, has_columns boolean, details text, since text) TO insight_owner;
+GRANT ALL ON FUNCTION cortex.register_object_kind(plugin text, kind text, name text, has_columns boolean, details text, since text) TO knowledge_owner;
+GRANT ALL ON FUNCTION cortex.register_object_kind(plugin text, kind text, name text, has_columns boolean, details text, since text) TO ui_owner;
 
 
 --
@@ -17437,6 +21065,28 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.events TO engine_mysql_s
 
 
 --
+-- Name: TABLE group_replication_actions; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+GRANT SELECT ON TABLE engine_mysql.group_replication_actions TO cortex_agent;
+GRANT SELECT ON TABLE engine_mysql.group_replication_actions TO cortex_reader;
+GRANT SELECT ON TABLE engine_mysql.group_replication_actions TO cortex_service;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.group_replication_actions TO cortex_owner;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.group_replication_actions TO engine_mysql_service;
+
+
+--
+-- Name: TABLE histograms; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+GRANT SELECT ON TABLE engine_mysql.histograms TO cortex_agent;
+GRANT SELECT ON TABLE engine_mysql.histograms TO cortex_reader;
+GRANT SELECT ON TABLE engine_mysql.histograms TO cortex_service;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.histograms TO cortex_owner;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.histograms TO engine_mysql_service;
+
+
+--
 -- Name: TABLE index_parts; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
@@ -17459,6 +21109,17 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.indexes TO engine_mysql_
 
 
 --
+-- Name: TABLE instance_settings; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+GRANT SELECT ON TABLE engine_mysql.instance_settings TO cortex_agent;
+GRANT SELECT ON TABLE engine_mysql.instance_settings TO cortex_reader;
+GRANT SELECT ON TABLE engine_mysql.instance_settings TO cortex_service;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.instance_settings TO cortex_owner;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.instance_settings TO engine_mysql_service;
+
+
+--
 -- Name: TABLE instances; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
@@ -17467,6 +21128,36 @@ GRANT SELECT ON TABLE engine_mysql.instances TO cortex_reader;
 GRANT SELECT ON TABLE engine_mysql.instances TO cortex_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.instances TO cortex_owner;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.instances TO engine_mysql_service;
+
+
+--
+-- Name: TABLE k_account_grants_at; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+GRANT INSERT,DELETE,UPDATE ON TABLE engine_mysql.k_account_grants_at TO cortex_owner;
+GRANT SELECT ON TABLE engine_mysql.k_account_grants_at TO cortex_agent;
+GRANT SELECT ON TABLE engine_mysql.k_account_grants_at TO cortex_reader;
+GRANT SELECT ON TABLE engine_mysql.k_account_grants_at TO cortex_service;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.k_account_grants_at TO engine_mysql_service;
+GRANT SELECT,REFERENCES ON TABLE engine_mysql.k_account_grants_at TO cortex_owner WITH GRANT OPTION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT REFERENCES ON TABLE engine_mysql.k_account_grants_at TO insight_owner;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT SELECT ON TABLE engine_mysql.k_account_grants_at TO insight_service;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT REFERENCES ON TABLE engine_mysql.k_account_grants_at TO knowledge_owner;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT SELECT ON TABLE engine_mysql.k_account_grants_at TO knowledge_service;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT REFERENCES ON TABLE engine_mysql.k_account_grants_at TO ui_owner;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT SELECT ON TABLE engine_mysql.k_account_grants_at TO ui_service;
+RESET SESSION AUTHORIZATION;
 
 
 --
@@ -17496,6 +21187,36 @@ GRANT REFERENCES ON TABLE engine_mysql.k_accounts_at TO ui_owner;
 RESET SESSION AUTHORIZATION;
 SET SESSION AUTHORIZATION cortex_owner;
 GRANT SELECT ON TABLE engine_mysql.k_accounts_at TO ui_service;
+RESET SESSION AUTHORIZATION;
+
+
+--
+-- Name: TABLE k_builtin_routines_at; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+GRANT INSERT,DELETE,UPDATE ON TABLE engine_mysql.k_builtin_routines_at TO cortex_owner;
+GRANT SELECT ON TABLE engine_mysql.k_builtin_routines_at TO cortex_agent;
+GRANT SELECT ON TABLE engine_mysql.k_builtin_routines_at TO cortex_reader;
+GRANT SELECT ON TABLE engine_mysql.k_builtin_routines_at TO cortex_service;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.k_builtin_routines_at TO engine_mysql_service;
+GRANT SELECT,REFERENCES ON TABLE engine_mysql.k_builtin_routines_at TO cortex_owner WITH GRANT OPTION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT REFERENCES ON TABLE engine_mysql.k_builtin_routines_at TO insight_owner;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT SELECT ON TABLE engine_mysql.k_builtin_routines_at TO insight_service;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT REFERENCES ON TABLE engine_mysql.k_builtin_routines_at TO knowledge_owner;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT SELECT ON TABLE engine_mysql.k_builtin_routines_at TO knowledge_service;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT REFERENCES ON TABLE engine_mysql.k_builtin_routines_at TO ui_owner;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT SELECT ON TABLE engine_mysql.k_builtin_routines_at TO ui_service;
 RESET SESSION AUTHORIZATION;
 
 
@@ -17620,6 +21341,36 @@ RESET SESSION AUTHORIZATION;
 
 
 --
+-- Name: TABLE k_costs_at; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+GRANT INSERT,DELETE,UPDATE ON TABLE engine_mysql.k_costs_at TO cortex_owner;
+GRANT SELECT ON TABLE engine_mysql.k_costs_at TO cortex_agent;
+GRANT SELECT ON TABLE engine_mysql.k_costs_at TO cortex_reader;
+GRANT SELECT ON TABLE engine_mysql.k_costs_at TO cortex_service;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.k_costs_at TO engine_mysql_service;
+GRANT SELECT,REFERENCES ON TABLE engine_mysql.k_costs_at TO cortex_owner WITH GRANT OPTION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT REFERENCES ON TABLE engine_mysql.k_costs_at TO insight_owner;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT SELECT ON TABLE engine_mysql.k_costs_at TO insight_service;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT REFERENCES ON TABLE engine_mysql.k_costs_at TO knowledge_owner;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT SELECT ON TABLE engine_mysql.k_costs_at TO knowledge_service;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT REFERENCES ON TABLE engine_mysql.k_costs_at TO ui_owner;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT SELECT ON TABLE engine_mysql.k_costs_at TO ui_service;
+RESET SESSION AUTHORIZATION;
+
+
+--
 -- Name: TABLE k_errors_at; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
@@ -17676,6 +21427,66 @@ GRANT REFERENCES ON TABLE engine_mysql.k_functions_at TO ui_owner;
 RESET SESSION AUTHORIZATION;
 SET SESSION AUTHORIZATION cortex_owner;
 GRANT SELECT ON TABLE engine_mysql.k_functions_at TO ui_service;
+RESET SESSION AUTHORIZATION;
+
+
+--
+-- Name: TABLE k_help_topics_at; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+GRANT INSERT,DELETE,UPDATE ON TABLE engine_mysql.k_help_topics_at TO cortex_owner;
+GRANT SELECT ON TABLE engine_mysql.k_help_topics_at TO cortex_agent;
+GRANT SELECT ON TABLE engine_mysql.k_help_topics_at TO cortex_reader;
+GRANT SELECT ON TABLE engine_mysql.k_help_topics_at TO cortex_service;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.k_help_topics_at TO engine_mysql_service;
+GRANT SELECT,REFERENCES ON TABLE engine_mysql.k_help_topics_at TO cortex_owner WITH GRANT OPTION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT REFERENCES ON TABLE engine_mysql.k_help_topics_at TO insight_owner;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT SELECT ON TABLE engine_mysql.k_help_topics_at TO insight_service;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT REFERENCES ON TABLE engine_mysql.k_help_topics_at TO knowledge_owner;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT SELECT ON TABLE engine_mysql.k_help_topics_at TO knowledge_service;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT REFERENCES ON TABLE engine_mysql.k_help_topics_at TO ui_owner;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT SELECT ON TABLE engine_mysql.k_help_topics_at TO ui_service;
+RESET SESSION AUTHORIZATION;
+
+
+--
+-- Name: TABLE k_innodb_metrics_at; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+GRANT INSERT,DELETE,UPDATE ON TABLE engine_mysql.k_innodb_metrics_at TO cortex_owner;
+GRANT SELECT ON TABLE engine_mysql.k_innodb_metrics_at TO cortex_agent;
+GRANT SELECT ON TABLE engine_mysql.k_innodb_metrics_at TO cortex_reader;
+GRANT SELECT ON TABLE engine_mysql.k_innodb_metrics_at TO cortex_service;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.k_innodb_metrics_at TO engine_mysql_service;
+GRANT SELECT,REFERENCES ON TABLE engine_mysql.k_innodb_metrics_at TO cortex_owner WITH GRANT OPTION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT REFERENCES ON TABLE engine_mysql.k_innodb_metrics_at TO insight_owner;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT SELECT ON TABLE engine_mysql.k_innodb_metrics_at TO insight_service;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT REFERENCES ON TABLE engine_mysql.k_innodb_metrics_at TO knowledge_owner;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT SELECT ON TABLE engine_mysql.k_innodb_metrics_at TO knowledge_service;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT REFERENCES ON TABLE engine_mysql.k_innodb_metrics_at TO ui_owner;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT SELECT ON TABLE engine_mysql.k_innodb_metrics_at TO ui_service;
 RESET SESSION AUTHORIZATION;
 
 
@@ -17740,6 +21551,36 @@ RESET SESSION AUTHORIZATION;
 
 
 --
+-- Name: TABLE k_optimizer_switches_at; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+GRANT INSERT,DELETE,UPDATE ON TABLE engine_mysql.k_optimizer_switches_at TO cortex_owner;
+GRANT SELECT ON TABLE engine_mysql.k_optimizer_switches_at TO cortex_agent;
+GRANT SELECT ON TABLE engine_mysql.k_optimizer_switches_at TO cortex_reader;
+GRANT SELECT ON TABLE engine_mysql.k_optimizer_switches_at TO cortex_service;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.k_optimizer_switches_at TO engine_mysql_service;
+GRANT SELECT,REFERENCES ON TABLE engine_mysql.k_optimizer_switches_at TO cortex_owner WITH GRANT OPTION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT REFERENCES ON TABLE engine_mysql.k_optimizer_switches_at TO insight_owner;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT SELECT ON TABLE engine_mysql.k_optimizer_switches_at TO insight_service;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT REFERENCES ON TABLE engine_mysql.k_optimizer_switches_at TO knowledge_owner;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT SELECT ON TABLE engine_mysql.k_optimizer_switches_at TO knowledge_service;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT REFERENCES ON TABLE engine_mysql.k_optimizer_switches_at TO ui_owner;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT SELECT ON TABLE engine_mysql.k_optimizer_switches_at TO ui_service;
+RESET SESSION AUTHORIZATION;
+
+
+--
 -- Name: TABLE k_plugins_at; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
@@ -17800,6 +21641,66 @@ RESET SESSION AUTHORIZATION;
 
 
 --
+-- Name: TABLE k_ps_setup_at; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+GRANT INSERT,DELETE,UPDATE ON TABLE engine_mysql.k_ps_setup_at TO cortex_owner;
+GRANT SELECT ON TABLE engine_mysql.k_ps_setup_at TO cortex_agent;
+GRANT SELECT ON TABLE engine_mysql.k_ps_setup_at TO cortex_reader;
+GRANT SELECT ON TABLE engine_mysql.k_ps_setup_at TO cortex_service;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.k_ps_setup_at TO engine_mysql_service;
+GRANT SELECT,REFERENCES ON TABLE engine_mysql.k_ps_setup_at TO cortex_owner WITH GRANT OPTION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT REFERENCES ON TABLE engine_mysql.k_ps_setup_at TO insight_owner;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT SELECT ON TABLE engine_mysql.k_ps_setup_at TO insight_service;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT REFERENCES ON TABLE engine_mysql.k_ps_setup_at TO knowledge_owner;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT SELECT ON TABLE engine_mysql.k_ps_setup_at TO knowledge_service;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT REFERENCES ON TABLE engine_mysql.k_ps_setup_at TO ui_owner;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT SELECT ON TABLE engine_mysql.k_ps_setup_at TO ui_service;
+RESET SESSION AUTHORIZATION;
+
+
+--
+-- Name: TABLE k_spatial_systems_at; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+GRANT INSERT,DELETE,UPDATE ON TABLE engine_mysql.k_spatial_systems_at TO cortex_owner;
+GRANT SELECT ON TABLE engine_mysql.k_spatial_systems_at TO cortex_agent;
+GRANT SELECT ON TABLE engine_mysql.k_spatial_systems_at TO cortex_reader;
+GRANT SELECT ON TABLE engine_mysql.k_spatial_systems_at TO cortex_service;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.k_spatial_systems_at TO engine_mysql_service;
+GRANT SELECT,REFERENCES ON TABLE engine_mysql.k_spatial_systems_at TO cortex_owner WITH GRANT OPTION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT REFERENCES ON TABLE engine_mysql.k_spatial_systems_at TO insight_owner;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT SELECT ON TABLE engine_mysql.k_spatial_systems_at TO insight_service;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT REFERENCES ON TABLE engine_mysql.k_spatial_systems_at TO knowledge_owner;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT SELECT ON TABLE engine_mysql.k_spatial_systems_at TO knowledge_service;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT REFERENCES ON TABLE engine_mysql.k_spatial_systems_at TO ui_owner;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT SELECT ON TABLE engine_mysql.k_spatial_systems_at TO ui_service;
+RESET SESSION AUTHORIZATION;
+
+
+--
 -- Name: TABLE k_sql_mode_flags_at; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
@@ -17830,6 +21731,36 @@ RESET SESSION AUTHORIZATION;
 
 
 --
+-- Name: TABLE k_startup_options_at; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+GRANT INSERT,DELETE,UPDATE ON TABLE engine_mysql.k_startup_options_at TO cortex_owner;
+GRANT SELECT ON TABLE engine_mysql.k_startup_options_at TO cortex_agent;
+GRANT SELECT ON TABLE engine_mysql.k_startup_options_at TO cortex_reader;
+GRANT SELECT ON TABLE engine_mysql.k_startup_options_at TO cortex_service;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.k_startup_options_at TO engine_mysql_service;
+GRANT SELECT,REFERENCES ON TABLE engine_mysql.k_startup_options_at TO cortex_owner WITH GRANT OPTION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT REFERENCES ON TABLE engine_mysql.k_startup_options_at TO insight_owner;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT SELECT ON TABLE engine_mysql.k_startup_options_at TO insight_service;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT REFERENCES ON TABLE engine_mysql.k_startup_options_at TO knowledge_owner;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT SELECT ON TABLE engine_mysql.k_startup_options_at TO knowledge_service;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT REFERENCES ON TABLE engine_mysql.k_startup_options_at TO ui_owner;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT SELECT ON TABLE engine_mysql.k_startup_options_at TO ui_service;
+RESET SESSION AUTHORIZATION;
+
+
+--
 -- Name: TABLE k_status_variables_at; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
@@ -17856,6 +21787,36 @@ GRANT REFERENCES ON TABLE engine_mysql.k_status_variables_at TO ui_owner;
 RESET SESSION AUTHORIZATION;
 SET SESSION AUTHORIZATION cortex_owner;
 GRANT SELECT ON TABLE engine_mysql.k_status_variables_at TO ui_service;
+RESET SESSION AUTHORIZATION;
+
+
+--
+-- Name: TABLE k_stopwords_at; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+GRANT INSERT,DELETE,UPDATE ON TABLE engine_mysql.k_stopwords_at TO cortex_owner;
+GRANT SELECT ON TABLE engine_mysql.k_stopwords_at TO cortex_agent;
+GRANT SELECT ON TABLE engine_mysql.k_stopwords_at TO cortex_reader;
+GRANT SELECT ON TABLE engine_mysql.k_stopwords_at TO cortex_service;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.k_stopwords_at TO engine_mysql_service;
+GRANT SELECT,REFERENCES ON TABLE engine_mysql.k_stopwords_at TO cortex_owner WITH GRANT OPTION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT REFERENCES ON TABLE engine_mysql.k_stopwords_at TO insight_owner;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT SELECT ON TABLE engine_mysql.k_stopwords_at TO insight_service;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT REFERENCES ON TABLE engine_mysql.k_stopwords_at TO knowledge_owner;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT SELECT ON TABLE engine_mysql.k_stopwords_at TO knowledge_service;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT REFERENCES ON TABLE engine_mysql.k_stopwords_at TO ui_owner;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT SELECT ON TABLE engine_mysql.k_stopwords_at TO ui_service;
 RESET SESSION AUTHORIZATION;
 
 
@@ -17920,6 +21881,36 @@ RESET SESSION AUTHORIZATION;
 
 
 --
+-- Name: TABLE k_sys_config_at; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+GRANT INSERT,DELETE,UPDATE ON TABLE engine_mysql.k_sys_config_at TO cortex_owner;
+GRANT SELECT ON TABLE engine_mysql.k_sys_config_at TO cortex_agent;
+GRANT SELECT ON TABLE engine_mysql.k_sys_config_at TO cortex_reader;
+GRANT SELECT ON TABLE engine_mysql.k_sys_config_at TO cortex_service;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.k_sys_config_at TO engine_mysql_service;
+GRANT SELECT,REFERENCES ON TABLE engine_mysql.k_sys_config_at TO cortex_owner WITH GRANT OPTION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT REFERENCES ON TABLE engine_mysql.k_sys_config_at TO insight_owner;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT SELECT ON TABLE engine_mysql.k_sys_config_at TO insight_service;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT REFERENCES ON TABLE engine_mysql.k_sys_config_at TO knowledge_owner;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT SELECT ON TABLE engine_mysql.k_sys_config_at TO knowledge_service;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT REFERENCES ON TABLE engine_mysql.k_sys_config_at TO ui_owner;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT SELECT ON TABLE engine_mysql.k_sys_config_at TO ui_service;
+RESET SESSION AUTHORIZATION;
+
+
+--
 -- Name: TABLE k_time_zones_at; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
@@ -17976,6 +21967,36 @@ GRANT REFERENCES ON TABLE engine_mysql.k_types_at TO ui_owner;
 RESET SESSION AUTHORIZATION;
 SET SESSION AUTHORIZATION cortex_owner;
 GRANT SELECT ON TABLE engine_mysql.k_types_at TO ui_service;
+RESET SESSION AUTHORIZATION;
+
+
+--
+-- Name: TABLE k_units_at; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+GRANT INSERT,DELETE,UPDATE ON TABLE engine_mysql.k_units_at TO cortex_owner;
+GRANT SELECT ON TABLE engine_mysql.k_units_at TO cortex_agent;
+GRANT SELECT ON TABLE engine_mysql.k_units_at TO cortex_reader;
+GRANT SELECT ON TABLE engine_mysql.k_units_at TO cortex_service;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.k_units_at TO engine_mysql_service;
+GRANT SELECT,REFERENCES ON TABLE engine_mysql.k_units_at TO cortex_owner WITH GRANT OPTION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT REFERENCES ON TABLE engine_mysql.k_units_at TO insight_owner;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT SELECT ON TABLE engine_mysql.k_units_at TO insight_service;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT REFERENCES ON TABLE engine_mysql.k_units_at TO knowledge_owner;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT SELECT ON TABLE engine_mysql.k_units_at TO knowledge_service;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT REFERENCES ON TABLE engine_mysql.k_units_at TO ui_owner;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION cortex_owner;
+GRANT SELECT ON TABLE engine_mysql.k_units_at TO ui_service;
 RESET SESSION AUTHORIZATION;
 
 
@@ -18054,6 +22075,17 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.partitions TO engine_mys
 
 
 --
+-- Name: TABLE plugins; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+GRANT SELECT ON TABLE engine_mysql.plugins TO cortex_agent;
+GRANT SELECT ON TABLE engine_mysql.plugins TO cortex_reader;
+GRANT SELECT ON TABLE engine_mysql.plugins TO cortex_service;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.plugins TO cortex_owner;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.plugins TO engine_mysql_service;
+
+
+--
 -- Name: TABLE privileges; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
@@ -18062,6 +22094,39 @@ GRANT SELECT ON TABLE engine_mysql.privileges TO cortex_reader;
 GRANT SELECT ON TABLE engine_mysql.privileges TO cortex_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.privileges TO cortex_owner;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.privileges TO engine_mysql_service;
+
+
+--
+-- Name: TABLE replication_channels; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+GRANT SELECT ON TABLE engine_mysql.replication_channels TO cortex_agent;
+GRANT SELECT ON TABLE engine_mysql.replication_channels TO cortex_reader;
+GRANT SELECT ON TABLE engine_mysql.replication_channels TO cortex_service;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.replication_channels TO cortex_owner;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.replication_channels TO engine_mysql_service;
+
+
+--
+-- Name: TABLE replication_failover_sources; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+GRANT SELECT ON TABLE engine_mysql.replication_failover_sources TO cortex_agent;
+GRANT SELECT ON TABLE engine_mysql.replication_failover_sources TO cortex_reader;
+GRANT SELECT ON TABLE engine_mysql.replication_failover_sources TO cortex_service;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.replication_failover_sources TO cortex_owner;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.replication_failover_sources TO engine_mysql_service;
+
+
+--
+-- Name: TABLE replication_filters; Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+GRANT SELECT ON TABLE engine_mysql.replication_filters TO cortex_agent;
+GRANT SELECT ON TABLE engine_mysql.replication_filters TO cortex_reader;
+GRANT SELECT ON TABLE engine_mysql.replication_filters TO cortex_service;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.replication_filters TO cortex_owner;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE engine_mysql.replication_filters TO engine_mysql_service;
 
 
 --

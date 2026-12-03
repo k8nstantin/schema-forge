@@ -26,6 +26,18 @@ kinds = [
   { key = "limit",           name = "Limit",            dimension = "server.limits",        facts = "engine_mysql.k_limits_at" },
   { key = "syntax",          name = "Statement or clause", dimension = "server.sql_behaviour", facts = "engine_mysql.k_syntax_at" },
   { key = "catalog_column",  name = "Catalog column",   dimension = "server.features",      facts = "engine_mysql.k_catalog_columns_at" },
+  { key = "help_topic",      name = "Help topic",       dimension = "server.language",      facts = "engine_mysql.k_help_topics_at" },
+  { key = "ps_setup",        name = "performance_schema setup entry", dimension = "server.features", facts = "engine_mysql.k_ps_setup_at" },
+  { key = "cost",            name = "Optimizer cost",   dimension = "server.settings",      facts = "engine_mysql.k_costs_at" },
+  { key = "innodb_metric",   name = "InnoDB metric",    dimension = "server.storage",       facts = "engine_mysql.k_innodb_metrics_at" },
+  { key = "stopword",        name = "Full-text stopword", dimension = "server.text",        facts = "engine_mysql.k_stopwords_at" },
+  { key = "spatial_system",  name = "Spatial reference system", dimension = "server.features", facts = "engine_mysql.k_spatial_systems_at" },
+  { key = "unit",            name = "Unit of measure",  dimension = "server.features",      facts = "engine_mysql.k_units_at" },
+  { key = "optimizer_switch", name = "optimizer_switch flag", dimension = "server.settings", facts = "engine_mysql.k_optimizer_switches_at" },
+  { key = "builtin_routine", name = "Built-in routine", dimension = "server.features",      facts = "engine_mysql.k_builtin_routines_at" },
+  { key = "sys_config",      name = "sys setting",      dimension = "server.settings",      facts = "engine_mysql.k_sys_config_at" },
+  { key = "account_grant",   name = "Built-in grant",   dimension = "server.access",        facts = "engine_mysql.k_account_grants_at" },
+  { key = "startup_option",  name = "Startup option",   dimension = "server.settings",      facts = "engine_mysql.k_startup_options_at" },
 ]
 
 # a design column a rule may test, each a real column of engine_mysql's design tables

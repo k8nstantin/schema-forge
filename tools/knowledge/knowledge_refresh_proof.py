@@ -46,9 +46,9 @@ def main(argv):
         check(first.returncode == 0 and "pass  refresh" in first.stdout, "a refresh of " + builds + " is stored", first.stdout + first.stderr)
         v = lambda sql: store.value(sql)
         check(v("SELECT count(*) FROM knowledge.dimensions") == "21", "the 21 dimensions are written", v("SELECT count(*) FROM knowledge.dimensions"))
-        check(v("SELECT count(*) FROM knowledge.subject_kinds WHERE engine = 'mysql'") == "18", "MySQL's 18 kinds of subject are written")
-        check(v("SELECT count(*) FROM knowledge.traits WHERE engine = 'mysql'") == "16", "MySQL's 16 traits are written")
         dec = tomllib.load(open(DECLARATION, "rb"))
+        check(v("SELECT count(*) FROM knowledge.subject_kinds WHERE engine = 'mysql'") == str(len(dec["kinds"])), f"MySQL's {len(dec['kinds'])} declared kinds of subject are written")
+        check(v("SELECT count(*) FROM knowledge.traits WHERE engine = 'mysql'") == str(len(dec["traits"])), f"MySQL's {len(dec['traits'])} declared traits are written")
         check(v("SELECT count(*) FROM knowledge.probes") == str(len(dec["probes"])), f"the {len(dec['probes'])} declared probes are written")
         check(v("SELECT count(*) FROM knowledge.builds") == str(len(images)), f"{len(images)} builds, each with its image digest", v("SELECT string_agg(build || ' ' || digest, ', ') FROM knowledge.builds"))
         swept = {sw["kind"] for sw in dec["sweeps"]} | {"system_variable"}

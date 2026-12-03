@@ -109,9 +109,29 @@
         ignored, read back changed, or as written; never absent</cell></row>
       <row><cell><c>k_catalog_columns_at</c></cell><cell>every column of information_schema, performance_schema, mysql and sys:
         its type and position</cell></row>
+      <row><cell><c>k_help_topics_at</c></cell><cell>the server's own help: category, text, example, manual page, keywords</cell></row>
+      <row><cell><c>k_ps_setup_at</c></cell><cell>every performance_schema setup entry (instrument, consumer, thread, logger, meter,
+        metric, actor, object, timer) as a fresh server has it, one table with a setup column</cell></row>
+      <row><cell><c>k_costs_at</c></cell><cell>the optimizer's cost constants (server and engine), value and default</cell></row>
+      <row><cell><c>k_innodb_metrics_at</c></cell><cell>the InnoDB metrics a build has, enabled or not</cell></row>
+      <row><cell><c>k_stopwords_at</c></cell><cell>InnoDB's default full-text stopwords</cell></row>
+      <row><cell><c>k_spatial_systems_at</c>, <c>k_units_at</c></cell><cell>the spatial reference systems and units of
+        measure a build ships (8.0 and later)</cell></row>
+      <row><cell><c>k_optimizer_switches_at</c></cell><cell>each optimizer_switch flag, on or off by default</cell></row>
+      <row><cell><c>k_builtin_routines_at</c>, <c>k_sys_config_at</c></cell><cell>the routines a build ships in sys and
+        mysql, and sys's own settings</cell></row>
+      <row><cell><c>k_account_grants_at</c></cell><cell>the grants a fresh server holds for the accounts it ships</cell></row>
+      <row><cell><c>k_startup_options_at</c></cell><cell>the server's command-line options (mysqld --verbose --help): what each
+        takes and its default</cell></row>
     </table>
-    <p>engine_mysql's tables in all: 43. Its version 1 holds the 24 design tables, migration 2 adds connections (25), and
-      migration 3 adds these 18 k_ tables.</p>
+    <p>engine_mysql's tables in all: 62, counted against MySQL's own catalog by tools/mysql/catalog_map_check.py, which
+      classes every table of information_schema, mysql, performance_schema and sys on 5.7, 8.0, 8.4 and 9.7
+      (engines/mysql/catalog_map.toml). Its version 1 holds 24 design tables, migration 2 adds connections, migration 3
+      the 30 k_ tables above, and migration 4 the design tables the catalog needed besides: plugins, instance_settings,
+      histograms, replication_channels, replication_filters, replication_failover_sources and group_replication_actions
+      (cortex version 8 lets a migration register a kind of object, mysql/plugin). A new release of MySQL is rows: a
+      build, its subjects and their facts; only a new kind of knowledge, or a new column of what a person designs, is a
+      change of the tables.</p>
     <p>Another engine adds its own k_ tables in its namespace on the same shared machine; the rules machinery does not
       change.</p>
   </section>
