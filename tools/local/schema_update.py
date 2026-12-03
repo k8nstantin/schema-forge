@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""The schema deployment (the owner, 2026-12-03): one source, the repository; two destinations, a container first and
-the owner's local store second; the same steps on both. A deployment does not migrate a store: it dumps the seed
-(schema/deployment_seed.toml, the only data kept), drops schema_forge and every role an install made, installs the schema
-afresh from the repository, loads the seed back, and checks the store against the repository object by object.
-Three containers roll, each an exact copy of a store:
+"""The schema deployment (the owner, 2026-12-03): spec → source → container → the owner's local store → container →
+spec; the same steps on the container and on the store. A deployment does not migrate a store: it dumps the seed
+(schema/deployment_seed.toml, the only data kept), erases everything but the server's own superuser and dba and
+verifies the server bare, installs the source, loads the seed back, checks the store against the repository object by
+object, and ends with the spec against the schema (tools/spec_schema_check.py). Three containers roll, each an exact
+copy of a store:
 
   before  the local store as it is now, copied from it and proved identical
   tested  before, copied again, deployed to, every check run on it
@@ -14,14 +15,14 @@ Identical means in every way: the server's version, every parameter, the templat
 locale and grants, how text sorts, every role with its attributes, membership, settings, password hash and the order
 it was made in, schema_forge's whole schema-only dump, every object of it and every row of every table and sequence.
 What differs is named by every run, never hidden: the connection (host, port), the dba password, the server's file
-places, the operating system each server runs on (its version string, its catalog of locales), and what each install
-makes for itself: the service accounts' passwords, the ids and times of the rows it writes (those rows compared by
-name in the object list).
+places, the operating system each server runs on (its version string, its catalog of locales, a locale's name where
+both sort alike), and what each install makes for itself: the service accounts' passwords, the times of the rows the
+seed or a deployment writes.
 
   python3 tools/local/schema_update.py            the owner, on main after a merge: the dba password asked once,
                                                   never stored or printed. The first run only copies the local store
                                                   into before; every later run proves the local store is before still,
-                                                  deploys the commit tested (the install asks to type drop), copies
+                                                  deploys the commit tested (it asks to type drop), copies
                                                   the store into after and compares it with tested
   python3 tools/local/schema_update.py --test     Claude, on main after a merge: before copied into tested, deployed
                                                   to, the commit recorded
