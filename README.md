@@ -71,7 +71,7 @@ install it, prove it and fill its knowledge:
     before --> tested[5 · sf-store-tested<br/>seed kept · erased · bare · source installed · drift 0]
     tested --> qa2{6 · QA of the tested copy<br/>as its own reader}
     qa2 -->|pass| local[7 · the owner's store<br/>proved still before · drop typed · the same deploy]
-    local --> after[8 · sf-store-after<br/>a copy of the store, identical to tested]
+    local --> after[8 · sf-store-after<br/>a fresh dump of the store, identical to tested;<br/>before against after: exactly the change tested]
     after --> qa3{9 · QA of the copy and of the store<br/>28 checks + the spec's decisions}
     qa3 -->|pass| next([after becomes before<br/>for the next change])
     qa1 -->|a finding| fix[fix the spec · fix the source<br/>or the owner accepts it by a decision]
@@ -457,6 +457,7 @@ python3 tools/local/schema_forge_install.py              # a store on a PostgreS
 python3 tools/local/schema_consistency_check.py --source # schema QA of the source, in a container of its own
 python3 tools/local/schema_update.py --test              # after a merge, Claude: deployed to a copy of the store
 python3 tools/local/schema_update.py                     # then the owner: deployed to the store, its copy compared
+python3 tools/local/schema_update.py --verify            # the owner, any time: a fresh dump of the store against before, QA, the spec
 python3 tools/cortex/cortex_proofs.py                    # every cortex proof, in fresh containers
 python3 tools/knowledge/knowledge_refresh_proof.py       # the knowledge harvested from MySQL 5.7 and 8.0, twice, and stored
 ```
