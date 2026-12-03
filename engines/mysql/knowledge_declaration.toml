@@ -68,7 +68,7 @@ traits = [
   { key = "collation",            object_kind = "mysql/table",     table = "engine_mysql.tables",   column = "collation" },
   { key = "privilege",            object_kind = "mysql/account",   table = "engine_mysql.privileges", column = "privilege", joins_by = "grantee" },
   { key = "sql_mode",                                              table = "engine_mysql.instances", column = "sql_mode", joins_by = "design" },
-  { key = "setting",                                               table = "engine_mysql.instance_settings", column = "name", joins_by = "design" },
+  { key = "setting",                                               table = "cortex.instance_settings", column = "name", joins_by = "design" },
 ]
 
 # a probe: its statements with {subject} for the subject's name, and what each outcome means

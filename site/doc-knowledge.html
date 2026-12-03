@@ -161,12 +161,14 @@ pre{margin:8px 0 0;background:var(--raised);border:1px solid var(--line);border-
         metric, actor, object, timer) as a fresh server has it, one table with a setup column</td></tr><tr><td><code>k_costs_at</code></td><td>the optimizer&#x27;s cost constants (server and engine), value and default</td></tr><tr><td><code>k_innodb_metrics_at</code></td><td>the InnoDB metrics a build has, enabled or not</td></tr><tr><td><code>k_stopwords_at</code></td><td>InnoDB&#x27;s default full-text stopwords</td></tr><tr><td><code>k_spatial_systems_at</code>, <code>k_units_at</code></td><td>the spatial reference systems and units of
         measure a build ships (8.0 and later)</td></tr><tr><td><code>k_optimizer_switches_at</code></td><td>each optimizer_switch flag, on or off by default</td></tr><tr><td><code>k_builtin_routines_at</code>, <code>k_sys_config_at</code></td><td>the routines a build ships in sys and
         mysql, and sys&#x27;s own settings</td></tr><tr><td><code>k_account_grants_at</code></td><td>the grants a fresh server holds for the accounts it ships</td></tr><tr><td><code>k_startup_options_at</code></td><td>the server&#x27;s command-line options (mysqld --verbose --help): what each
-        takes and its default</td></tr></table></div><p>engine_mysql&#x27;s tables in all: 62, counted against MySQL&#x27;s own catalog by tools/mysql/catalog_map_check.py, which
+        takes and its default</td></tr></table></div><p>engine_mysql&#x27;s tables in all: 61, counted against MySQL&#x27;s own catalog by tools/mysql/catalog_map_check.py, which
       classes every table of information_schema, mysql, performance_schema and sys on 5.7, 8.0, 8.4 and 9.7
-      (engines/mysql/catalog_map.toml). Its version 1 holds 24 design tables, migration 2 adds connections, migration 3
-      the 30 k_ tables above, and migration 4 the design tables the catalog needed besides: plugins, instance_settings,
-      histograms, replication_channels, replication_filters, replication_failover_sources and group_replication_actions
-      (cortex version 8 lets a migration register a kind of object, mysql/plugin). A new release of MySQL is rows: a
+      (engines/mysql/catalog_map.toml) and checks every kind&#x27;s facts table and every trait&#x27;s column is installed. Its
+      version 1 holds 24 design tables, migration 2 adds connections, migration 3 the 30 k_ tables above, and migration 4
+      the design tables only MySQL has that the catalog needed besides: plugins, histograms, replication_channels,
+      replication_filters, replication_failover_sources and group_replication_actions (cortex version 8 lets a migration
+      register a kind of object, mysql/plugin). What every engine has is the cortex&#x27;s (version 9): an instance&#x27;s settings,
+      an extract&#x27;s size and activity layers, live changes. A new release of MySQL is rows: a
       build, its subjects and their facts; only a new kind of knowledge, or a new column of what a person designs, is a
       change of the tables.</p><p>Another engine adds its own k_ tables in its namespace on the same shared machine; the rules machinery does not
       change.</p><h2 id="how-a-fact-is-known">How a fact is known</h2><ul><li><strong>proven:</strong> a probe ran on that build&#x27;s own server and its run is stored.</li><li><strong>documented:</strong> a manual page, release note or source passage says so, and no probe has run yet.</li><li><strong>contradicted:</strong> the server disagreed with a document; the server&#x27;s answer is the fact, and both are

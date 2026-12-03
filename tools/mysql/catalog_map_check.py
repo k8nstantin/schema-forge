@@ -66,6 +66,13 @@ def main(argv):
     gap = sorted(x for x in needed if x not in installed)
     em_installed = sorted(x for x in installed if x.startswith("engine_mysql."))
     em_needed = sorted(set(em_installed) | {x for x in needed if x.startswith("engine_mysql.")})
+    # the declaration's names, against the installed schema: every kind's facts table, every trait's table and column
+    dec = tomllib.load(open(os.path.join(ROOT, "engines", "mysql", "knowledge_declaration.toml"), "rb"))
+    columns = {}
+    for m in re.finditer(r"^CREATE TABLE (\w+\.\w+) \(\n(.*?)\n\);", open(os.path.join(ROOT, "schema", "dump", "schema_forge.sql")).read(), re.M | re.S):
+        columns[m.group(1)] = {c.group(1) for c in re.finditer(r'^\s+"?(\w+)"? ', m.group(2), re.M)}
+    bad += [f"kind {k['key']}: its facts table {k['facts']} is not installed" for k in dec["kinds"] if k["facts"] not in installed]
+    bad += [f"trait {t['key']}: {t['table']}.{t['column']} is not installed" for t in dec["traits"] if t["column"] not in columns.get(t["table"], set())]
     # the other way: an installed engine_mysql table no source reaches holds what MySQL never says
     bad += [f"orphan: {x} is installed and no catalog table or source of the map reaches it" for x in em_installed if x not in needed]
     print(f"versions: {', '.join(sorted(versions))}; catalog tables: {len(every)}; classed: "

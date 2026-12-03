@@ -129,12 +129,14 @@
       <row><cell><c>k_startup_options_at</c></cell><cell>the server's command-line options (mysqld --verbose --help): what each
         takes and its default</cell></row>
     </table>
-    <p>engine_mysql's tables in all: 62, counted against MySQL's own catalog by tools/mysql/catalog_map_check.py, which
+    <p>engine_mysql's tables in all: 61, counted against MySQL's own catalog by tools/mysql/catalog_map_check.py, which
       classes every table of information_schema, mysql, performance_schema and sys on 5.7, 8.0, 8.4 and 9.7
-      (engines/mysql/catalog_map.toml). Its version 1 holds 24 design tables, migration 2 adds connections, migration 3
-      the 30 k_ tables above, and migration 4 the design tables the catalog needed besides: plugins, instance_settings,
-      histograms, replication_channels, replication_filters, replication_failover_sources and group_replication_actions
-      (cortex version 8 lets a migration register a kind of object, mysql/plugin). A new release of MySQL is rows: a
+      (engines/mysql/catalog_map.toml) and checks every kind's facts table and every trait's column is installed. Its
+      version 1 holds 24 design tables, migration 2 adds connections, migration 3 the 30 k_ tables above, and migration 4
+      the design tables only MySQL has that the catalog needed besides: plugins, histograms, replication_channels,
+      replication_filters, replication_failover_sources and group_replication_actions (cortex version 8 lets a migration
+      register a kind of object, mysql/plugin). What every engine has is the cortex's (version 9): an instance's settings,
+      an extract's size and activity layers, live changes. A new release of MySQL is rows: a
       build, its subjects and their facts; only a new kind of knowledge, or a new column of what a person designs, is a
       change of the tables.</p>
     <p>Another engine adds its own k_ tables in its namespace on the same shared machine; the rules machinery does not
