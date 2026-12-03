@@ -4,7 +4,8 @@ second, the same command both times (rule container-before-prod; the owner, 2026
 destinations"). The owner runs it, since it signs in to the desktop store as dba (the password typed at the prompt,
 never stored or printed):
 
-  python3 tools/local/desktop_clone.py                        (copy the desktop store into the container, afresh)
+  python3 tools/local/desktop_clone.py                        (copy the desktop store, then make the container from it)
+  python3 tools/local/desktop_clone.py --restore              (make the container again from the copied files)
   python3 tools/local/desktop_clone.py --upgrade-the-copy     (run tools/local/desktop_store_upgrade.py on the copy)
 
 The copy: every role (pg_dumpall --roles-only) and the database schema_forge whole, its rows with it (pg_dump), from
@@ -37,19 +38,42 @@ def secret_file(path, text):
         f.write(text)
 
 
-def make():
+# every schema's, relation's and function's grants, entry by entry: pg_dump writes them as statements, and replaying
+# them can leave the entries in another order than the store's, so the copy is compared with the store's own listing
+ACLS = ("SELECT 'schema ' || nspname || ' ' || coalesce(nspacl::text, '-') FROM pg_namespace WHERE nspname NOT LIKE 'pg\\_%' AND nspname <> 'information_schema' "
+        "UNION ALL SELECT 'relation ' || c.oid::regclass::text || ' ' || coalesce(c.relacl::text, '-') FROM pg_class c "
+        "WHERE c.relnamespace NOT IN ('pg_catalog'::regnamespace, 'information_schema'::regnamespace) AND c.relkind IN ('r', 'v', 'S', 'm', 'p') "
+        "UNION ALL SELECT 'function ' || p.oid::regprocedure::text || ' ' || coalesce(p.proacl::text, '-') FROM pg_proc p "
+        "WHERE p.pronamespace NOT IN ('pg_catalog'::regnamespace, 'information_schema'::regnamespace) ORDER BY 1;")
+ROLES, DATA, STORE_ACLS = (os.path.join(FOLDER, f) for f in ("roles.sql", "schema_forge.dump", "store_grants.txt"))
+
+
+def copy():
+    """The owner's step: the roles, the database and its grants' listing, read from the desktop store (read only)."""
     password = getpass.getpass("password of dba on 127.0.0.1:5432: ")
     env = dict(os.environ, PGPASSWORD=password)
     os.makedirs(FOLDER, mode=0o700, exist_ok=True)
-    roles, data = os.path.join(FOLDER, "roles.sql"), os.path.join(FOLDER, "schema_forge.dump")
-    for cmd, what in (([f"{BIN}/pg_dumpall", "-h", "127.0.0.1", "-p", "5432", "-U", "dba", "--roles-only", "-f", roles], "the roles"),
-                      ([f"{BIN}/pg_dump", "-h", "127.0.0.1", "-p", "5432", "-U", "dba", "-d", "schema_forge", "-Fc", "-f", data], "the database")):
+    for cmd, what in (([f"{BIN}/pg_dumpall", "-h", "127.0.0.1", "-p", "5432", "-U", "dba", "--roles-only", "-f", ROLES], "the roles"),
+                      ([f"{BIN}/pg_dump", "-h", "127.0.0.1", "-p", "5432", "-U", "dba", "-d", "schema_forge", "-Fc", "-f", DATA], "the database")):
         r = subprocess.run(cmd, capture_output=True, text=True, env=env)
         if r.returncode:
             raise SystemExit(f"FAIL  copying {what}: {r.stderr.strip()[:400]}: nothing changed")
-    os.chmod(roles, 0o600)
-    os.chmod(data, 0o600)
-    print(f"  copied the roles and schema_forge from the desktop store into {FOLDER}")
+    r = subprocess.run([f"{BIN}/psql", "-h", "127.0.0.1", "-p", "5432", "-U", "dba", "-d", "schema_forge", "-At", "-c", ACLS],
+                       capture_output=True, text=True, env=env)
+    if r.returncode:
+        raise SystemExit(f"FAIL  reading the store's grants: {r.stderr.strip()[:400]}: nothing changed")
+    secret_file(STORE_ACLS, r.stdout)
+    os.chmod(ROLES, 0o600)
+    os.chmod(DATA, 0o600)
+    print(f"  copied the roles, schema_forge and its grants from the desktop store into {FOLDER}")
+    return restore()
+
+
+def restore():
+    """The copy made from the copied files, in a container, and proved exact; no password of the desktop's."""
+    if not all(os.path.exists(f) for f in (ROLES, DATA)):
+        raise SystemExit("FAIL  no copied files: run python3 tools/local/desktop_clone.py first")
+    roles, data = ROLES, DATA
     docker("rm", "-f", "-v", NAME)
     root = secrets.token_urlsafe(24)
     r = docker("run", "-d", "--name", NAME, "-p", f"127.0.0.1:{PORT}:5432", "-e", f"POSTGRES_PASSWORD={root}", IMAGE)
@@ -61,9 +85,11 @@ def make():
             break
         time.sleep(0.25)
     time.sleep(1)
-    # the roles (the container's own postgres is there already: that one line is refused, nothing else)
-    out = docker("exec", "-i", NAME, "psql", "-U", "postgres", "-d", "postgres", "-q", stdin=open(roles).read())
-    refused = [l for l in out.stderr.splitlines() if "ERROR" in l and 'role "postgres" already exists' not in l]
+    # the roles, but the cluster's own postgres: the container's postgres is the one the copy is restored as, and the
+    # desktop's (NOLOGIN there) is no part of the store
+    keep = "".join(l for l in open(roles) if not (" postgres;" in l or " postgres WITH " in l or "ROLE postgres " in l))
+    out = docker("exec", "-i", NAME, "psql", "-U", "postgres", "-d", "postgres", "-q", stdin=keep)
+    refused = [l for l in out.stderr.splitlines() if "ERROR" in l]
     if refused:
         raise SystemExit("FAIL  restoring the roles: " + "; ".join(refused[:5]))
     docker("cp", data, f"{NAME}:/tmp/schema_forge.dump")
@@ -77,17 +103,13 @@ def make():
     secret_file(os.path.join(FOLDER, "clone.env"), f"PORT={PORT}\nDBA_PASSWORD={clone_pw}\n")
     shutil.copyfile(ACCOUNTS, os.path.join(FOLDER, "local-accounts.env"))
     os.chmod(os.path.join(FOLDER, "local-accounts.env"), 0o600)
-    # pg_dump writes each object's grants as statements, and replaying them can leave the entries in another order
-    # than the store's: the grants' text, object by object, compared between the store and the copy
-    acls = ("SELECT 'schema ' || nspname || ' ' || coalesce(nspacl::text, '-') FROM pg_namespace WHERE nspname NOT LIKE 'pg\\_%' AND nspname <> 'information_schema' "
-            "UNION ALL SELECT 'relation ' || c.oid::regclass::text || ' ' || coalesce(c.relacl::text, '-') FROM pg_class c "
-            "WHERE c.relnamespace NOT IN ('pg_catalog'::regnamespace, 'information_schema'::regnamespace) AND c.relkind IN ('r', 'v', 'S', 'm', 'p') "
-            "UNION ALL SELECT 'function ' || p.oid::regprocedure::text || ' ' || coalesce(p.proacl::text, '-') FROM pg_proc p "
-            "WHERE p.pronamespace NOT IN ('pg_catalog'::regnamespace, 'information_schema'::regnamespace) ORDER BY 1;")
-    store = subprocess.run([f"{BIN}/psql", "-h", "127.0.0.1", "-p", "5432", "-U", "dba", "-d", "schema_forge", "-At", "-c", acls],
-                           capture_output=True, text=True, env=env).stdout.splitlines()
-    copy = docker("exec", "-i", NAME, "psql", "-U", "postgres", "-d", "schema_forge", "-At", stdin=acls).stdout.splitlines()
-    differ = sorted(set(store) ^ set(copy))
+    if not os.path.exists(STORE_ACLS):
+        print("FAIL  the store's grants were not copied with it (a copy made before this tool kept them): the copy is made, "
+              "not proven exact; run python3 tools/local/desktop_clone.py again")
+        return 1
+    store = open(STORE_ACLS).read().splitlines()
+    copied = docker("exec", "-i", NAME, "psql", "-U", "postgres", "-d", "schema_forge", "-At", stdin=ACLS).stdout.splitlines()
+    differ = sorted(set(store) ^ set(copied))
     if differ:
         print(f"FAIL  the copy's grants are not the store's, in {len(differ)} lines (first: {differ[:4]}): the copy is not exact")
         return 1
@@ -111,4 +133,5 @@ def upgrade_the_copy():
 
 
 if __name__ == "__main__":
-    sys.exit(upgrade_the_copy() if "--upgrade-the-copy" in sys.argv[1:] else make())
+    args = sys.argv[1:]
+    sys.exit(upgrade_the_copy() if "--upgrade-the-copy" in args else restore() if "--restore" in args else copy())
