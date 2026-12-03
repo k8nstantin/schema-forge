@@ -42,8 +42,8 @@ install it, prove it and fill its knowledge:
 
 - **The store's schema, whole.** The `schema_forge` database in PostgreSQL 18 with pgvector: the cortex (what every
   engine shares), `engine_mysql` (61 tables: MySQL's design and its knowledge), `knowledge`, `insight` and `ui`, 130
-  tables and 4,242 objects, every column commented in the database, every reference a foreign key, every value checked,
-  every change of a design logged and undoable.
+  tables and 4,242 objects, every column commented in the database (checked at install), every change of a design
+  logged and undoable (the cortex's history proof).
 - **A store that always matches the repository.** `tools/local/schema_forge_install.py` installs it, and `--upgrade`
   brings an installed one forward, migration by migration, proven from stores each installed by an earlier release.
   Every object (tables, columns, keys, indexes, functions, triggers, policies, grants, comments and the rows the
