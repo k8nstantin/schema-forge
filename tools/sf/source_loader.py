@@ -1,27 +1,26 @@
 """The schema's source loaded into a server, the same for the installer and every container proof: the roles
-(schema/schema_forge_roles.sql, each service account given the password the caller makes), the database schema_forge
-(schema/schema_forge_database.sql), then every file schema/schema_load_order.txt
-lists, in one transaction, in PostgreSQL's own phases across all of them, so a file is edited alone and never its
-neighbours or the manifest: schemas and extensions; functions; tables; the rows the install writes; keys and indexes;
-foreign keys; triggers, row security and policies; grants. No plug steps, no versions: the source is the schema as it
-is (decision no-migrations-ever)."""
+(schema/schema_forge_roles.sql, each made whole by one CREATE ROLE, a service account given in it the password the
+caller makes), the database schema_forge (schema/schema_forge_database.sql), then every file
+schema/schema_load_order.txt lists, each run whole, in its order, in one transaction: schemas, extensions, functions,
+then the tables, each after every table it references, so every key is written inline in its CREATE TABLE. Every
+file is a definition: no ALTER but ENABLE ROW LEVEL SECURITY, which CREATE TABLE cannot do; the loader refuses any
+other. No plug steps, no versions: every deployment drops and recreates the schema from it (decision
+no-migrations-ever)."""
 import glob
 import os
 import re
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SCHEMA = os.path.join(ROOT, "schema")
-HEADER = re.compile(r"^-- (?:Data for )?Name: (.+?); Type: (.+?); Schema: (.+?); Owner: (.*)$")
-# the phase of each kind of part, as pg_dump orders a whole database
-PHASES = {"SCHEMA": 1, "EXTENSION": 1, "FUNCTION": 2, "TABLE": 3, "TABLE DATA": 4, "CONSTRAINT": 5, "INDEX": 5,
-          "FK CONSTRAINT": 6, "TRIGGER": 7, "ROW SECURITY": 7, "POLICY": 7, "ACL": 8}
+# the one ALTER a definition may hold: CREATE TABLE cannot turn row security on
+ALLOWED_ALTER = re.compile(r"^ALTER TABLE \S+ ENABLE ROW LEVEL SECURITY;$")
 
 
 def roles():
     """[(role, logs_in)] in the order schema/schema_forge_roles.sql makes them."""
     out = []
     for line in open(os.path.join(SCHEMA, "schema_forge_roles.sql"), encoding="utf-8"):
-        m = re.match(r"^ALTER ROLE (\S+) WITH .*?\b(NOLOGIN|LOGIN)\b", line)
+        m = re.match(r"^CREATE ROLE (\S+) WITH .*?\b(NOLOGIN|LOGIN)\b", line)
         if m:
             out.append((m.group(1), m.group(2) == "LOGIN"))
     return out
@@ -32,38 +31,19 @@ def services():
 
 
 def roles_sql(passwords=None):
-    """schema/schema_forge_roles.sql, each service account given its password when passwords names it (a container proof's sign in
-    with none)."""
+    """schema/schema_forge_roles.sql, a service account given its password in its own CREATE ROLE when passwords names
+    it (a container proof's sign in with none)."""
     text = open(os.path.join(SCHEMA, "schema_forge_roles.sql"), encoding="utf-8").read()
-    return text + "".join(f"ALTER ROLE {r} PASSWORD '{p}';\n" for r, p in (passwords or {}).items())
+    for r, p in (passwords or {}).items():
+        text, n = re.subn(rf"^(CREATE ROLE {re.escape(r)} WITH [^;\n]*);$", rf"\1 PASSWORD '{p}';", text, flags=re.M)
+        if n != 1:
+            raise SystemExit(f"FAIL  schema/schema_forge_roles.sql makes no role {r} to give a password")
+    return text
 
 
-def parts(path):
-    """[(header, sql)] of one source file, in its order."""
-    lines = open(os.path.join(SCHEMA, path), encoding="utf-8").read().splitlines()
-    out, head, body, i = [], None, [], 0
-    while i < len(lines):
-        if lines[i] == "--" and i + 2 < len(lines) and HEADER.match(lines[i + 1]) and lines[i + 2] == "--":
-            if head:
-                out.append((head, "\n".join(body).strip("\n")))
-            head, body = lines[i + 1], []
-            i += 3
-            continue
-        body.append(lines[i])
-        i += 1
-    if head:
-        out.append((head, "\n".join(body).strip("\n")))
-    return out
-
-
-def phase(header):
-    name, kind = HEADER.match(header).group(1), HEADER.match(header).group(2)
-    if kind == "COMMENT":  # a comment loads with what it is on
-        first = name.split(" ", 1)[0]
-        return {"SCHEMA": 1, "EXTENSION": 1, "FUNCTION": 2, "TABLE": 3, "COLUMN": 3}.get(first, 8)
-    if kind not in PHASES:
-        raise SystemExit(f"FAIL  a part of a kind the loader has no phase for: {header}")
-    return PHASES[kind]
+def alters(text):
+    """The ALTER statements a file holds but the one a definition may."""
+    return [l for l in text.splitlines() if l.lstrip().upper().startswith("ALTER ") and not ALLOWED_ALTER.match(l.strip())]
 
 
 def files():
@@ -82,9 +62,18 @@ def files():
 
 
 def manifest():
-    """[(file, header, sql)] of every file, in load order: by phase, then the manifest's file order, then the file's."""
-    every = [(f, h, s) for f in files() for h, s in parts(f)]
-    return [x for _, _, x in sorted((phase(h), i, (f, h, s)) for i, (f, h, s) in enumerate(every))]
+    """[(file, sql)] of every file, in load order, each whole; refuses a file with an ALTER but row security's, and the
+    roles' or the database's file with any ALTER."""
+    out, found = [], []
+    for f in files():
+        text = open(os.path.join(SCHEMA, f), encoding="utf-8").read()
+        found += [f"{f}: {a.strip()[:120]}" for a in alters(text)]
+        out.append((f, text))
+    for f in ("schema_forge_roles.sql", "schema_forge_database.sql"):
+        found += [f"{f}: {a.strip()[:120]}" for a in open(os.path.join(SCHEMA, f), encoding="utf-8") if a.lstrip().upper().startswith("ALTER ")]
+    if found:
+        raise SystemExit("FAIL  the source is definitions, no ALTER but row security's:\n  " + "\n  ".join(found[:20]))
+    return out
 
 
 def plugin(namespace):
@@ -106,10 +95,10 @@ def database_sql():
 
 
 def schema_sql():
-    """Every file's parts, run inside schema_forge, in one transaction: pg_dump's session settings first."""
+    """Every file, whole, in load order, run inside schema_forge in one transaction: pg_dump's session settings first."""
     session = ("SET client_encoding = 'UTF8'; SET standard_conforming_strings = on; SELECT pg_catalog.set_config('search_path', '', false);\n"
                "SET check_function_bodies = false; SET xmloption = content; SET client_min_messages = warning; SET row_security = off;\n")
-    return "BEGIN;\n" + session + "\n\n".join(s for _, _, s in manifest()) + "\nCOMMIT;\n"
+    return "BEGIN;\n" + session + "\n".join(f"\\echo @@ {f}\n{s}" for f, s in manifest()) + "\nCOMMIT;\n"
 
 
 def install_all(store, passwords=None):

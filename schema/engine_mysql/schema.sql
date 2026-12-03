@@ -1,15 +1,4 @@
---
--- Name: engine_mysql; Type: SCHEMA; Schema: -; Owner: engine_mysql_owner
---
-
-CREATE SCHEMA engine_mysql;
-
-
-ALTER SCHEMA engine_mysql OWNER TO engine_mysql_owner;
-
---
--- Name: SCHEMA engine_mysql; Type: ACL; Schema: -; Owner: engine_mysql_owner
---
+CREATE SCHEMA engine_mysql AUTHORIZATION engine_mysql_owner;
 
 GRANT USAGE ON SCHEMA engine_mysql TO cortex_owner WITH GRANT OPTION;
 GRANT USAGE ON SCHEMA engine_mysql TO cortex_service;
@@ -34,4 +23,3 @@ RESET SESSION AUTHORIZATION;
 SET SESSION AUTHORIZATION cortex_owner;
 GRANT USAGE ON SCHEMA engine_mysql TO ui_service;
 RESET SESSION AUTHORIZATION;
-

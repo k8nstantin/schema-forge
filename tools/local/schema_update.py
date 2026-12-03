@@ -165,13 +165,17 @@ def say(line):
 
 
 def schema_qa(where, extra):
-    """The schema QA (tools/local/schema_consistency_check.py) of the source or of a store, its output in the log;
-    True when no finding is open."""
+    """The same deep QA at every gate of the circle of trust, the source's or a store's, each output in the log: the
+    schema QA (tools/local/schema_consistency_check.py, 28 checks) and the product against the spec
+    (tools/local/spec_product_check.py, the spec's decisions); True when both pass."""
     say(f"== schema QA of {where} (tools/local/schema_consistency_check.py)")
     cmd = [sys.executable, os.path.join(HERE, "schema_consistency_check.py"), *extra]
     if arg("--qa-accepted", None):
         cmd += ["--accepted", arg("--qa-accepted", None)]
-    return program(cmd, dict(os.environ)) == 0
+    qa_ok = program(cmd, dict(os.environ)) == 0
+    say(f"== {where} against the spec (tools/local/spec_product_check.py)")
+    spec_ok = program([sys.executable, os.path.join(HERE, "spec_product_check.py"), *extra], dict(os.environ)) == 0
+    return qa_ok and spec_ok
 
 
 def program(cmd, env):
@@ -744,6 +748,9 @@ def main():
     differ, named = compare(t, f, tested["name"], after["name"], fresh=True)
     if not report(differ, named, tested["name"], after["name"]):
         raise SystemExit("FAIL  the local store after the change is not what was tested: every container kept to read")
+    # the same deep QA on the copy taken after local, before it becomes before for the next change
+    if not schema_qa(after["name"], ["--host", "127.0.0.1", "--port", str(after["port"]), "--accounts-file", after["accounts"]]):
+        raise SystemExit(f"FAIL  {after['name']} has schema QA findings open: it is not made before; every container kept to read")
     promote(state)
     # the chain's last link: the spec against the schema the store now holds (it is the source's: the drift check
     # proved the store the lock, and the copy proved identical to it)

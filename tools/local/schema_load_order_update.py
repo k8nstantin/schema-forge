@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""schema/schema_load_order.txt kept as the list of the source's files, in the order they load within each phase
+"""schema/schema_load_order.txt kept as the list of the source's files, each run whole in its order
 (tools/sf/source_loader.py): the files it lists that still exist, in its order; then every file of a schema's folder
-it does not list yet, in name order (a new table's, a new function's). Run it after adding or removing a file.
+it does not list yet, in name order (a new table's, a new function's). A new table's file must come after every table
+it references: where the name order does not give that, the install fails naming it, and
+tools/local/schema_source_rebuild.py --plan prints the order. Run it after adding or removing a file.
 
   python3 tools/local/schema_load_order_update.py
 """
@@ -11,9 +13,9 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SCHEMA = os.path.join(ROOT, "schema")
-HEAD = ("# the files of the schema's source, in the order they load within each phase: schemas and extensions, functions,\n"
-        "# tables, rows, keys and indexes, foreign keys, triggers and policies, grants (tools/sf/source_loader.py);\n"
-        "# kept by tools/local/schema_load_order_update.py\n")
+HEAD = ("# the files of the schema's source, each run whole, in this order, in one transaction (tools/sf/source_loader.py):\n"
+        "# schemas, extensions, functions, then the tables, each after every table it references, so every key is\n"
+        "# written inline in its CREATE TABLE; kept by tools/local/schema_load_order_update.py\n")
 
 
 def main():

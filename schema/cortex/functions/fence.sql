@@ -1,6 +1,4 @@
---
--- Name: fence(text, text[]); Type: FUNCTION; Schema: cortex; Owner: cortex_owner
---
+SET ROLE cortex_owner;
 
 CREATE FUNCTION cortex.fence(ns text, tabs text[]) RETURNS void
     LANGUAGE plpgsql
@@ -21,18 +19,7 @@ BEGIN
   END LOOP;
 END $$;
 
-
-ALTER FUNCTION cortex.fence(ns text, tabs text[]) OWNER TO cortex_owner;
-
---
--- Name: FUNCTION fence(ns text, tabs text[]); Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
 COMMENT ON FUNCTION cortex.fence(ns text, tabs text[]) IS 'row-level security on every table named: the cortex''s accounts see every design, a plugin''s service account only its engine''s';
-
---
--- Name: FUNCTION fence(ns text, tabs text[]); Type: ACL; Schema: cortex; Owner: cortex_owner
---
 
 REVOKE ALL ON FUNCTION cortex.fence(ns text, tabs text[]) FROM PUBLIC;
 GRANT ALL ON FUNCTION cortex.fence(ns text, tabs text[]) TO insight_owner;
@@ -40,3 +27,4 @@ GRANT ALL ON FUNCTION cortex.fence(ns text, tabs text[]) TO knowledge_owner;
 GRANT ALL ON FUNCTION cortex.fence(ns text, tabs text[]) TO ui_owner;
 GRANT ALL ON FUNCTION cortex.fence(ns text, tabs text[]) TO engine_mysql_owner;
 
+RESET ROLE;

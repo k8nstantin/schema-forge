@@ -162,10 +162,10 @@ def main():
         fail("\n".join(f"a generic name: {f}" for f in bad) + "\nname it for what it holds, with tools/rename_files.py")
     print("every file named for what it holds")
 
-    step("The schema's source: every part of schema/schema_load_order.txt held by its file, every file's part named (tools/sf/source_loader.py)")
+    step("The schema's source: every file of schema/schema_load_order.txt there and listed, each a definition with no ALTER but row security's (tools/sf/source_loader.py)")
     sys.path.insert(0, os.path.join(ROOT, "tools"))
     from sf.source_loader import manifest
-    print(f"{len(manifest())} parts, each in its file and in the manifest")
+    print(f"{len(manifest())} files, each listed, each a definition")
 
     step("Every path a decision names exists, or is written as planned:")
     missing = decision_paths()

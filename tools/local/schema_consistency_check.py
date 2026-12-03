@@ -13,7 +13,8 @@ store, and on the owner's store at the end.
   10. indexes the same as another on the same table
   21. foreign keys to a catalog table (no design column) no index leads with
   22. indexes whose columns lead another index of the same table (neither unique)
-  23. unique keys that hold the primary key's columns and no foreign key references
+  23. unique keys that hold the primary key's columns and no foreign key references, but UNIQUE (design, id), which
+      every table of a design carries (decision database-per-schema)
   data types
    4. one column name, more than one type, across the schema's tables
    6. times without a time zone
@@ -22,7 +23,8 @@ store, and on the owner's store at the end.
   27. columns named *_at that are not timestamptz, and timestamptz columns not named *_at
   design
    5. tables and columns without a comment
-  12. a schema's tables with row security on and off
+  12. tables with a column design and row security off: every table a design holds is fenced (decision
+      fence-per-statement)
   13. a schema's tables with a trigger most of the others have, missing on some
   18. foreign keys to one table with different ON DELETE actions
   28. primary keys that are not one column named id
@@ -183,13 +185,13 @@ WHERE n.nspname IN {IN} AND c.relkind IN ('r', 'p', 'v', 'm', 'S') AND pg_get_us
 UNION ALL
 SELECT p.oid::regprocedure::text, pg_get_userbyid(p.proowner) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
 WHERE n.nspname IN {IN} AND pg_get_userbyid(p.proowner) <> n.nspname || '_owner' ORDER BY 1"""),
-    (12, "design", "a schema's tables with row security on and off", f"""
-SELECT n.nspname || '.' || c.relname, 'row security ' || CASE WHEN c.relrowsecurity THEN 'on' ELSE 'off' END
-       || ' (' || s.on_ || ' of ' || s.all_ || ' in ' || n.nspname || ' on)'
+    # decision fence-per-statement: every table a design holds is fenced by row security, per design
+    (12, "design", "tables with a column design and row security off", f"""
+SELECT n.nspname || '.' || c.relname, 'a design''s rows, row security off' || CASE WHEN EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid)
+       THEN ' (it has policies)' ELSE '' END
 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-JOIN (SELECT relnamespace, count(*) FILTER (WHERE relrowsecurity) on_, count(*) all_ FROM pg_class WHERE relkind IN ('r', 'p') GROUP BY 1) s
-  ON s.relnamespace = c.relnamespace
-WHERE {REL} AND s.on_ > 0 AND s.on_ < s.all_ AND c.relrowsecurity = (s.on_ * 2 < s.all_) ORDER BY 1"""),
+WHERE {REL} AND NOT c.relrowsecurity AND EXISTS (SELECT 1 FROM pg_attribute d WHERE d.attrelid = c.oid AND d.attname = 'design' AND NOT d.attisdropped)
+ORDER BY 1"""),
     (13, "design", "a trigger most of the schema's tables have, missing", f"""
 WITH t AS (SELECT n.nspname, c.oid, c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE {REL}),
 g AS (SELECT t.nspname, tg.tgname, count(*) have FROM t JOIN pg_trigger tg ON tg.tgrelid = t.oid AND NOT tg.tgisinternal GROUP BY 1, 2),
@@ -231,6 +233,8 @@ SELECT u.conrelid::regclass || ' ' || u.conname, pg_get_constraintdef(u.oid) || 
 FROM pg_constraint u JOIN pg_constraint p ON p.conrelid = u.conrelid AND p.contype = 'p'
 JOIN pg_class c ON c.oid = u.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace
 WHERE u.contype = 'u' AND {REL} AND u.conkey @> p.conkey
+-- decision database-per-schema: every table of a design carries UNIQUE (design, id), referenced or not
+AND (SELECT array_agg(attname::text ORDER BY attname) FROM pg_attribute WHERE attrelid = u.conrelid AND attnum = ANY (u.conkey)) <> ARRAY['design', 'id']
 AND NOT EXISTS (SELECT 1 FROM pg_constraint f WHERE f.contype = 'f' AND f.confrelid = u.conrelid AND f.conindid = u.conindid) ORDER BY 1"""),
     (24, "data types", "numeric columns without a precision", f"""
 SELECT n.nspname || '.' || c.relname || '.' || a.attname, format_type(a.atttypid, a.atttypmod)
@@ -241,8 +245,8 @@ SELECT k.conrelid::regclass || ' ' || k.conname, CASE k.contype WHEN 'p' THEN 'p
        WHEN 'c' THEN 'check' WHEN 'x' THEN 'exclusion' ELSE k.contype::text END
 FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace
 WHERE {REL} AND k.contype IN ('p', 'f', 'u', 'c', 'x')
-AND NOT (k.conname LIKE c.relname || '\\_%' AND k.conname ~ (CASE k.contype WHEN 'p' THEN '_pkey$' WHEN 'f' THEN '_fkey$' WHEN 'u' THEN '_key$'
-         WHEN 'c' THEN '_check$' ELSE '_excl$' END)) ORDER BY 1"""),
+AND NOT (k.conname LIKE c.relname || '\\_%' AND k.conname ~ (CASE k.contype WHEN 'p' THEN '_pkey$' WHEN 'f' THEN '_fkey[0-9]*$' WHEN 'u' THEN '_key[0-9]*$'
+         WHEN 'c' THEN '_check[0-9]*$' ELSE '_excl[0-9]*$' END)) ORDER BY 1"""),
     (26, "naming", "indexes not named for their table", f"""
 SELECT i.indexrelid::regclass::text, 'on ' || i.indrelid::regclass FROM pg_index i
 JOIN pg_class ic ON ic.oid = i.indexrelid JOIN pg_class c ON c.oid = i.indrelid JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -343,17 +347,39 @@ def toml_string(s):
     return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
+def spec_decisions():
+    import xml.etree.ElementTree as ET
+    return {d.get("id"): d.get("status") for d in ET.parse(os.path.join(ROOT, "specs", "spec_root.xml")).getroot().iter("decision")}
+
+
 def accepted():
-    """{(check, finding): (reason, decided)} from schema/schema_consistency_accepted.toml."""
+    """[entry] from the accepted file: each names its check, a finding (exact) or a pattern (a regular expression the
+    whole finding matches), its reason, the spec's decision that makes it so (a confirmed decision of
+    specs/spec_root.xml) and who decided."""
     if not os.path.exists(ACCEPTED):
-        return {}
-    out = {}
+        return []
+    out, spec = [], spec_decisions()
     for a in tomllib.load(open(ACCEPTED, "rb")).get("accepted", []):
-        missing = [k for k in ("check", "finding", "reason", "decided") if not str(a.get(k, "")).strip()]
+        missing = [k for k in ("check", "reason", "decided") if not str(a.get(k, "")).strip()]
+        if not (a.get("finding") or a.get("pattern")):
+            missing.append("finding or pattern")
         if missing:
             raise SystemExit(f"FAIL  {os.path.relpath(ACCEPTED, ROOT)}: an entry without {', '.join(missing)}: {a}")
-        out[(int(a["check"]), a["finding"])] = (a["reason"], a["decided"])
+        if a.get("decision") and spec.get(a["decision"]) != "confirmed":
+            raise SystemExit(f"FAIL  {os.path.relpath(ACCEPTED, ROOT)}: decision {a['decision']} is not a confirmed decision of the spec: {a}")
+        if not a.get("decision") and ACCEPTED == os.path.abspath(os.path.join(ROOT, "schema", "schema_consistency_accepted.toml")):
+            raise SystemExit(f"FAIL  {os.path.relpath(ACCEPTED, ROOT)}: every entry names the spec's decision that makes it so: {a}")
+        out.append({"check": int(a["check"]), "finding": a.get("finding"), "pattern": a.get("pattern") and re.compile(a["pattern"]),
+                     "text": a.get("finding") or a.get("pattern"), "reason": a["reason"], "decided": a["decided"], "decision": a.get("decision", "")})
     return out
+
+
+def accepting(entries, n, finding):
+    """The accepted entry a finding of check n matches, or None."""
+    for e in entries:
+        if e["check"] == n and (e["finding"] == finding or (e["pattern"] and e["pattern"].fullmatch(finding))):
+            return e
+    return None
 
 
 def run_checks(say):
@@ -365,9 +391,9 @@ def run_checks(say):
     ok = accepted()
     seen_accepted, open_count, by_cat = set(), 0, {}
     for n, cat, title, found in results:
-        open_ = [f for f in found if (n, f[0]) not in ok]
-        took = [f for f in found if (n, f[0]) in ok]
-        seen_accepted |= {(n, f[0]) for f in took}
+        open_ = [f for f in found if not accepting(ok, n, f[0])]
+        took = [f for f in found if accepting(ok, n, f[0])]
+        seen_accepted |= {id(accepting(ok, n, f[0])) for f in took}
         c = by_cat.setdefault(cat, [0, 0, 0, 0])  # checks, checks clean, findings open, findings accepted
         c[0] += 1
         c[1] += not open_
@@ -378,13 +404,13 @@ def run_checks(say):
         for f in open_:
             say(f"  OPEN      {f[0]}" + (f"  {f[1]}" if len(f) > 1 and f[1] else ""))
         for f in took:
-            reason, decided = ok[(n, f[0])]
-            say(f"  accepted  {f[0]}  ({reason}; {decided})")
-    gone = sorted(set(ok) - seen_accepted) if SCHEMAS == REPO_SCHEMAS else []
+            e = accepting(ok, n, f[0])
+            say(f"  accepted  {f[0]}  (decision {e['decision'] or 'none'}: {e['reason']}; {e['decided']})")
+    gone = [e for e in ok if id(e) not in seen_accepted] if SCHEMAS == REPO_SCHEMAS else []
     if gone:
         say(f"\n== accepted in {os.path.relpath(ACCEPTED, ROOT)} but no longer found: {len(gone)}")
-        for n, f in gone:
-            say(f"  OPEN      check {n}: {f}  (remove it from the file)")
+        for e in gone:
+            say(f"  OPEN      check {e['check']}: {e['text']}  (remove it from the file)")
         open_count += len(gone)
     say("\n== the score, per category: checks clean of all checks; findings open, accepted")
     for cat, (checks, clean, open_n, took_n) in sorted(by_cat.items()):

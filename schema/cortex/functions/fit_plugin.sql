@@ -1,6 +1,4 @@
---
--- Name: fit_plugin(text); Type: FUNCTION; Schema: cortex; Owner: cortex_owner
---
+SET ROLE cortex_owner;
 
 CREATE FUNCTION cortex.fit_plugin(plugin text) RETURNS void
     LANGUAGE plpgsql
@@ -55,18 +53,7 @@ BEGIN
   END IF;
 END $$;
 
-
-ALTER FUNCTION cortex.fit_plugin(plugin text) OWNER TO cortex_owner;
-
---
--- Name: FUNCTION fit_plugin(plugin text); Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
 COMMENT ON FUNCTION cortex.fit_plugin(plugin text) IS 'the plugin''s side of plugging in, run as its owner: its tables written by its service account alone, read by the cortex''s accounts; a design''s fenced by design and logged unless the plugin is derived; a connection''s fenced by engine, never logged; a global one neither, its reading and referencing held by cortex_owner with grant option, to be passed to every plugin';
-
---
--- Name: FUNCTION fit_plugin(plugin text); Type: ACL; Schema: cortex; Owner: cortex_owner
---
 
 REVOKE ALL ON FUNCTION cortex.fit_plugin(plugin text) FROM PUBLIC;
 GRANT ALL ON FUNCTION cortex.fit_plugin(plugin text) TO insight_owner;
@@ -74,3 +61,4 @@ GRANT ALL ON FUNCTION cortex.fit_plugin(plugin text) TO knowledge_owner;
 GRANT ALL ON FUNCTION cortex.fit_plugin(plugin text) TO ui_owner;
 GRANT ALL ON FUNCTION cortex.fit_plugin(plugin text) TO engine_mysql_owner;
 
+RESET ROLE;

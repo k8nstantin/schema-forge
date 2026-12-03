@@ -1,6 +1,4 @@
---
--- Name: check_flavor(); Type: FUNCTION; Schema: engine_mysql; Owner: engine_mysql_owner
---
+SET ROLE engine_mysql_owner;
 
 CREATE FUNCTION engine_mysql.check_flavor() RETURNS trigger
     LANGUAGE plpgsql
@@ -49,23 +47,12 @@ BEGIN
   RETURN NULL;
 END $$;
 
-
-ALTER FUNCTION engine_mysql.check_flavor() OWNER TO engine_mysql_owner;
-
---
--- Name: FUNCTION check_flavor(); Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
---
-
 COMMENT ON FUNCTION engine_mysql.check_flavor() IS 'refuses what a MySQL design''s flavor refuses (a storage engine, a partitioning method, a privilege) and any flavor_options key it does not declare, or of another type';
-
 
 SET default_tablespace = '';
 
 SET default_table_access_method = heap;
 
---
--- Name: FUNCTION check_flavor(); Type: ACL; Schema: engine_mysql; Owner: engine_mysql_owner
---
-
 REVOKE ALL ON FUNCTION engine_mysql.check_flavor() FROM PUBLIC;
 
+RESET ROLE;

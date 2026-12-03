@@ -1,6 +1,4 @@
---
--- Name: plug_in(text); Type: FUNCTION; Schema: cortex; Owner: cortex_owner
---
+SET ROLE cortex_owner;
 
 CREATE FUNCTION cortex.plug_in(plugin text) RETURNS void
     LANGUAGE plpgsql
@@ -49,18 +47,8 @@ BEGIN
   PERFORM cortex.open_globals(plugin);
 END $$;
 
-
-ALTER FUNCTION cortex.plug_in(plugin text) OWNER TO cortex_owner;
-
---
--- Name: FUNCTION plug_in(plugin text); Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
 COMMENT ON FUNCTION cortex.plug_in(plugin text) IS 'the cortex''s side of plugging in: the cortex''s own grants, history and fence; or a plugin''s tables checked and its service account given its rights on the cortex (a feature''s: the model, an instance''s settings among it, read, never written; an engine''s: the model written, fenced to its engine''s designs, and its own engine''s connections) and every other plugin''s global tables to read';
-
---
--- Name: FUNCTION plug_in(plugin text); Type: ACL; Schema: cortex; Owner: cortex_owner
---
 
 REVOKE ALL ON FUNCTION cortex.plug_in(plugin text) FROM PUBLIC;
 
+RESET ROLE;

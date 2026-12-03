@@ -1,6 +1,6 @@
---
--- Name: passages; Type: TABLE; Schema: knowledge; Owner: knowledge_owner
---
+-- knowledge.passages: the table whole, made as its owner, every key inline; no ALTER but row security, which
+-- CREATE TABLE cannot turn on (decision no-migrations-ever: every deployment drops and recreates it from this file)
+SET ROLE knowledge_owner;
 
 CREATE TABLE knowledge.passages (
     id uuid DEFAULT uuidv7() NOT NULL,
@@ -15,91 +15,27 @@ CREATE TABLE knowledge.passages (
     CONSTRAINT passages_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT passages_position_check CHECK (("position" >= 1)),
     CONSTRAINT passages_sha256_check CHECK ((sha256 ~ '^[0-9a-f]{64}$'::text)),
-    CONSTRAINT passages_text_check CHECK ((length(text) >= 1))
+    CONSTRAINT passages_text_check CHECK ((length(text) >= 1)),
+    CONSTRAINT passages_pkey PRIMARY KEY (id),
+    CONSTRAINT passages_source_position_key UNIQUE (source, "position"),
+    CONSTRAINT passages_source_fkey FOREIGN KEY (source) REFERENCES knowledge.sources(id)
 );
-
-
-ALTER TABLE knowledge.passages OWNER TO knowledge_owner;
-
---
--- Name: TABLE passages; Type: COMMENT; Schema: knowledge; Owner: knowledge_owner
---
 
 COMMENT ON TABLE knowledge.passages IS 'one passage of a source, its text exactly as read, with its hash and, where vectors are on, its embedding (decision knowledge-vectors); a passage documents a fact, it never proves one.';
 
---
--- Name: COLUMN passages.id; Type: COMMENT; Schema: knowledge; Owner: knowledge_owner
---
-
 COMMENT ON COLUMN knowledge.passages.id IS 'a UUIDv7 made with its row';
-
---
--- Name: COLUMN passages.source; Type: COMMENT; Schema: knowledge; Owner: knowledge_owner
---
 
 COMMENT ON COLUMN knowledge.passages.source IS 'the source it is part of';
 
---
--- Name: COLUMN passages."position"; Type: COMMENT; Schema: knowledge; Owner: knowledge_owner
---
-
 COMMENT ON COLUMN knowledge.passages."position" IS 'its place in the source';
-
---
--- Name: COLUMN passages.text; Type: COMMENT; Schema: knowledge; Owner: knowledge_owner
---
 
 COMMENT ON COLUMN knowledge.passages.text IS 'its text, exactly as read';
 
---
--- Name: COLUMN passages.sha256; Type: COMMENT; Schema: knowledge; Owner: knowledge_owner
---
-
 COMMENT ON COLUMN knowledge.passages.sha256 IS 'its text''s hash';
-
---
--- Name: COLUMN passages.embedding; Type: COMMENT; Schema: knowledge; Owner: knowledge_owner
---
 
 COMMENT ON COLUMN knowledge.passages.embedding IS 'its embedding, a pgvector vector of the model''s dimensions; NULL until made';
 
---
--- Name: COLUMN passages.embedded_by; Type: COMMENT; Schema: knowledge; Owner: knowledge_owner
---
-
 COMMENT ON COLUMN knowledge.passages.embedded_by IS 'the embedding model that made it; NULL with no embedding';
-
---
--- Data for Name: passages; Type: TABLE DATA; Schema: knowledge; Owner: knowledge_owner
---
-
-COPY knowledge.passages (id, source, "position", text, sha256, embedding, embedded_by) FROM stdin;
-\.
-
---
--- Name: passages passages_pkey; Type: CONSTRAINT; Schema: knowledge; Owner: knowledge_owner
---
-
-ALTER TABLE ONLY knowledge.passages
-    ADD CONSTRAINT passages_pkey PRIMARY KEY (id);
-
---
--- Name: passages passages_source_position_key; Type: CONSTRAINT; Schema: knowledge; Owner: knowledge_owner
---
-
-ALTER TABLE ONLY knowledge.passages
-    ADD CONSTRAINT passages_source_position_key UNIQUE (source, "position");
-
---
--- Name: passages passages_source_fkey; Type: FK CONSTRAINT; Schema: knowledge; Owner: knowledge_owner
---
-
-ALTER TABLE ONLY knowledge.passages
-    ADD CONSTRAINT passages_source_fkey FOREIGN KEY (source) REFERENCES knowledge.sources(id);
-
---
--- Name: TABLE passages; Type: ACL; Schema: knowledge; Owner: knowledge_owner
---
 
 GRANT SELECT ON TABLE knowledge.passages TO cortex_service;
 GRANT SELECT ON TABLE knowledge.passages TO cortex_agent;
@@ -126,3 +62,4 @@ SET SESSION AUTHORIZATION cortex_owner;
 GRANT SELECT ON TABLE knowledge.passages TO engine_mysql_service;
 RESET SESSION AUTHORIZATION;
 
+RESET ROLE;

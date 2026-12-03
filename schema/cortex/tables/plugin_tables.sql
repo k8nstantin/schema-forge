@@ -1,6 +1,6 @@
---
--- Name: plugin_tables; Type: TABLE; Schema: cortex; Owner: cortex_owner
---
+-- cortex.plugin_tables: the table whole, made as its owner, every key inline; no ALTER but row security, which
+-- CREATE TABLE cannot turn on (decision no-migrations-ever: every deployment drops and recreates it from this file)
+SET ROLE cortex_owner;
 
 CREATE TABLE cortex.plugin_tables (
     plugin text NOT NULL,
@@ -10,52 +10,23 @@ CREATE TABLE cortex.plugin_tables (
     global boolean DEFAULT false NOT NULL,
     CONSTRAINT plugin_tables_comment_check CHECK ((length(comment) >= 1)),
     CONSTRAINT plugin_tables_extends_check CHECK ((extends = ANY (ARRAY['namespaces'::text, 'objects'::text, 'columns'::text, 'indexes'::text, 'index_parts'::text, 'constraints'::text, 'constraint_columns'::text, 'workspace_connections'::text]))),
-    CONSTRAINT plugin_tables_global_extends CHECK (((NOT global) OR (extends IS NULL))),
-    CONSTRAINT plugin_tables_name_check CHECK ((name ~ '^[a-z][a-z0-9_]*$'::text))
+    CONSTRAINT plugin_tables_global_extends_check CHECK (((NOT global) OR (extends IS NULL))),
+    CONSTRAINT plugin_tables_name_check CHECK ((name ~ '^[a-z][a-z0-9_]*$'::text)),
+    CONSTRAINT plugin_tables_pkey PRIMARY KEY (plugin, name),
+    CONSTRAINT plugin_tables_plugin_fkey FOREIGN KEY (plugin) REFERENCES cortex.plugins(id) ON DELETE CASCADE
 );
-
-
-ALTER TABLE cortex.plugin_tables OWNER TO cortex_owner;
-
---
--- Name: TABLE plugin_tables; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
 
 COMMENT ON TABLE cortex.plugin_tables IS 'every table a plugin brings, and the cortex table each extends: how the canvas, the agent and the log find an object''s engine details.';
 
---
--- Name: COLUMN plugin_tables.plugin; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
 COMMENT ON COLUMN cortex.plugin_tables.plugin IS 'the plugin that brings it';
-
---
--- Name: COLUMN plugin_tables.name; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
 
 COMMENT ON COLUMN cortex.plugin_tables.name IS 'its name in the plugin''s namespace (tables)';
 
---
--- Name: COLUMN plugin_tables.extends; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
 COMMENT ON COLUMN cortex.plugin_tables.extends IS 'the cortex table whose rows it extends, one row each with the same id; NULL for a part of its own (a routine''s parameters)';
-
---
--- Name: COLUMN plugin_tables.comment; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
 
 COMMENT ON COLUMN cortex.plugin_tables.comment IS 'what it holds';
 
---
--- Name: COLUMN plugin_tables.global; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
 COMMENT ON COLUMN cortex.plugin_tables.global IS 'true for a table of no design (the engine''s knowledge): keyed by id alone, never fenced or logged per design, read by every plugin''s service account and referenced by every plugin''s owner; false for a design''s or a connection''s';
-
---
--- Data for Name: plugin_tables; Type: TABLE DATA; Schema: cortex; Owner: cortex_owner
---
 
 COPY cortex.plugin_tables (plugin, name, extends, comment, global) FROM stdin;
 insight	link_builds	\N	when a design's links were last worked out, and how many	f
@@ -150,24 +121,6 @@ mysql	replication_failover_sources	\N	a source or managed group a channel fails 
 mysql	group_replication_actions	\N	an action a group replication member takes	f
 \.
 
---
--- Name: plugin_tables plugin_tables_pkey; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.plugin_tables
-    ADD CONSTRAINT plugin_tables_pkey PRIMARY KEY (plugin, name);
-
---
--- Name: plugin_tables plugin_tables_plugin_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.plugin_tables
-    ADD CONSTRAINT plugin_tables_plugin_fkey FOREIGN KEY (plugin) REFERENCES cortex.plugins(id) ON DELETE CASCADE;
-
---
--- Name: TABLE plugin_tables; Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
 GRANT SELECT ON TABLE cortex.plugin_tables TO cortex_service;
 GRANT SELECT ON TABLE cortex.plugin_tables TO cortex_agent;
 GRANT SELECT ON TABLE cortex.plugin_tables TO cortex_reader;
@@ -176,3 +129,4 @@ GRANT SELECT ON TABLE cortex.plugin_tables TO knowledge_owner;
 GRANT SELECT ON TABLE cortex.plugin_tables TO ui_owner;
 GRANT SELECT ON TABLE cortex.plugin_tables TO engine_mysql_owner;
 
+RESET ROLE;

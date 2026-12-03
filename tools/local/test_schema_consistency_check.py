@@ -38,6 +38,7 @@ COMMENT ON TABLE qa_good.parents IS 'p'; COMMENT ON COLUMN qa_good.parents.id IS
 COMMENT ON COLUMN qa_good.parents.made_at IS 'p';
 COMMENT ON TABLE qa_good.children IS 'c'; COMMENT ON COLUMN qa_good.children.id IS 'c'; COMMENT ON COLUMN qa_good.children.design IS 'c';
 COMMENT ON COLUMN qa_good.children.parent IS 'c';
+ALTER TABLE qa_good.parents ENABLE ROW LEVEL SECURITY; ALTER TABLE qa_good.children ENABLE ROW LEVEL SECURITY;
 GRANT SELECT ON ALL TABLES IN SCHEMA qa_good TO qa_reader;
 RESET ROLE;
 
@@ -61,7 +62,7 @@ CREATE INDEX child_b ON qa_bad.child (b); CREATE INDEX child_b_again ON qa_bad.c
 CREATE INDEX zz_somewhere ON qa_bad.child (label);                                                     -- 26
 CREATE TABLE qa_bad.pair (x int, y int, PRIMARY KEY (x, y));                                           -- 28
 ALTER TABLE qa_bad.pair ADD CONSTRAINT pair_x_check CHECK (x > 0) NOT VALID;                           -- 15
-ALTER TABLE qa_bad.held ENABLE ROW LEVEL SECURITY;                                                     -- 12: one of six on
+-- 12: qa_bad.held has a column design and row security off
 CREATE TABLE qa_bad.hidden (id uuid PRIMARY KEY);                                                      -- 16: no grant
 CREATE SEQUENCE qa_bad.loose;                                                                          -- 17
 CREATE FUNCTION qa_bad.anyone() RETURNS int LANGUAGE sql AS 'SELECT 1';                                -- 8: PUBLIC executes

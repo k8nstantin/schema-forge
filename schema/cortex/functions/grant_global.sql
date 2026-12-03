@@ -1,6 +1,4 @@
---
--- Name: grant_global(text, text); Type: FUNCTION; Schema: cortex; Owner: cortex_owner
---
+SET ROLE cortex_owner;
 
 CREATE FUNCTION cortex.grant_global(ns text, t text) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
@@ -20,18 +18,8 @@ BEGIN
   END LOOP;
 END $$;
 
-
-ALTER FUNCTION cortex.grant_global(ns text, t text) OWNER TO cortex_owner;
-
---
--- Name: FUNCTION grant_global(ns text, t text); Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
 COMMENT ON FUNCTION cortex.grant_global(ns text, t text) IS 'gives one global table to every plugin but its own (REFERENCES to its owner, SELECT to its service account) in one order, features then engines by id, as cortex_owner, taking back what it gave before so the grants read the same on every path';
-
---
--- Name: FUNCTION grant_global(ns text, t text); Type: ACL; Schema: cortex; Owner: cortex_owner
---
 
 REVOKE ALL ON FUNCTION cortex.grant_global(ns text, t text) FROM PUBLIC;
 
+RESET ROLE;

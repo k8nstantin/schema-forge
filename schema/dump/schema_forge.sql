@@ -1315,7 +1315,7 @@ CREATE TABLE cortex.constraint_columns (
     to_column_name text,
     CONSTRAINT constraint_columns_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT constraint_columns_position_check CHECK (("position" >= 1)),
-    CONSTRAINT constraint_columns_target CHECK (((to_column IS NULL) OR (to_column_name IS NULL))),
+    CONSTRAINT constraint_columns_target_check CHECK (((to_column IS NULL) OR (to_column_name IS NULL))),
     CONSTRAINT constraint_columns_to_column_name_check CHECK ((length(to_column_name) >= 1))
 );
 
@@ -1399,15 +1399,15 @@ CREATE TABLE cortex.constraints (
     to_namespace text,
     to_name text,
     CONSTRAINT constraints_check CHECK (((kind = 'check'::text) = (expression IS NOT NULL))),
-    CONSTRAINT constraints_check2 CHECK (((kind = 'foreign'::text) OR ((on_delete IS NULL) AND (on_update IS NULL)))),
-    CONSTRAINT constraints_check3 CHECK (("deferrable" OR (NOT initially_deferred))),
-    CONSTRAINT constraints_foreign_target CHECK (
+    CONSTRAINT constraints_deferrable_check CHECK (("deferrable" OR (NOT initially_deferred))),
+    CONSTRAINT constraints_foreign_target_check CHECK (
 CASE
     WHEN (kind = 'foreign'::text) THEN ((num_nonnulls(to_object, to_name) = 1) AND ((to_namespace IS NULL) OR (to_name IS NOT NULL)))
     ELSE (num_nonnulls(to_object, to_name, to_namespace) = 0)
 END),
     CONSTRAINT constraints_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT constraints_kind_check CHECK ((kind = ANY (ARRAY['primary'::text, 'unique'::text, 'check'::text, 'foreign'::text]))),
+    CONSTRAINT constraints_kind_check2 CHECK (((kind = 'foreign'::text) OR ((on_delete IS NULL) AND (on_update IS NULL)))),
     CONSTRAINT constraints_on_delete_check CHECK ((on_delete = ANY (ARRAY['no_action'::text, 'restrict'::text, 'cascade'::text, 'set_null'::text, 'set_default'::text]))),
     CONSTRAINT constraints_on_update_check CHECK ((on_update = ANY (ARRAY['no_action'::text, 'restrict'::text, 'cascade'::text, 'set_null'::text, 'set_default'::text]))),
     CONSTRAINT constraints_position_check CHECK (("position" >= 1)),
@@ -1548,7 +1548,7 @@ CREATE TABLE cortex.dependencies (
     CONSTRAINT dependencies_check CHECK ((object <> uses)),
     CONSTRAINT dependencies_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT dependencies_position_check CHECK (("position" >= 1)),
-    CONSTRAINT dependencies_target CHECK (((num_nonnulls(uses, uses_name) = 1) AND ((uses_namespace IS NULL) OR (uses_name IS NOT NULL)) AND ((uses_kind IS NULL) = (uses_name IS NULL)))),
+    CONSTRAINT dependencies_target_check CHECK (((num_nonnulls(uses, uses_name) = 1) AND ((uses_namespace IS NULL) OR (uses_name IS NOT NULL)) AND ((uses_kind IS NULL) = (uses_name IS NULL)))),
     CONSTRAINT dependencies_uses_name_check CHECK ((length(uses_name) >= 1)),
     CONSTRAINT dependencies_uses_namespace_check CHECK ((length(uses_namespace) >= 1))
 );
@@ -2230,7 +2230,7 @@ CREATE TABLE cortex.live_change_statements (
     message text,
     sent_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT live_change_statements_check CHECK (((outcome = 'refused'::text) = ((errno IS NOT NULL) AND (message IS NOT NULL)))),
-    CONSTRAINT live_change_statements_check1 CHECK (((errno IS NULL) = (sqlstate IS NULL))),
+    CONSTRAINT live_change_statements_errno_check CHECK (((errno IS NULL) = (sqlstate IS NULL))),
     CONSTRAINT live_change_statements_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT live_change_statements_message_check CHECK ((length(message) >= 1)),
     CONSTRAINT live_change_statements_outcome_check CHECK ((outcome = ANY (ARRAY['answered'::text, 'refused'::text, 'lost'::text]))),
@@ -2342,22 +2342,22 @@ CREATE TABLE cortex.live_changes (
     started_at timestamp with time zone DEFAULT now() NOT NULL,
     ended_at timestamp with time zone,
     CONSTRAINT live_changes_check CHECK (((outcome = 'running'::text) = (ended_at IS NULL))),
-    CONSTRAINT live_changes_check1 CHECK (((outcome = 'refused'::text) = ((errno IS NOT NULL) AND (message IS NOT NULL)))),
-    CONSTRAINT live_changes_check2 CHECK (((errno IS NULL) = (sqlstate IS NULL))),
-    CONSTRAINT live_changes_check3 CHECK (((what <> ALL (ARRAY['change'::text, 'alter'::text])) OR (NOT (typed IS DISTINCT FROM 'change'::text)))),
-    CONSTRAINT live_changes_check4 CHECK (((what <> 'drop'::text) OR (NOT (typed IS DISTINCT FROM 'drop'::text)))),
-    CONSTRAINT live_changes_check5 CHECK (((what = ANY (ARRAY['change'::text, 'alter'::text, 'drop'::text])) OR (typed IS NULL))),
-    CONSTRAINT live_changes_check6 CHECK (((what <> 'setting'::text) OR (NOT (method IS DISTINCT FROM 'runtime'::text)) OR (NOT (method IS DISTINCT FROM 'persist'::text)) OR (NOT (method IS DISTINCT FROM 'persist_only'::text)) OR (NOT (method IS DISTINCT FROM 'config_file'::text)))),
-    CONSTRAINT live_changes_check7 CHECK (((what = 'setting'::text) OR (method IS NULL) OR (method = ANY (ARRAY['alter'::text, 'recreate'::text])))),
+    CONSTRAINT live_changes_errno_check CHECK (((errno IS NULL) = (sqlstate IS NULL))),
     CONSTRAINT live_changes_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT live_changes_message_check CHECK ((length(message) >= 1)),
     CONSTRAINT live_changes_method_check CHECK ((method = ANY (ARRAY['alter'::text, 'recreate'::text, 'runtime'::text, 'persist'::text, 'persist_only'::text, 'config_file'::text]))),
     CONSTRAINT live_changes_object_name_check CHECK ((length(object_name) >= 1)),
     CONSTRAINT live_changes_outcome_check CHECK ((outcome = ANY (ARRAY['running'::text, 'applied'::text, 'refused'::text, 'lost'::text]))),
+    CONSTRAINT live_changes_outcome_check2 CHECK (((outcome = 'refused'::text) = ((errno IS NOT NULL) AND (message IS NOT NULL)))),
     CONSTRAINT live_changes_script_check CHECK ((length(script) >= 1)),
     CONSTRAINT live_changes_sqlstate_check CHECK ((sqlstate ~ '^[0-9A-Z]{5}$'::text)),
     CONSTRAINT live_changes_typed_check CHECK ((typed = ANY (ARRAY['change'::text, 'drop'::text]))),
-    CONSTRAINT live_changes_what_check CHECK ((what = ANY (ARRAY['create'::text, 'change'::text, 'alter'::text, 'drop'::text, 'owner'::text, 'setting'::text])))
+    CONSTRAINT live_changes_what_check CHECK ((what = ANY (ARRAY['create'::text, 'change'::text, 'alter'::text, 'drop'::text, 'owner'::text, 'setting'::text]))),
+    CONSTRAINT live_changes_what_check2 CHECK (((what <> ALL (ARRAY['change'::text, 'alter'::text])) OR (NOT (typed IS DISTINCT FROM 'change'::text)))),
+    CONSTRAINT live_changes_what_check3 CHECK (((what <> 'drop'::text) OR (NOT (typed IS DISTINCT FROM 'drop'::text)))),
+    CONSTRAINT live_changes_what_check4 CHECK (((what = ANY (ARRAY['change'::text, 'alter'::text, 'drop'::text])) OR (typed IS NULL))),
+    CONSTRAINT live_changes_what_check5 CHECK (((what <> 'setting'::text) OR (NOT (method IS DISTINCT FROM 'runtime'::text)) OR (NOT (method IS DISTINCT FROM 'persist'::text)) OR (NOT (method IS DISTINCT FROM 'persist_only'::text)) OR (NOT (method IS DISTINCT FROM 'config_file'::text)))),
+    CONSTRAINT live_changes_what_check6 CHECK (((what = 'setting'::text) OR (method IS NULL) OR (method = ANY (ARRAY['alter'::text, 'recreate'::text]))))
 );
 
 
@@ -3124,7 +3124,7 @@ CREATE TABLE cortex.plugin_tables (
     global boolean DEFAULT false NOT NULL,
     CONSTRAINT plugin_tables_comment_check CHECK ((length(comment) >= 1)),
     CONSTRAINT plugin_tables_extends_check CHECK ((extends = ANY (ARRAY['namespaces'::text, 'objects'::text, 'columns'::text, 'indexes'::text, 'index_parts'::text, 'constraints'::text, 'constraint_columns'::text, 'workspace_connections'::text]))),
-    CONSTRAINT plugin_tables_global_extends CHECK (((NOT global) OR (extends IS NULL))),
+    CONSTRAINT plugin_tables_global_extends_check CHECK (((NOT global) OR (extends IS NULL))),
     CONSTRAINT plugin_tables_name_check CHECK ((name ~ '^[a-z][a-z0-9_]*$'::text))
 );
 
@@ -3186,9 +3186,9 @@ CREATE TABLE cortex.plugins (
     account text GENERATED ALWAYS AS ((namespace || '_service'::text)) STORED,
     logged boolean DEFAULT true NOT NULL,
     CONSTRAINT plugins_check CHECK (((kind <> 'engine'::text) OR (namespace = ('engine_'::text || id)))),
-    CONSTRAINT plugins_check1 CHECK (((kind <> 'core'::text) OR ((id = 'cortex'::text) AND (namespace = 'cortex'::text)))),
     CONSTRAINT plugins_id_check CHECK ((id ~ '^[a-z][a-z0-9_]*$'::text)),
     CONSTRAINT plugins_kind_check CHECK ((kind = ANY (ARRAY['core'::text, 'engine'::text, 'feature'::text]))),
+    CONSTRAINT plugins_kind_check2 CHECK (((kind <> 'core'::text) OR ((id = 'cortex'::text) AND (namespace = 'cortex'::text)))),
     CONSTRAINT plugins_name_check CHECK ((length(name) >= 1)),
     CONSTRAINT plugins_namespace_check CHECK ((namespace ~ '^[a-z][a-z0-9_]*$'::text))
 );
@@ -3306,8 +3306,8 @@ CREATE TABLE cortex.read_scope_objects (
     name text,
     pattern text,
     CONSTRAINT read_scope_objects_check CHECK ((num_nonnulls(name, pattern) = 1)),
-    CONSTRAINT read_scope_objects_check1 CHECK (((kind IS NOT NULL) = (name IS NOT NULL))),
     CONSTRAINT read_scope_objects_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT read_scope_objects_kind_check CHECK (((kind IS NOT NULL) = (name IS NOT NULL))),
     CONSTRAINT read_scope_objects_name_check CHECK ((length(name) >= 1)),
     CONSTRAINT read_scope_objects_namespace_check CHECK ((length(namespace) >= 1)),
     CONSTRAINT read_scope_objects_pattern_check CHECK ((length(pattern) >= 1))
@@ -3597,11 +3597,11 @@ CREATE TABLE cortex.source_read_statements (
     sent_at timestamp with time zone DEFAULT now() NOT NULL,
     answered_at timestamp with time zone,
     CONSTRAINT source_read_statements_check CHECK (((outcome = 'refused'::text) = ((errno IS NOT NULL) AND (message IS NOT NULL)))),
-    CONSTRAINT source_read_statements_check1 CHECK (((errno IS NULL) = (sqlstate IS NULL))),
-    CONSTRAINT source_read_statements_check2 CHECK (((outcome <> 'answered'::text) OR (rows_returned IS NOT NULL))),
+    CONSTRAINT source_read_statements_errno_check CHECK (((errno IS NULL) = (sqlstate IS NULL))),
     CONSTRAINT source_read_statements_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT source_read_statements_message_check CHECK ((length(message) >= 1)),
     CONSTRAINT source_read_statements_outcome_check CHECK ((outcome = ANY (ARRAY['answered'::text, 'refused'::text, 'lost'::text]))),
+    CONSTRAINT source_read_statements_outcome_check2 CHECK (((outcome <> 'answered'::text) OR (rows_returned IS NOT NULL))),
     CONSTRAINT source_read_statements_position_check CHECK (("position" >= 1)),
     CONSTRAINT source_read_statements_rows_returned_check CHECK ((rows_returned >= 0)),
     CONSTRAINT source_read_statements_sqlstate_check CHECK ((sqlstate ~ '^[0-9A-Z]{5}$'::text)),
@@ -3851,11 +3851,11 @@ CREATE TABLE cortex.source_reads (
     statements integer,
     error text,
     CONSTRAINT source_reads_check CHECK (((outcome = 'running'::text) = (ended_at IS NULL))),
-    CONSTRAINT source_reads_check1 CHECK (((outcome <> 'stored'::text) OR (turn IS NOT NULL))),
     CONSTRAINT source_reads_connections_check CHECK ((connections >= 1)),
     CONSTRAINT source_reads_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT source_reads_objects_check CHECK ((objects >= 0)),
     CONSTRAINT source_reads_outcome_check CHECK ((outcome = ANY (ARRAY['running'::text, 'stored'::text, 'failed'::text]))),
+    CONSTRAINT source_reads_outcome_check2 CHECK (((outcome <> 'stored'::text) OR (turn IS NOT NULL))),
     CONSTRAINT source_reads_statements_check CHECK ((statements >= 0))
 );
 
@@ -4114,12 +4114,12 @@ CREATE TABLE cortex.turns (
     lease_until timestamp with time zone DEFAULT (now() + '00:00:30'::interval),
     CONSTRAINT turns_author_check CHECK ((length(author) >= 1)),
     CONSTRAINT turns_check CHECK (((state = 'open'::text) = (ended_at IS NULL))),
-    CONSTRAINT turns_check1 CHECK (((seq IS NULL) = (state = ANY (ARRAY['open'::text, 'rejected'::text])))),
     CONSTRAINT turns_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT turns_kind_check CHECK ((kind = ANY (ARRAY['import'::text, 'edit'::text, 'agent'::text, 'undo'::text, 'restore'::text, 'switch'::text]))),
     CONSTRAINT turns_name_check CHECK (((length(name) >= 1) AND (length(name) <= 100))),
-    CONSTRAINT turns_open_has_lease CHECK (((state <> 'open'::text) OR (lease_until IS NOT NULL))),
+    CONSTRAINT turns_open_has_lease_check CHECK (((state <> 'open'::text) OR (lease_until IS NOT NULL))),
     CONSTRAINT turns_seq_check CHECK ((seq >= 1)),
+    CONSTRAINT turns_seq_check2 CHECK (((seq IS NULL) = (state = ANY (ARRAY['open'::text, 'rejected'::text])))),
     CONSTRAINT turns_state_check CHECK ((state = ANY (ARRAY['open'::text, 'committed'::text, 'rejected'::text, 'undone'::text])))
 );
 
@@ -4559,7 +4559,7 @@ CREATE TABLE engine_mysql.columns (
     compression_dictionary_name text,
     CONSTRAINT columns_column_format_check CHECK ((column_format = ANY (ARRAY['FIXED'::text, 'DYNAMIC'::text, 'DEFAULT'::text, 'COMPRESSED'::text]))),
     CONSTRAINT columns_compression_dictionary_name_check CHECK ((length(compression_dictionary_name) >= 1)),
-    CONSTRAINT columns_compression_target CHECK (((num_nonnulls(compression_dictionary, compression_dictionary_name) = 0) OR ((num_nonnulls(compression_dictionary, compression_dictionary_name) = 1) AND (column_format = 'COMPRESSED'::text)))),
+    CONSTRAINT columns_compression_target_check CHECK (((num_nonnulls(compression_dictionary, compression_dictionary_name) = 0) OR ((num_nonnulls(compression_dictionary, compression_dictionary_name) = 1) AND (column_format = 'COMPRESSED'::text)))),
     CONSTRAINT columns_flavor_options_check CHECK ((jsonb_typeof(flavor_options) = 'object'::text)),
     CONSTRAINT columns_storage_check CHECK ((storage = ANY (ARRAY['DISK'::text, 'MEMORY'::text])))
 );
@@ -4777,12 +4777,12 @@ CREATE TABLE engine_mysql.connections (
     tls text NOT NULL,
     ca_file text,
     CONSTRAINT connections_ca_file_check CHECK ((length(ca_file) >= 1)),
+    CONSTRAINT connections_ca_file_check2 CHECK (((ca_file IS NULL) OR (tls = 'verified'::text))),
     CONSTRAINT connections_check CHECK ((((host IS NOT NULL) AND (port IS NOT NULL) AND (socket IS NULL)) OR ((host IS NULL) AND (port IS NULL) AND (socket IS NOT NULL)))),
-    CONSTRAINT connections_check1 CHECK (((password_kept = 'env'::text) = (password_env IS NOT NULL))),
-    CONSTRAINT connections_check2 CHECK (((ca_file IS NULL) OR (tls = 'verified'::text))),
     CONSTRAINT connections_host_check CHECK (((length(host) >= 1) AND (length(host) <= 255))),
     CONSTRAINT connections_password_env_check CHECK ((password_env ~ '^[A-Z_][A-Z0-9_]*$'::text)),
     CONSTRAINT connections_password_kept_check CHECK ((password_kept = ANY (ARRAY['keychain'::text, 'env'::text]))),
+    CONSTRAINT connections_password_kept_check2 CHECK (((password_kept = 'env'::text) = (password_env IS NOT NULL))),
     CONSTRAINT connections_port_check CHECK (((port >= 1) AND (port <= 65535))),
     CONSTRAINT connections_socket_check CHECK ((length(socket) >= 1)),
     CONSTRAINT connections_tls_check CHECK ((tls = ANY (ARRAY['off'::text, 'required'::text, 'verified'::text]))),
@@ -5475,14 +5475,14 @@ CREATE TABLE engine_mysql.k_account_grants_at (
     privilege text,
     grantable boolean,
     CONSTRAINT k_account_grants_at_check CHECK (((state <> 'documented'::text) OR (passage IS NOT NULL))),
-    CONSTRAINT k_account_grants_at_check1 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
-    CONSTRAINT k_account_grants_at_check2 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
-    CONSTRAINT k_account_grants_at_check3 CHECK (((state = 'absent'::text) = (grantee IS NULL))),
-    CONSTRAINT k_account_grants_at_check4 CHECK (((state <> 'absent'::text) OR (num_nonnulls(on_object, privilege, grantable) = 0))),
-    CONSTRAINT k_account_grants_at_check5 CHECK (((state = 'absent'::text) OR (num_nonnulls(on_object, privilege, grantable) = 3))),
-    CONSTRAINT k_account_grants_at_check6 CHECK ((superseded_by IS DISTINCT FROM id)),
     CONSTRAINT k_account_grants_at_id_check CHECK ((uuid_extract_version(id) = 7)),
-    CONSTRAINT k_account_grants_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text])))
+    CONSTRAINT k_account_grants_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text]))),
+    CONSTRAINT k_account_grants_at_state_check2 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
+    CONSTRAINT k_account_grants_at_state_check3 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
+    CONSTRAINT k_account_grants_at_state_check4 CHECK (((state = 'absent'::text) = (grantee IS NULL))),
+    CONSTRAINT k_account_grants_at_state_check5 CHECK (((state <> 'absent'::text) OR (num_nonnulls(on_object, privilege, grantable) = 0))),
+    CONSTRAINT k_account_grants_at_state_check6 CHECK (((state = 'absent'::text) OR (num_nonnulls(on_object, privilege, grantable) = 3))),
+    CONSTRAINT k_account_grants_at_superseded_by_check CHECK ((superseded_by IS DISTINCT FROM id))
 );
 
 
@@ -5595,12 +5595,12 @@ CREATE TABLE engine_mysql.k_accounts_at (
     plugin text,
     locked boolean,
     CONSTRAINT k_accounts_at_check CHECK (((state <> 'documented'::text) OR (passage IS NOT NULL))),
-    CONSTRAINT k_accounts_at_check1 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
-    CONSTRAINT k_accounts_at_check2 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
-    CONSTRAINT k_accounts_at_check3 CHECK (((state = 'absent'::text) = (plugin IS NULL))),
-    CONSTRAINT k_accounts_at_check4 CHECK ((superseded_by IS DISTINCT FROM id)),
     CONSTRAINT k_accounts_at_id_check CHECK ((uuid_extract_version(id) = 7)),
-    CONSTRAINT k_accounts_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text])))
+    CONSTRAINT k_accounts_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text]))),
+    CONSTRAINT k_accounts_at_state_check2 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
+    CONSTRAINT k_accounts_at_state_check3 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
+    CONSTRAINT k_accounts_at_state_check4 CHECK (((state = 'absent'::text) = (plugin IS NULL))),
+    CONSTRAINT k_accounts_at_superseded_by_check CHECK ((superseded_by IS DISTINCT FROM id))
 );
 
 
@@ -5703,16 +5703,16 @@ CREATE TABLE engine_mysql.k_builtin_routines_at (
     data_access text,
     deterministic boolean,
     CONSTRAINT k_builtin_routines_at_check CHECK (((state <> 'documented'::text) OR (passage IS NOT NULL))),
-    CONSTRAINT k_builtin_routines_at_check1 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
-    CONSTRAINT k_builtin_routines_at_check2 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
-    CONSTRAINT k_builtin_routines_at_check3 CHECK (((state = 'absent'::text) = (routine_type IS NULL))),
-    CONSTRAINT k_builtin_routines_at_check4 CHECK (((state <> 'absent'::text) OR (num_nonnulls(returns, security, definer, data_access, deterministic) = 0))),
-    CONSTRAINT k_builtin_routines_at_check5 CHECK ((superseded_by IS DISTINCT FROM id)),
     CONSTRAINT k_builtin_routines_at_data_access_check CHECK ((data_access = ANY (ARRAY['CONTAINS SQL'::text, 'NO SQL'::text, 'READS SQL DATA'::text, 'MODIFIES SQL DATA'::text]))),
     CONSTRAINT k_builtin_routines_at_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT k_builtin_routines_at_routine_type_check CHECK ((routine_type = ANY (ARRAY['PROCEDURE'::text, 'FUNCTION'::text]))),
     CONSTRAINT k_builtin_routines_at_security_check CHECK ((security = ANY (ARRAY['DEFINER'::text, 'INVOKER'::text]))),
-    CONSTRAINT k_builtin_routines_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text])))
+    CONSTRAINT k_builtin_routines_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text]))),
+    CONSTRAINT k_builtin_routines_at_state_check2 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
+    CONSTRAINT k_builtin_routines_at_state_check3 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
+    CONSTRAINT k_builtin_routines_at_state_check4 CHECK (((state = 'absent'::text) = (routine_type IS NULL))),
+    CONSTRAINT k_builtin_routines_at_state_check5 CHECK (((state <> 'absent'::text) OR (num_nonnulls(returns, security, definer, data_access, deterministic) = 0))),
+    CONSTRAINT k_builtin_routines_at_superseded_by_check CHECK ((superseded_by IS DISTINCT FROM id))
 );
 
 
@@ -5839,13 +5839,13 @@ CREATE TABLE engine_mysql.k_catalog_columns_at (
     column_type text,
     "position" integer,
     CONSTRAINT k_catalog_columns_at_check CHECK (((state <> 'documented'::text) OR (passage IS NOT NULL))),
-    CONSTRAINT k_catalog_columns_at_check1 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
-    CONSTRAINT k_catalog_columns_at_check2 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
-    CONSTRAINT k_catalog_columns_at_check3 CHECK (((state = 'absent'::text) = (column_type IS NULL))),
-    CONSTRAINT k_catalog_columns_at_check4 CHECK ((superseded_by IS DISTINCT FROM id)),
     CONSTRAINT k_catalog_columns_at_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT k_catalog_columns_at_position_check CHECK (("position" >= 1)),
-    CONSTRAINT k_catalog_columns_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text])))
+    CONSTRAINT k_catalog_columns_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text]))),
+    CONSTRAINT k_catalog_columns_at_state_check2 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
+    CONSTRAINT k_catalog_columns_at_state_check3 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
+    CONSTRAINT k_catalog_columns_at_state_check4 CHECK (((state = 'absent'::text) = (column_type IS NULL))),
+    CONSTRAINT k_catalog_columns_at_superseded_by_check CHECK ((superseded_by IS DISTINCT FROM id))
 );
 
 
@@ -5945,13 +5945,13 @@ CREATE TABLE engine_mysql.k_charsets_at (
     description text,
     max_bytes integer,
     CONSTRAINT k_charsets_at_check CHECK (((state <> 'documented'::text) OR (passage IS NOT NULL))),
-    CONSTRAINT k_charsets_at_check1 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
-    CONSTRAINT k_charsets_at_check2 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
-    CONSTRAINT k_charsets_at_check3 CHECK (((state = 'absent'::text) = (default_collation IS NULL))),
-    CONSTRAINT k_charsets_at_check4 CHECK ((superseded_by IS DISTINCT FROM id)),
     CONSTRAINT k_charsets_at_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT k_charsets_at_max_bytes_check CHECK ((max_bytes >= 1)),
-    CONSTRAINT k_charsets_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text])))
+    CONSTRAINT k_charsets_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text]))),
+    CONSTRAINT k_charsets_at_state_check2 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
+    CONSTRAINT k_charsets_at_state_check3 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
+    CONSTRAINT k_charsets_at_state_check4 CHECK (((state = 'absent'::text) = (default_collation IS NULL))),
+    CONSTRAINT k_charsets_at_superseded_by_check CHECK ((superseded_by IS DISTINCT FROM id))
 );
 
 
@@ -6061,15 +6061,15 @@ CREATE TABLE engine_mysql.k_collations_at (
     sort_length integer,
     pad_attribute text,
     CONSTRAINT k_collations_at_check CHECK (((state <> 'documented'::text) OR (passage IS NOT NULL))),
-    CONSTRAINT k_collations_at_check1 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
-    CONSTRAINT k_collations_at_check2 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
-    CONSTRAINT k_collations_at_check3 CHECK (((state = 'absent'::text) = (charset IS NULL))),
-    CONSTRAINT k_collations_at_check4 CHECK ((superseded_by IS DISTINCT FROM id)),
     CONSTRAINT k_collations_at_collation_id_check CHECK ((collation_id >= 0)),
     CONSTRAINT k_collations_at_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT k_collations_at_pad_attribute_check CHECK ((pad_attribute = ANY (ARRAY['PAD SPACE'::text, 'NO PAD'::text]))),
     CONSTRAINT k_collations_at_sort_length_check CHECK ((sort_length >= 0)),
-    CONSTRAINT k_collations_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text])))
+    CONSTRAINT k_collations_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text]))),
+    CONSTRAINT k_collations_at_state_check2 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
+    CONSTRAINT k_collations_at_state_check3 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
+    CONSTRAINT k_collations_at_state_check4 CHECK (((state = 'absent'::text) = (charset IS NULL))),
+    CONSTRAINT k_collations_at_superseded_by_check CHECK ((superseded_by IS DISTINCT FROM id))
 );
 
 
@@ -6195,12 +6195,12 @@ CREATE TABLE engine_mysql.k_components_at (
     superseded_by uuid,
     installed boolean,
     CONSTRAINT k_components_at_check CHECK (((state <> 'documented'::text) OR (passage IS NOT NULL))),
-    CONSTRAINT k_components_at_check1 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
-    CONSTRAINT k_components_at_check2 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
-    CONSTRAINT k_components_at_check3 CHECK (((state = 'absent'::text) = (installed IS NULL))),
-    CONSTRAINT k_components_at_check4 CHECK ((superseded_by IS DISTINCT FROM id)),
     CONSTRAINT k_components_at_id_check CHECK ((uuid_extract_version(id) = 7)),
-    CONSTRAINT k_components_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text])))
+    CONSTRAINT k_components_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text]))),
+    CONSTRAINT k_components_at_state_check2 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
+    CONSTRAINT k_components_at_state_check3 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
+    CONSTRAINT k_components_at_state_check4 CHECK (((state = 'absent'::text) = (installed IS NULL))),
+    CONSTRAINT k_components_at_superseded_by_check CHECK ((superseded_by IS DISTINCT FROM id))
 );
 
 
@@ -6296,15 +6296,15 @@ CREATE TABLE engine_mysql.k_costs_at (
     default_value text,
     comment text,
     CONSTRAINT k_costs_at_applies_to_check CHECK ((applies_to = ANY (ARRAY['server'::text, 'engine'::text]))),
+    CONSTRAINT k_costs_at_applies_to_check2 CHECK (((applies_to = 'engine'::text) = ((engine_name IS NOT NULL) AND (device_type IS NOT NULL)))),
     CONSTRAINT k_costs_at_check CHECK (((state <> 'documented'::text) OR (passage IS NOT NULL))),
-    CONSTRAINT k_costs_at_check1 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
-    CONSTRAINT k_costs_at_check2 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
-    CONSTRAINT k_costs_at_check3 CHECK (((state = 'absent'::text) = (applies_to IS NULL))),
-    CONSTRAINT k_costs_at_check4 CHECK (((state <> 'absent'::text) OR (num_nonnulls(engine_name, device_type, cost_value, default_value, comment) = 0))),
-    CONSTRAINT k_costs_at_check5 CHECK (((applies_to = 'engine'::text) = ((engine_name IS NOT NULL) AND (device_type IS NOT NULL)))),
-    CONSTRAINT k_costs_at_check6 CHECK ((superseded_by IS DISTINCT FROM id)),
     CONSTRAINT k_costs_at_id_check CHECK ((uuid_extract_version(id) = 7)),
-    CONSTRAINT k_costs_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text])))
+    CONSTRAINT k_costs_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text]))),
+    CONSTRAINT k_costs_at_state_check2 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
+    CONSTRAINT k_costs_at_state_check3 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
+    CONSTRAINT k_costs_at_state_check4 CHECK (((state = 'absent'::text) = (applies_to IS NULL))),
+    CONSTRAINT k_costs_at_state_check5 CHECK (((state <> 'absent'::text) OR (num_nonnulls(engine_name, device_type, cost_value, default_value, comment) = 0))),
+    CONSTRAINT k_costs_at_superseded_by_check CHECK ((superseded_by IS DISTINCT FROM id))
 );
 
 
@@ -6432,15 +6432,15 @@ CREATE TABLE engine_mysql.k_errors_at (
     sqlstate text,
     message text,
     CONSTRAINT k_errors_at_check CHECK (((state <> 'documented'::text) OR (passage IS NOT NULL))),
-    CONSTRAINT k_errors_at_check1 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
-    CONSTRAINT k_errors_at_check2 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
-    CONSTRAINT k_errors_at_check3 CHECK (((state = 'absent'::text) = (errno IS NULL))),
-    CONSTRAINT k_errors_at_check4 CHECK ((superseded_by IS DISTINCT FROM id)),
     CONSTRAINT k_errors_at_errno_check CHECK ((errno >= 1)),
     CONSTRAINT k_errors_at_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT k_errors_at_message_check CHECK ((length(message) >= 1)),
     CONSTRAINT k_errors_at_sqlstate_check CHECK ((sqlstate ~ '^[0-9A-Z]{5}$'::text)),
-    CONSTRAINT k_errors_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text])))
+    CONSTRAINT k_errors_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text]))),
+    CONSTRAINT k_errors_at_state_check2 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
+    CONSTRAINT k_errors_at_state_check3 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
+    CONSTRAINT k_errors_at_state_check4 CHECK (((state = 'absent'::text) = (errno IS NULL))),
+    CONSTRAINT k_errors_at_superseded_by_check CHECK ((superseded_by IS DISTINCT FROM id))
 );
 
 
@@ -6546,12 +6546,12 @@ CREATE TABLE engine_mysql.k_functions_at (
     deprecated boolean,
     probe_run uuid,
     CONSTRAINT k_functions_at_check CHECK (((state <> 'documented'::text) OR (passage IS NOT NULL))),
-    CONSTRAINT k_functions_at_check1 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (num_nonnulls(harvest, probe_run) >= 1))),
-    CONSTRAINT k_functions_at_check2 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (num_nonnulls(harvest, probe_run) >= 1)))),
-    CONSTRAINT k_functions_at_check3 CHECK (((state <> 'absent'::text) OR (deprecated IS NULL))),
-    CONSTRAINT k_functions_at_check4 CHECK ((superseded_by IS DISTINCT FROM id)),
     CONSTRAINT k_functions_at_id_check CHECK ((uuid_extract_version(id) = 7)),
-    CONSTRAINT k_functions_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text])))
+    CONSTRAINT k_functions_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text]))),
+    CONSTRAINT k_functions_at_state_check2 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (num_nonnulls(harvest, probe_run) >= 1))),
+    CONSTRAINT k_functions_at_state_check3 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (num_nonnulls(harvest, probe_run) >= 1)))),
+    CONSTRAINT k_functions_at_state_check4 CHECK (((state <> 'absent'::text) OR (deprecated IS NULL))),
+    CONSTRAINT k_functions_at_superseded_by_check CHECK ((superseded_by IS DISTINCT FROM id))
 );
 
 
@@ -6654,13 +6654,13 @@ CREATE TABLE engine_mysql.k_help_topics_at (
     url text,
     keywords text[],
     CONSTRAINT k_help_topics_at_check CHECK (((state <> 'documented'::text) OR (passage IS NOT NULL))),
-    CONSTRAINT k_help_topics_at_check1 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
-    CONSTRAINT k_help_topics_at_check2 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
-    CONSTRAINT k_help_topics_at_check3 CHECK (((state = 'absent'::text) = (category IS NULL))),
-    CONSTRAINT k_help_topics_at_check4 CHECK (((state <> 'absent'::text) OR (num_nonnulls(parent_category, description, example, url, keywords) = 0))),
-    CONSTRAINT k_help_topics_at_check5 CHECK ((superseded_by IS DISTINCT FROM id)),
     CONSTRAINT k_help_topics_at_id_check CHECK ((uuid_extract_version(id) = 7)),
-    CONSTRAINT k_help_topics_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text])))
+    CONSTRAINT k_help_topics_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text]))),
+    CONSTRAINT k_help_topics_at_state_check2 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
+    CONSTRAINT k_help_topics_at_state_check3 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
+    CONSTRAINT k_help_topics_at_state_check4 CHECK (((state = 'absent'::text) = (category IS NULL))),
+    CONSTRAINT k_help_topics_at_state_check5 CHECK (((state <> 'absent'::text) OR (num_nonnulls(parent_category, description, example, url, keywords) = 0))),
+    CONSTRAINT k_help_topics_at_superseded_by_check CHECK ((superseded_by IS DISTINCT FROM id))
 );
 
 
@@ -6789,13 +6789,13 @@ CREATE TABLE engine_mysql.k_innodb_metrics_at (
     description text,
     enabled boolean,
     CONSTRAINT k_innodb_metrics_at_check CHECK (((state <> 'documented'::text) OR (passage IS NOT NULL))),
-    CONSTRAINT k_innodb_metrics_at_check1 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
-    CONSTRAINT k_innodb_metrics_at_check2 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
-    CONSTRAINT k_innodb_metrics_at_check3 CHECK (((state = 'absent'::text) = (subsystem IS NULL))),
-    CONSTRAINT k_innodb_metrics_at_check4 CHECK (((state <> 'absent'::text) OR (num_nonnulls(metric_type, description, enabled) = 0))),
-    CONSTRAINT k_innodb_metrics_at_check5 CHECK ((superseded_by IS DISTINCT FROM id)),
     CONSTRAINT k_innodb_metrics_at_id_check CHECK ((uuid_extract_version(id) = 7)),
-    CONSTRAINT k_innodb_metrics_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text])))
+    CONSTRAINT k_innodb_metrics_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text]))),
+    CONSTRAINT k_innodb_metrics_at_state_check2 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
+    CONSTRAINT k_innodb_metrics_at_state_check3 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
+    CONSTRAINT k_innodb_metrics_at_state_check4 CHECK (((state = 'absent'::text) = (subsystem IS NULL))),
+    CONSTRAINT k_innodb_metrics_at_state_check5 CHECK (((state <> 'absent'::text) OR (num_nonnulls(metric_type, description, enabled) = 0))),
+    CONSTRAINT k_innodb_metrics_at_superseded_by_check CHECK ((superseded_by IS DISTINCT FROM id))
 );
 
 
@@ -6908,12 +6908,12 @@ CREATE TABLE engine_mysql.k_keywords_at (
     reserved boolean,
     probe_run uuid,
     CONSTRAINT k_keywords_at_check CHECK (((state <> 'documented'::text) OR (passage IS NOT NULL))),
-    CONSTRAINT k_keywords_at_check1 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (num_nonnulls(harvest, probe_run) >= 1))),
-    CONSTRAINT k_keywords_at_check2 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (num_nonnulls(harvest, probe_run) >= 1)))),
-    CONSTRAINT k_keywords_at_check3 CHECK (((state = 'absent'::text) = (reserved IS NULL))),
-    CONSTRAINT k_keywords_at_check4 CHECK ((superseded_by IS DISTINCT FROM id)),
     CONSTRAINT k_keywords_at_id_check CHECK ((uuid_extract_version(id) = 7)),
-    CONSTRAINT k_keywords_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text])))
+    CONSTRAINT k_keywords_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text]))),
+    CONSTRAINT k_keywords_at_state_check2 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (num_nonnulls(harvest, probe_run) >= 1))),
+    CONSTRAINT k_keywords_at_state_check3 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (num_nonnulls(harvest, probe_run) >= 1)))),
+    CONSTRAINT k_keywords_at_state_check4 CHECK (((state = 'absent'::text) = (reserved IS NULL))),
+    CONSTRAINT k_keywords_at_superseded_by_check CHECK ((superseded_by IS DISTINCT FROM id))
 );
 
 
@@ -7014,16 +7014,16 @@ CREATE TABLE engine_mysql.k_limits_at (
     at_limit_run uuid,
     past_limit_run uuid,
     CONSTRAINT k_limits_at_check CHECK (((state <> 'documented'::text) OR (passage IS NOT NULL))),
-    CONSTRAINT k_limits_at_check1 CHECK (((state <> 'proven'::text) OR ((at_limit_run IS NOT NULL) AND (past_limit_run IS NOT NULL)))),
-    CONSTRAINT k_limits_at_check2 CHECK (((state <> 'absent'::text) OR (harvest IS NOT NULL))),
-    CONSTRAINT k_limits_at_check3 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (at_limit_run IS NOT NULL)))),
-    CONSTRAINT k_limits_at_check4 CHECK (((state = 'absent'::text) = (value IS NULL))),
-    CONSTRAINT k_limits_at_check5 CHECK (((value IS NULL) = (unit IS NULL))),
-    CONSTRAINT k_limits_at_check6 CHECK ((superseded_by IS DISTINCT FROM id)),
     CONSTRAINT k_limits_at_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT k_limits_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text]))),
+    CONSTRAINT k_limits_at_state_check2 CHECK (((state <> 'proven'::text) OR ((at_limit_run IS NOT NULL) AND (past_limit_run IS NOT NULL)))),
+    CONSTRAINT k_limits_at_state_check3 CHECK (((state <> 'absent'::text) OR (harvest IS NOT NULL))),
+    CONSTRAINT k_limits_at_state_check4 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (at_limit_run IS NOT NULL)))),
+    CONSTRAINT k_limits_at_state_check5 CHECK (((state = 'absent'::text) = (value IS NULL))),
+    CONSTRAINT k_limits_at_superseded_by_check CHECK ((superseded_by IS DISTINCT FROM id)),
     CONSTRAINT k_limits_at_unit_check CHECK ((unit = ANY (ARRAY['characters'::text, 'bytes'::text, 'columns'::text, 'indexes'::text, 'parts'::text, 'levels'::text, 'items'::text]))),
-    CONSTRAINT k_limits_at_value_check CHECK ((value >= 0))
+    CONSTRAINT k_limits_at_value_check CHECK ((value >= 0)),
+    CONSTRAINT k_limits_at_value_check2 CHECK (((value IS NULL) = (unit IS NULL)))
 );
 
 
@@ -7135,12 +7135,12 @@ CREATE TABLE engine_mysql.k_optimizer_switches_at (
     superseded_by uuid,
     default_on boolean,
     CONSTRAINT k_optimizer_switches_at_check CHECK (((state <> 'documented'::text) OR (passage IS NOT NULL))),
-    CONSTRAINT k_optimizer_switches_at_check1 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
-    CONSTRAINT k_optimizer_switches_at_check2 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
-    CONSTRAINT k_optimizer_switches_at_check3 CHECK (((state = 'absent'::text) = (default_on IS NULL))),
-    CONSTRAINT k_optimizer_switches_at_check4 CHECK ((superseded_by IS DISTINCT FROM id)),
     CONSTRAINT k_optimizer_switches_at_id_check CHECK ((uuid_extract_version(id) = 7)),
-    CONSTRAINT k_optimizer_switches_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text])))
+    CONSTRAINT k_optimizer_switches_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text]))),
+    CONSTRAINT k_optimizer_switches_at_state_check2 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
+    CONSTRAINT k_optimizer_switches_at_state_check3 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
+    CONSTRAINT k_optimizer_switches_at_state_check4 CHECK (((state = 'absent'::text) = (default_on IS NULL))),
+    CONSTRAINT k_optimizer_switches_at_superseded_by_check CHECK ((superseded_by IS DISTINCT FROM id))
 );
 
 
@@ -7236,13 +7236,13 @@ CREATE TABLE engine_mysql.k_plugins_at (
     license text,
     load_option text,
     CONSTRAINT k_plugins_at_check CHECK (((state <> 'documented'::text) OR (passage IS NOT NULL))),
-    CONSTRAINT k_plugins_at_check1 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
-    CONSTRAINT k_plugins_at_check2 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
-    CONSTRAINT k_plugins_at_check3 CHECK (((state = 'absent'::text) = (plugin_type IS NULL))),
-    CONSTRAINT k_plugins_at_check4 CHECK ((superseded_by IS DISTINCT FROM id)),
     CONSTRAINT k_plugins_at_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT k_plugins_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text]))),
-    CONSTRAINT k_plugins_at_status_check CHECK ((status = ANY (ARRAY['ACTIVE'::text, 'INACTIVE'::text, 'DISABLED'::text, 'DELETING'::text, 'DELETED'::text])))
+    CONSTRAINT k_plugins_at_state_check2 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
+    CONSTRAINT k_plugins_at_state_check3 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
+    CONSTRAINT k_plugins_at_state_check4 CHECK (((state = 'absent'::text) = (plugin_type IS NULL))),
+    CONSTRAINT k_plugins_at_status_check CHECK ((status = ANY (ARRAY['ACTIVE'::text, 'INACTIVE'::text, 'DISABLED'::text, 'DELETING'::text, 'DELETED'::text]))),
+    CONSTRAINT k_plugins_at_superseded_by_check CHECK ((superseded_by IS DISTINCT FROM id))
 );
 
 
@@ -7370,12 +7370,12 @@ CREATE TABLE engine_mysql.k_privileges_at (
     description text,
     dynamic boolean,
     CONSTRAINT k_privileges_at_check CHECK (((state <> 'documented'::text) OR (passage IS NOT NULL))),
-    CONSTRAINT k_privileges_at_check1 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
-    CONSTRAINT k_privileges_at_check2 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
-    CONSTRAINT k_privileges_at_check3 CHECK (((state <> 'absent'::text) OR (num_nonnulls(context, description, dynamic) = 0))),
-    CONSTRAINT k_privileges_at_check4 CHECK ((superseded_by IS DISTINCT FROM id)),
     CONSTRAINT k_privileges_at_id_check CHECK ((uuid_extract_version(id) = 7)),
-    CONSTRAINT k_privileges_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text])))
+    CONSTRAINT k_privileges_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text]))),
+    CONSTRAINT k_privileges_at_state_check2 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
+    CONSTRAINT k_privileges_at_state_check3 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
+    CONSTRAINT k_privileges_at_state_check4 CHECK (((state <> 'absent'::text) OR (num_nonnulls(context, description, dynamic) = 0))),
+    CONSTRAINT k_privileges_at_superseded_by_check CHECK ((superseded_by IS DISTINCT FROM id))
 );
 
 
@@ -7495,17 +7495,17 @@ CREATE TABLE engine_mysql.k_ps_setup_at (
     description text,
     timer_name text,
     CONSTRAINT k_ps_setup_at_check CHECK (((state <> 'documented'::text) OR (passage IS NOT NULL))),
-    CONSTRAINT k_ps_setup_at_check1 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
-    CONSTRAINT k_ps_setup_at_check2 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
-    CONSTRAINT k_ps_setup_at_check3 CHECK (((state = 'absent'::text) = (setup IS NULL))),
-    CONSTRAINT k_ps_setup_at_check4 CHECK (((state <> 'absent'::text) OR (num_nonnulls(enabled, timed, history, properties, flags, volatility, documentation, level, frequency, meter, metric_type, num_type, unit, description, timer_name) = 0))),
-    CONSTRAINT k_ps_setup_at_check5 CHECK ((superseded_by IS DISTINCT FROM id)),
     CONSTRAINT k_ps_setup_at_frequency_check CHECK ((frequency >= 0)),
     CONSTRAINT k_ps_setup_at_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT k_ps_setup_at_level_check CHECK ((level = ANY (ARRAY['none'::text, 'error'::text, 'warn'::text, 'info'::text, 'debug'::text]))),
     CONSTRAINT k_ps_setup_at_num_type_check CHECK ((num_type = ANY (ARRAY['INTEGER'::text, 'DOUBLE'::text]))),
     CONSTRAINT k_ps_setup_at_setup_check CHECK ((setup = ANY (ARRAY['instrument'::text, 'consumer'::text, 'thread'::text, 'logger'::text, 'meter'::text, 'metric'::text, 'actor'::text, 'object'::text, 'timer'::text]))),
-    CONSTRAINT k_ps_setup_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text])))
+    CONSTRAINT k_ps_setup_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text]))),
+    CONSTRAINT k_ps_setup_at_state_check2 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
+    CONSTRAINT k_ps_setup_at_state_check3 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
+    CONSTRAINT k_ps_setup_at_state_check4 CHECK (((state = 'absent'::text) = (setup IS NULL))),
+    CONSTRAINT k_ps_setup_at_state_check5 CHECK (((state <> 'absent'::text) OR (num_nonnulls(enabled, timed, history, properties, flags, volatility, documentation, level, frequency, meter, metric_type, num_type, unit, description, timer_name) = 0))),
+    CONSTRAINT k_ps_setup_at_superseded_by_check CHECK ((superseded_by IS DISTINCT FROM id))
 );
 
 
@@ -7705,14 +7705,14 @@ CREATE TABLE engine_mysql.k_spatial_systems_at (
     definition text,
     description text,
     CONSTRAINT k_spatial_systems_at_check CHECK (((state <> 'documented'::text) OR (passage IS NOT NULL))),
-    CONSTRAINT k_spatial_systems_at_check1 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
-    CONSTRAINT k_spatial_systems_at_check2 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
-    CONSTRAINT k_spatial_systems_at_check3 CHECK (((state = 'absent'::text) = (srs_name IS NULL))),
-    CONSTRAINT k_spatial_systems_at_check4 CHECK (((state <> 'absent'::text) OR (num_nonnulls(organization, organization_id, definition, description) = 0))),
-    CONSTRAINT k_spatial_systems_at_check5 CHECK ((superseded_by IS DISTINCT FROM id)),
     CONSTRAINT k_spatial_systems_at_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT k_spatial_systems_at_organization_id_check CHECK ((organization_id >= 0)),
-    CONSTRAINT k_spatial_systems_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text])))
+    CONSTRAINT k_spatial_systems_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text]))),
+    CONSTRAINT k_spatial_systems_at_state_check2 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
+    CONSTRAINT k_spatial_systems_at_state_check3 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
+    CONSTRAINT k_spatial_systems_at_state_check4 CHECK (((state = 'absent'::text) = (srs_name IS NULL))),
+    CONSTRAINT k_spatial_systems_at_state_check5 CHECK (((state <> 'absent'::text) OR (num_nonnulls(organization, organization_id, definition, description) = 0))),
+    CONSTRAINT k_spatial_systems_at_superseded_by_check CHECK ((superseded_by IS DISTINCT FROM id))
 );
 
 
@@ -7832,12 +7832,12 @@ CREATE TABLE engine_mysql.k_sql_mode_flags_at (
     in_default boolean,
     probe_run uuid,
     CONSTRAINT k_sql_mode_flags_at_check CHECK (((state <> 'documented'::text) OR (passage IS NOT NULL))),
-    CONSTRAINT k_sql_mode_flags_at_check1 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (num_nonnulls(harvest, probe_run) >= 1))),
-    CONSTRAINT k_sql_mode_flags_at_check2 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (num_nonnulls(harvest, probe_run) >= 1)))),
-    CONSTRAINT k_sql_mode_flags_at_check3 CHECK (((state = 'absent'::text) = (in_default IS NULL))),
-    CONSTRAINT k_sql_mode_flags_at_check4 CHECK ((superseded_by IS DISTINCT FROM id)),
     CONSTRAINT k_sql_mode_flags_at_id_check CHECK ((uuid_extract_version(id) = 7)),
-    CONSTRAINT k_sql_mode_flags_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text])))
+    CONSTRAINT k_sql_mode_flags_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text]))),
+    CONSTRAINT k_sql_mode_flags_at_state_check2 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (num_nonnulls(harvest, probe_run) >= 1))),
+    CONSTRAINT k_sql_mode_flags_at_state_check3 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (num_nonnulls(harvest, probe_run) >= 1)))),
+    CONSTRAINT k_sql_mode_flags_at_state_check4 CHECK (((state = 'absent'::text) = (in_default IS NULL))),
+    CONSTRAINT k_sql_mode_flags_at_superseded_by_check CHECK ((superseded_by IS DISTINCT FROM id))
 );
 
 
@@ -7939,13 +7939,13 @@ CREATE TABLE engine_mysql.k_startup_options_at (
     is_variable boolean,
     CONSTRAINT k_startup_options_at_argument_check CHECK ((argument = ANY (ARRAY['none'::text, 'number'::text, 'name'::text]))),
     CONSTRAINT k_startup_options_at_check CHECK (((state <> 'documented'::text) OR (passage IS NOT NULL))),
-    CONSTRAINT k_startup_options_at_check1 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
-    CONSTRAINT k_startup_options_at_check2 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
-    CONSTRAINT k_startup_options_at_check3 CHECK (((state = 'absent'::text) = (argument IS NULL))),
-    CONSTRAINT k_startup_options_at_check4 CHECK (((state <> 'absent'::text) OR (num_nonnulls(default_value, description, is_variable) = 0))),
-    CONSTRAINT k_startup_options_at_check5 CHECK ((superseded_by IS DISTINCT FROM id)),
     CONSTRAINT k_startup_options_at_id_check CHECK ((uuid_extract_version(id) = 7)),
-    CONSTRAINT k_startup_options_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text])))
+    CONSTRAINT k_startup_options_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text]))),
+    CONSTRAINT k_startup_options_at_state_check2 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
+    CONSTRAINT k_startup_options_at_state_check3 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
+    CONSTRAINT k_startup_options_at_state_check4 CHECK (((state = 'absent'::text) = (argument IS NULL))),
+    CONSTRAINT k_startup_options_at_state_check5 CHECK (((state <> 'absent'::text) OR (num_nonnulls(default_value, description, is_variable) = 0))),
+    CONSTRAINT k_startup_options_at_superseded_by_check CHECK ((superseded_by IS DISTINCT FROM id))
 );
 
 
@@ -8057,13 +8057,13 @@ CREATE TABLE engine_mysql.k_status_variables_at (
     superseded_by uuid,
     scope text,
     CONSTRAINT k_status_variables_at_check CHECK (((state <> 'documented'::text) OR (passage IS NOT NULL))),
-    CONSTRAINT k_status_variables_at_check1 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
-    CONSTRAINT k_status_variables_at_check2 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
-    CONSTRAINT k_status_variables_at_check3 CHECK (((state = 'absent'::text) = (scope IS NULL))),
-    CONSTRAINT k_status_variables_at_check4 CHECK ((superseded_by IS DISTINCT FROM id)),
     CONSTRAINT k_status_variables_at_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT k_status_variables_at_scope_check CHECK ((scope = ANY (ARRAY['global'::text, 'session'::text, 'both'::text]))),
-    CONSTRAINT k_status_variables_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text])))
+    CONSTRAINT k_status_variables_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text]))),
+    CONSTRAINT k_status_variables_at_state_check2 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
+    CONSTRAINT k_status_variables_at_state_check3 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
+    CONSTRAINT k_status_variables_at_state_check4 CHECK (((state = 'absent'::text) = (scope IS NULL))),
+    CONSTRAINT k_status_variables_at_superseded_by_check CHECK ((superseded_by IS DISTINCT FROM id))
 );
 
 
@@ -8154,12 +8154,12 @@ CREATE TABLE engine_mysql.k_stopwords_at (
     superseded_by uuid,
     in_default boolean,
     CONSTRAINT k_stopwords_at_check CHECK (((state <> 'documented'::text) OR (passage IS NOT NULL))),
-    CONSTRAINT k_stopwords_at_check1 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
-    CONSTRAINT k_stopwords_at_check2 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
-    CONSTRAINT k_stopwords_at_check3 CHECK (((state = 'absent'::text) = (in_default IS NULL))),
-    CONSTRAINT k_stopwords_at_check4 CHECK ((superseded_by IS DISTINCT FROM id)),
     CONSTRAINT k_stopwords_at_id_check CHECK ((uuid_extract_version(id) = 7)),
-    CONSTRAINT k_stopwords_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text])))
+    CONSTRAINT k_stopwords_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text]))),
+    CONSTRAINT k_stopwords_at_state_check2 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
+    CONSTRAINT k_stopwords_at_state_check3 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
+    CONSTRAINT k_stopwords_at_state_check4 CHECK (((state = 'absent'::text) = (in_default IS NULL))),
+    CONSTRAINT k_stopwords_at_superseded_by_check CHECK ((superseded_by IS DISTINCT FROM id))
 );
 
 
@@ -8254,12 +8254,12 @@ CREATE TABLE engine_mysql.k_storage_engines_at (
     xa boolean,
     savepoints boolean,
     CONSTRAINT k_storage_engines_at_check CHECK (((state <> 'documented'::text) OR (passage IS NOT NULL))),
-    CONSTRAINT k_storage_engines_at_check1 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
-    CONSTRAINT k_storage_engines_at_check2 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
-    CONSTRAINT k_storage_engines_at_check3 CHECK (((state = 'absent'::text) = (support IS NULL))),
-    CONSTRAINT k_storage_engines_at_check4 CHECK ((superseded_by IS DISTINCT FROM id)),
     CONSTRAINT k_storage_engines_at_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT k_storage_engines_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text]))),
+    CONSTRAINT k_storage_engines_at_state_check2 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
+    CONSTRAINT k_storage_engines_at_state_check3 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
+    CONSTRAINT k_storage_engines_at_state_check4 CHECK (((state = 'absent'::text) = (support IS NULL))),
+    CONSTRAINT k_storage_engines_at_superseded_by_check CHECK ((superseded_by IS DISTINCT FROM id)),
     CONSTRAINT k_storage_engines_at_support_check CHECK ((support = ANY (ARRAY['DEFAULT'::text, 'YES'::text, 'NO'::text, 'DISABLED'::text])))
 );
 
@@ -8382,14 +8382,14 @@ CREATE TABLE engine_mysql.k_syntax_at (
     probe_run uuid,
     CONSTRAINT k_syntax_at_accepted_check CHECK ((accepted IS NOT NULL)),
     CONSTRAINT k_syntax_at_check CHECK (((state <> 'documented'::text) OR (passage IS NOT NULL))),
-    CONSTRAINT k_syntax_at_check1 CHECK (((state <> 'proven'::text) OR (probe_run IS NOT NULL))),
-    CONSTRAINT k_syntax_at_check2 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (probe_run IS NOT NULL)))),
-    CONSTRAINT k_syntax_at_check3 CHECK (((effect IS NULL) OR accepted)),
-    CONSTRAINT k_syntax_at_check4 CHECK ((superseded_by IS DISTINCT FROM id)),
     CONSTRAINT k_syntax_at_effect_check CHECK ((effect = ANY (ARRAY['enforced'::text, 'parsed_ignored'::text, 'read_back_changed'::text, 'as_written'::text]))),
+    CONSTRAINT k_syntax_at_effect_check2 CHECK (((effect IS NULL) OR accepted)),
     CONSTRAINT k_syntax_at_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT k_syntax_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text]))),
-    CONSTRAINT k_syntax_at_state_check1 CHECK ((state <> 'absent'::text))
+    CONSTRAINT k_syntax_at_state_check1_check CHECK ((state <> 'absent'::text)),
+    CONSTRAINT k_syntax_at_state_check2 CHECK (((state <> 'proven'::text) OR (probe_run IS NOT NULL))),
+    CONSTRAINT k_syntax_at_state_check3 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (probe_run IS NOT NULL)))),
+    CONSTRAINT k_syntax_at_superseded_by_check CHECK ((superseded_by IS DISTINCT FROM id))
 );
 
 
@@ -8494,12 +8494,12 @@ CREATE TABLE engine_mysql.k_sys_config_at (
     superseded_by uuid,
     default_value text,
     CONSTRAINT k_sys_config_at_check CHECK (((state <> 'documented'::text) OR (passage IS NOT NULL))),
-    CONSTRAINT k_sys_config_at_check1 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
-    CONSTRAINT k_sys_config_at_check2 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
-    CONSTRAINT k_sys_config_at_check3 CHECK (((state = 'absent'::text) = (default_value IS NULL))),
-    CONSTRAINT k_sys_config_at_check4 CHECK ((superseded_by IS DISTINCT FROM id)),
     CONSTRAINT k_sys_config_at_id_check CHECK ((uuid_extract_version(id) = 7)),
-    CONSTRAINT k_sys_config_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text])))
+    CONSTRAINT k_sys_config_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text]))),
+    CONSTRAINT k_sys_config_at_state_check2 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
+    CONSTRAINT k_sys_config_at_state_check3 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
+    CONSTRAINT k_sys_config_at_state_check4 CHECK (((state = 'absent'::text) = (default_value IS NULL))),
+    CONSTRAINT k_sys_config_at_superseded_by_check CHECK ((superseded_by IS DISTINCT FROM id))
 );
 
 
@@ -8590,12 +8590,12 @@ CREATE TABLE engine_mysql.k_time_zones_at (
     superseded_by uuid,
     uses_leap_seconds boolean,
     CONSTRAINT k_time_zones_at_check CHECK (((state <> 'documented'::text) OR (passage IS NOT NULL))),
-    CONSTRAINT k_time_zones_at_check1 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
-    CONSTRAINT k_time_zones_at_check2 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
-    CONSTRAINT k_time_zones_at_check3 CHECK (((state <> 'absent'::text) OR (uses_leap_seconds IS NULL))),
-    CONSTRAINT k_time_zones_at_check4 CHECK ((superseded_by IS DISTINCT FROM id)),
     CONSTRAINT k_time_zones_at_id_check CHECK ((uuid_extract_version(id) = 7)),
-    CONSTRAINT k_time_zones_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text])))
+    CONSTRAINT k_time_zones_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text]))),
+    CONSTRAINT k_time_zones_at_state_check2 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
+    CONSTRAINT k_time_zones_at_state_check3 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
+    CONSTRAINT k_time_zones_at_state_check4 CHECK (((state <> 'absent'::text) OR (uses_leap_seconds IS NULL))),
+    CONSTRAINT k_time_zones_at_superseded_by_check CHECK ((superseded_by IS DISTINCT FROM id))
 );
 
 
@@ -8688,12 +8688,12 @@ CREATE TABLE engine_mysql.k_types_at (
     stored_as text,
     probe_run uuid,
     CONSTRAINT k_types_at_check CHECK (((state <> 'documented'::text) OR (passage IS NOT NULL))),
-    CONSTRAINT k_types_at_check1 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (num_nonnulls(harvest, probe_run) >= 1))),
-    CONSTRAINT k_types_at_check2 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (num_nonnulls(harvest, probe_run) >= 1)))),
-    CONSTRAINT k_types_at_check3 CHECK (((state <> 'absent'::text) OR (num_nonnulls(deprecated, stored_as) = 0))),
-    CONSTRAINT k_types_at_check4 CHECK ((superseded_by IS DISTINCT FROM id)),
     CONSTRAINT k_types_at_id_check CHECK ((uuid_extract_version(id) = 7)),
-    CONSTRAINT k_types_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text])))
+    CONSTRAINT k_types_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text]))),
+    CONSTRAINT k_types_at_state_check2 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (num_nonnulls(harvest, probe_run) >= 1))),
+    CONSTRAINT k_types_at_state_check3 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (num_nonnulls(harvest, probe_run) >= 1)))),
+    CONSTRAINT k_types_at_state_check4 CHECK (((state <> 'absent'::text) OR (num_nonnulls(deprecated, stored_as) = 0))),
+    CONSTRAINT k_types_at_superseded_by_check CHECK ((superseded_by IS DISTINCT FROM id))
 );
 
 
@@ -8800,13 +8800,13 @@ CREATE TABLE engine_mysql.k_units_at (
     conversion_factor text,
     description text,
     CONSTRAINT k_units_at_check CHECK (((state <> 'documented'::text) OR (passage IS NOT NULL))),
-    CONSTRAINT k_units_at_check1 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
-    CONSTRAINT k_units_at_check2 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
-    CONSTRAINT k_units_at_check3 CHECK (((state = 'absent'::text) = (unit_type IS NULL))),
-    CONSTRAINT k_units_at_check4 CHECK (((state <> 'absent'::text) OR (num_nonnulls(conversion_factor, description) = 0))),
-    CONSTRAINT k_units_at_check5 CHECK ((superseded_by IS DISTINCT FROM id)),
     CONSTRAINT k_units_at_id_check CHECK ((uuid_extract_version(id) = 7)),
-    CONSTRAINT k_units_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text])))
+    CONSTRAINT k_units_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text]))),
+    CONSTRAINT k_units_at_state_check2 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
+    CONSTRAINT k_units_at_state_check3 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
+    CONSTRAINT k_units_at_state_check4 CHECK (((state = 'absent'::text) = (unit_type IS NULL))),
+    CONSTRAINT k_units_at_state_check5 CHECK (((state <> 'absent'::text) OR (num_nonnulls(conversion_factor, description) = 0))),
+    CONSTRAINT k_units_at_superseded_by_check CHECK ((superseded_by IS DISTINCT FROM id))
 );
 
 
@@ -8924,17 +8924,17 @@ CREATE TABLE engine_mysql.k_variables_at (
     data_type text,
     documentation text,
     CONSTRAINT k_variables_at_check CHECK (((state <> 'documented'::text) OR (passage IS NOT NULL))),
-    CONSTRAINT k_variables_at_check1 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
-    CONSTRAINT k_variables_at_check2 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
-    CONSTRAINT k_variables_at_check3 CHECK (((state <> 'absent'::text) OR (num_nonnulls(default_global, default_session, scope, set_global_run, set_session_run, persist_only_run, deprecated, deprecation_run, data_type, documentation) = 0))),
-    CONSTRAINT k_variables_at_check4 CHECK (((deprecation_run IS NULL) OR (deprecated IS NOT NULL))),
-    CONSTRAINT k_variables_at_check5 CHECK (((state = 'absent'::text) OR (scope IS NOT NULL))),
-    CONSTRAINT k_variables_at_check6 CHECK ((superseded_by IS DISTINCT FROM id)),
     CONSTRAINT k_variables_at_data_type_check CHECK ((data_type = ANY (ARRAY['Integer'::text, 'Numeric'::text, 'String'::text, 'Enumeration'::text, 'Boolean'::text, 'Set'::text]))),
+    CONSTRAINT k_variables_at_deprecation_run_check CHECK (((deprecation_run IS NULL) OR (deprecated IS NOT NULL))),
     CONSTRAINT k_variables_at_documentation_check CHECK ((length(documentation) >= 1)),
     CONSTRAINT k_variables_at_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT k_variables_at_scope_check CHECK ((scope = ANY (ARRAY['global'::text, 'session'::text, 'both'::text, 'unknown'::text]))),
     CONSTRAINT k_variables_at_state_check CHECK ((state = ANY (ARRAY['proven'::text, 'documented'::text, 'contradicted'::text, 'absent'::text]))),
+    CONSTRAINT k_variables_at_state_check2 CHECK (((state <> ALL (ARRAY['proven'::text, 'absent'::text])) OR (harvest IS NOT NULL))),
+    CONSTRAINT k_variables_at_state_check3 CHECK (((state <> 'contradicted'::text) OR ((passage IS NOT NULL) AND (harvest IS NOT NULL)))),
+    CONSTRAINT k_variables_at_state_check4 CHECK (((state <> 'absent'::text) OR (num_nonnulls(default_global, default_session, scope, set_global_run, set_session_run, persist_only_run, deprecated, deprecation_run, data_type, documentation) = 0))),
+    CONSTRAINT k_variables_at_state_check5 CHECK (((state = 'absent'::text) OR (scope IS NOT NULL))),
+    CONSTRAINT k_variables_at_superseded_by_check CHECK ((superseded_by IS DISTINCT FROM id)),
     CONSTRAINT k_variables_at_value_source_check CHECK ((length(value_source) >= 1))
 );
 
@@ -9544,13 +9544,13 @@ CREATE TABLE engine_mysql.privileges (
     proxied_user text,
     proxied_host text,
     CONSTRAINT privileges_check CHECK (((level = ANY (ARRAY['global'::text, 'proxy'::text])) = (database_name IS NULL))),
-    CONSTRAINT privileges_check1 CHECK (((level = ANY (ARRAY['table'::text, 'column'::text, 'routine'::text])) = (object_name IS NOT NULL))),
-    CONSTRAINT privileges_check2 CHECK (((level = 'column'::text) = (column_name IS NOT NULL))),
-    CONSTRAINT privileges_check3 CHECK (((level = 'routine'::text) = (routine_kind IS NOT NULL))),
     CONSTRAINT privileges_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT privileges_level_check CHECK ((level = ANY (ARRAY['global'::text, 'database'::text, 'table'::text, 'column'::text, 'routine'::text, 'proxy'::text]))),
+    CONSTRAINT privileges_level_check2 CHECK (((level = ANY (ARRAY['table'::text, 'column'::text, 'routine'::text])) = (object_name IS NOT NULL))),
+    CONSTRAINT privileges_level_check3 CHECK (((level = 'column'::text) = (column_name IS NOT NULL))),
+    CONSTRAINT privileges_level_check4 CHECK (((level = 'routine'::text) = (routine_kind IS NOT NULL))),
     CONSTRAINT privileges_privilege_check CHECK ((privilege ~ '^[A-Z][A-Z0-9_ ]*$'::text)),
-    CONSTRAINT privileges_proxy_target CHECK (
+    CONSTRAINT privileges_proxy_target_check CHECK (
 CASE
     WHEN (level = 'proxy'::text) THEN ((num_nonnulls(proxied, proxied_user) = 1) AND ((proxied_host IS NULL) = (proxied_user IS NULL)))
     ELSE (num_nonnulls(proxied, proxied_user, proxied_host) = 0)
@@ -9990,9 +9990,9 @@ CREATE TABLE engine_mysql.replication_failover_sources (
     primary_weight smallint,
     secondary_weight smallint,
     CONSTRAINT replication_failover_sources_check CHECK (((kind <> 'source'::text) OR ((host IS NOT NULL) AND (port IS NOT NULL) AND (weight IS NOT NULL) AND (managed_type IS NULL) AND (primary_weight IS NULL) AND (secondary_weight IS NULL)))),
-    CONSTRAINT replication_failover_sources_check1 CHECK (((kind <> 'managed_group'::text) OR ((managed_name <> ''::text) AND (managed_type IS NOT NULL) AND (primary_weight IS NOT NULL) AND (secondary_weight IS NOT NULL) AND (host IS NULL) AND (port IS NULL) AND (weight IS NULL)))),
     CONSTRAINT replication_failover_sources_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT replication_failover_sources_kind_check CHECK ((kind = ANY (ARRAY['source'::text, 'managed_group'::text]))),
+    CONSTRAINT replication_failover_sources_kind_check2 CHECK (((kind <> 'managed_group'::text) OR ((managed_name <> ''::text) AND (managed_type IS NOT NULL) AND (primary_weight IS NOT NULL) AND (secondary_weight IS NOT NULL) AND (host IS NULL) AND (port IS NULL) AND (weight IS NULL)))),
     CONSTRAINT replication_failover_sources_managed_type_check CHECK ((managed_type = 'GroupReplication'::text)),
     CONSTRAINT replication_failover_sources_port_check CHECK (((port >= 0) AND (port <= 65535))),
     CONSTRAINT replication_failover_sources_primary_weight_check CHECK (((primary_weight >= 1) AND (primary_weight <= 100))),
@@ -10251,7 +10251,7 @@ CREATE TABLE engine_mysql.role_grants (
     role_host text,
     CONSTRAINT role_grants_check CHECK ((grantee <> role)),
     CONSTRAINT role_grants_id_check CHECK ((uuid_extract_version(id) = 7)),
-    CONSTRAINT role_grants_role_target CHECK (((num_nonnulls(role, role_user) = 1) AND ((role_host IS NULL) = (role_user IS NULL))))
+    CONSTRAINT role_grants_role_target_check CHECK (((num_nonnulls(role, role_user) = 1) AND ((role_host IS NULL) = (role_user IS NULL))))
 );
 
 
@@ -11574,15 +11574,15 @@ CREATE TABLE insight.links (
     statement text,
     "position" integer NOT NULL,
     CONSTRAINT links_check CHECK (((target IS NOT NULL) OR (target_name IS NOT NULL) OR (pattern IS NOT NULL))),
-    CONSTRAINT links_check1 CHECK (((source = 'body'::text) = ((line IS NOT NULL) AND (statement IS NOT NULL)))),
-    CONSTRAINT links_check2 CHECK (((target_name IS NULL) OR (pattern IS NULL))),
     CONSTRAINT links_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT links_line_check CHECK ((line >= 1)),
     CONSTRAINT links_pattern_check CHECK ((length(pattern) >= 1)),
     CONSTRAINT links_position_check CHECK (("position" >= 1)),
     CONSTRAINT links_source_check CHECK ((source = ANY (ARRAY['body'::text, 'model'::text]))),
+    CONSTRAINT links_source_check2 CHECK (((source = 'body'::text) = ((line IS NOT NULL) AND (statement IS NOT NULL)))),
     CONSTRAINT links_statement_check CHECK ((length(statement) >= 1)),
     CONSTRAINT links_target_name_check CHECK ((length(target_name) >= 1)),
+    CONSTRAINT links_target_name_check2 CHECK (((target_name IS NULL) OR (pattern IS NULL))),
     CONSTRAINT links_target_namespace_check CHECK ((length(target_namespace) >= 1)),
     CONSTRAINT links_verb_check CHECK ((verb = ANY (ARRAY['calls'::text, 'reads'::text, 'writes'::text, 'creates'::text, 'alters'::text, 'drops'::text, 'on'::text, 'references'::text, 'uses'::text])))
 );
@@ -11701,10 +11701,10 @@ CREATE TABLE insight.routine_steps (
     on_error boolean DEFAULT false NOT NULL,
     CONSTRAINT routine_steps_branch_check CHECK ((length(branch) >= 1)),
     CONSTRAINT routine_steps_check CHECK (((parent IS NULL) = (branch IS NULL))),
-    CONSTRAINT routine_steps_check1 CHECK ((NOT (scans AND (uses_index IS NOT NULL)))),
     CONSTRAINT routine_steps_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT routine_steps_line_check CHECK ((line >= 1)),
     CONSTRAINT routine_steps_position_check CHECK (("position" >= 1)),
+    CONSTRAINT routine_steps_scans_check CHECK ((NOT (scans AND (uses_index IS NOT NULL)))),
     CONSTRAINT routine_steps_statement_check CHECK ((length(statement) >= 1))
 );
 
@@ -11823,8 +11823,8 @@ CREATE TABLE knowledge.builds (
     "position" numeric NOT NULL,
     found_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT builds_build_check CHECK ((build ~ '^[0-9]+(\.[0-9]+)+([.-][0-9A-Za-z]+)*$'::text)),
+    CONSTRAINT builds_build_check2 CHECK (((build = split_part(engine_version, '/'::text, 2)) OR (build ~~ (split_part(engine_version, '/'::text, 2) || '.%'::text)))),
     CONSTRAINT builds_check CHECK ((split_part(engine_version, '/'::text, 1) = split_part(flavor, '/'::text, 1))),
-    CONSTRAINT builds_check1 CHECK (((build = split_part(engine_version, '/'::text, 2)) OR (build ~~ (split_part(engine_version, '/'::text, 2) || '.%'::text)))),
     CONSTRAINT builds_digest_check CHECK ((digest ~ '^sha256:[0-9a-f]{64}$'::text)),
     CONSTRAINT builds_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT builds_image_check CHECK ((length(image) >= 1)),
@@ -12059,13 +12059,13 @@ CREATE TABLE knowledge.hops (
     sentence text NOT NULL,
     passage uuid,
     CONSTRAINT hops_check CHECK ((from_version <> to_version)),
-    CONSTRAINT hops_check1 CHECK ((split_part(from_version, '/'::text, 1) = split_part(to_version, '/'::text, 1))),
-    CONSTRAINT hops_check2 CHECK (((support = 'silent'::text) = (passage IS NULL))),
+    CONSTRAINT hops_from_version_check CHECK ((split_part(from_version, '/'::text, 1) = split_part(to_version, '/'::text, 1))),
     CONSTRAINT hops_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT hops_method_check CHECK ((method = ANY (ARRAY['in_place'::text, 'dump_load'::text, 'replication'::text]))),
     CONSTRAINT hops_minimum_build_check CHECK ((minimum_build ~ '^[0-9]+(\.[0-9]+)+$'::text)),
     CONSTRAINT hops_sentence_check CHECK ((length(sentence) >= 1)),
-    CONSTRAINT hops_support_check CHECK ((support = ANY (ARRAY['supported'::text, 'rollback_only'::text, 'not_supported'::text, 'silent'::text])))
+    CONSTRAINT hops_support_check CHECK ((support = ANY (ARRAY['supported'::text, 'rollback_only'::text, 'not_supported'::text, 'silent'::text]))),
+    CONSTRAINT hops_support_check2 CHECK (((support = 'silent'::text) = (passage IS NULL)))
 );
 
 
@@ -12230,11 +12230,11 @@ CREATE TABLE knowledge.probe_runs (
     read_back text,
     ran_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT probe_runs_check CHECK (((outcome = 'refused'::text) = ((errno IS NOT NULL) AND (message IS NOT NULL)))),
-    CONSTRAINT probe_runs_check1 CHECK (((errno IS NULL) = (sqlstate IS NULL))),
-    CONSTRAINT probe_runs_check2 CHECK (((outcome = 'changed'::text) = (read_back IS NOT NULL))),
+    CONSTRAINT probe_runs_errno_check CHECK (((errno IS NULL) = (sqlstate IS NULL))),
     CONSTRAINT probe_runs_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT probe_runs_message_check CHECK ((length(message) >= 1)),
     CONSTRAINT probe_runs_outcome_check CHECK ((outcome = ANY (ARRAY['accepted'::text, 'refused'::text, 'changed'::text, 'lost'::text]))),
+    CONSTRAINT probe_runs_outcome_check2 CHECK (((outcome = 'changed'::text) = (read_back IS NOT NULL))),
     CONSTRAINT probe_runs_sqlstate_check CHECK ((sqlstate ~ '^[0-9A-Z]{5}$'::text))
 );
 
@@ -12610,9 +12610,9 @@ CREATE TABLE knowledge.rule_fact_conditions (
     value text,
     CONSTRAINT rule_fact_conditions_aspect_check CHECK ((aspect ~ '^[a-z][a-z0-9_]*$'::text)),
     CONSTRAINT rule_fact_conditions_check CHECK (((test = ANY (ARRAY['becomes'::text, 'was'::text, 'is'::text, 'is_not'::text])) = (value IS NOT NULL))),
-    CONSTRAINT rule_fact_conditions_check1 CHECK ((((subject IS NOT NULL) AND (subject_kind IS NULL) AND (by_trait IS NULL)) OR ((subject IS NULL) AND (subject_kind IS NOT NULL) AND (by_trait IS NOT NULL)))),
     CONSTRAINT rule_fact_conditions_grp_check CHECK ((grp >= 1)),
     CONSTRAINT rule_fact_conditions_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT rule_fact_conditions_subject_check CHECK ((((subject IS NOT NULL) AND (subject_kind IS NULL) AND (by_trait IS NULL)) OR ((subject IS NULL) AND (subject_kind IS NOT NULL) AND (by_trait IS NOT NULL)))),
     CONSTRAINT rule_fact_conditions_test_check CHECK ((test = ANY (ARRAY['differs'::text, 'becomes'::text, 'was'::text, 'absent_after'::text, 'absent_before'::text, 'is'::text, 'is_not'::text])))
 );
 
@@ -13037,12 +13037,12 @@ CREATE TABLE knowledge.stage_runs (
     sqlstate text,
     message text,
     CONSTRAINT stage_runs_check CHECK (((outcome = 'running'::text) = (ended_at IS NULL))),
-    CONSTRAINT stage_runs_check1 CHECK (((outcome <> 'passed'::text) OR (rows IS NOT NULL))),
-    CONSTRAINT stage_runs_check2 CHECK (((outcome <> 'failed'::text) OR (message IS NOT NULL))),
-    CONSTRAINT stage_runs_check3 CHECK (((errno IS NULL) = (sqlstate IS NULL))),
+    CONSTRAINT stage_runs_errno_check CHECK (((errno IS NULL) = (sqlstate IS NULL))),
     CONSTRAINT stage_runs_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT stage_runs_message_check CHECK ((length(message) >= 1)),
     CONSTRAINT stage_runs_outcome_check CHECK ((outcome = ANY (ARRAY['running'::text, 'passed'::text, 'failed'::text]))),
+    CONSTRAINT stage_runs_outcome_check2 CHECK (((outcome <> 'passed'::text) OR (rows IS NOT NULL))),
+    CONSTRAINT stage_runs_outcome_check3 CHECK (((outcome <> 'failed'::text) OR (message IS NOT NULL))),
     CONSTRAINT stage_runs_rows_check CHECK ((rows >= 0)),
     CONSTRAINT stage_runs_sqlstate_check CHECK ((sqlstate ~ '^[0-9A-Z]{5}$'::text)),
     CONSTRAINT stage_runs_stage_check CHECK ((stage = ANY (ARRAY['find_builds'::text, 'harvest'::text, 'probe'::text, 'read_source'::text, 'read_manual'::text, 'infer'::text, 'prove_whole'::text, 'pack'::text]))),
@@ -13327,10 +13327,10 @@ CREATE TABLE knowledge.traits (
     column_name text NOT NULL,
     joins_by text DEFAULT 'id'::text NOT NULL,
     CONSTRAINT traits_check CHECK ((split_part(object_kind, '/'::text, 1) = engine)),
-    CONSTRAINT traits_check1 CHECK (((joins_by = 'design'::text) = (object_kind IS NULL))),
     CONSTRAINT traits_column_name_check CHECK ((column_name ~ '^[a-z][a-z0-9_]*$'::text)),
     CONSTRAINT traits_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT traits_joins_by_check CHECK ((joins_by = ANY (ARRAY['id'::text, 'object'::text, 'grantee'::text, 'design'::text]))),
+    CONSTRAINT traits_joins_by_check2 CHECK (((joins_by = 'design'::text) = (object_kind IS NULL))),
     CONSTRAINT traits_key_check CHECK ((key ~ '^[a-z][a-z0-9_]*$'::text)),
     CONSTRAINT traits_table_name_check CHECK ((table_name ~ '^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$'::text))
 );
@@ -13476,13 +13476,13 @@ CREATE TABLE ui.categories (
     case_sensitive boolean,
     "position" integer NOT NULL,
     CONSTRAINT categories_check CHECK (((made_by = 'rule'::text) = (rule IS NOT NULL))),
-    CONSTRAINT categories_check1 CHECK (((rule IS NULL) = (case_sensitive IS NULL))),
     CONSTRAINT categories_colour_check CHECK ((colour ~ '^#[0-9A-Fa-f]{6}$'::text)),
     CONSTRAINT categories_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT categories_made_by_check CHECK ((made_by = ANY (ARRAY['lasso'::text, 'rule'::text]))),
     CONSTRAINT categories_name_check CHECK ((length(name) >= 1)),
     CONSTRAINT categories_position_check CHECK (("position" >= 1)),
-    CONSTRAINT categories_rule_check CHECK ((length(rule) >= 1))
+    CONSTRAINT categories_rule_check CHECK ((length(rule) >= 1)),
+    CONSTRAINT categories_rule_check2 CHECK (((rule IS NULL) = (case_sensitive IS NULL)))
 );
 
 
@@ -14119,14 +14119,6 @@ ALTER TABLE ONLY cortex.object_sizes
 
 ALTER TABLE ONLY cortex.objects
     ADD CONSTRAINT objects_design_id_key UNIQUE (design, id);
-
-
---
--- Name: objects objects_design_id_namespace_key; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.objects
-    ADD CONSTRAINT objects_design_id_namespace_key UNIQUE (design, id, namespace);
 
 
 --
@@ -15840,6 +15832,48 @@ CREATE INDEX dependencies_uses ON cortex.dependencies USING btree (design, uses)
 
 
 --
+-- Name: dependencies_uses_kind; Type: INDEX; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE INDEX dependencies_uses_kind ON cortex.dependencies USING btree (uses_kind);
+
+
+--
+-- Name: designs_engine_engine_version; Type: INDEX; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE INDEX designs_engine_engine_version ON cortex.designs USING btree (engine, engine_version);
+
+
+--
+-- Name: designs_engine_flavor; Type: INDEX; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE INDEX designs_engine_flavor ON cortex.designs USING btree (engine, flavor);
+
+
+--
+-- Name: engines_plugin; Type: INDEX; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE INDEX engines_plugin ON cortex.engines USING btree (plugin);
+
+
+--
+-- Name: index_activity_index; Type: INDEX; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE INDEX index_activity_index ON cortex.index_activity USING btree (design, index);
+
+
+--
+-- Name: index_activity_read; Type: INDEX; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE INDEX index_activity_read ON cortex.index_activity USING btree (design, read);
+
+
+--
 -- Name: index_parts_column; Type: INDEX; Schema: cortex; Owner: cortex_owner
 --
 
@@ -15861,6 +15895,34 @@ CREATE INDEX indexes_object ON cortex.indexes USING btree (design, object);
 
 
 --
+-- Name: live_change_statements_change; Type: INDEX; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE INDEX live_change_statements_change ON cortex.live_change_statements USING btree (design, change);
+
+
+--
+-- Name: live_changes_connection; Type: INDEX; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE INDEX live_changes_connection ON cortex.live_changes USING btree (connection);
+
+
+--
+-- Name: live_changes_object; Type: INDEX; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE INDEX live_changes_object ON cortex.live_changes USING btree (design, object);
+
+
+--
+-- Name: live_changes_turn; Type: INDEX; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE INDEX live_changes_turn ON cortex.live_changes USING btree (turn);
+
+
+--
 -- Name: locked_versions_turn; Type: INDEX; Schema: cortex; Owner: cortex_owner
 --
 
@@ -15868,10 +15930,59 @@ CREATE INDEX locked_versions_turn ON cortex.locked_versions USING btree (design,
 
 
 --
--- Name: namespaces_parent; Type: INDEX; Schema: cortex; Owner: cortex_owner
+-- Name: object_activity_object; Type: INDEX; Schema: cortex; Owner: cortex_owner
 --
 
-CREATE INDEX namespaces_parent ON cortex.namespaces USING btree (design, parent);
+CREATE INDEX object_activity_object ON cortex.object_activity USING btree (design, object);
+
+
+--
+-- Name: object_activity_read; Type: INDEX; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE INDEX object_activity_read ON cortex.object_activity USING btree (design, read);
+
+
+--
+-- Name: object_kinds_details_plugin_details; Type: INDEX; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE INDEX object_kinds_details_plugin_details ON cortex.object_kinds USING btree (details_plugin, details);
+
+
+--
+-- Name: object_kinds_engine_since; Type: INDEX; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE INDEX object_kinds_engine_since ON cortex.object_kinds USING btree (engine, since);
+
+
+--
+-- Name: object_kinds_engine_until; Type: INDEX; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE INDEX object_kinds_engine_until ON cortex.object_kinds USING btree (engine, until);
+
+
+--
+-- Name: object_sizes_object; Type: INDEX; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE INDEX object_sizes_object ON cortex.object_sizes USING btree (design, object);
+
+
+--
+-- Name: object_sizes_read; Type: INDEX; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE INDEX object_sizes_read ON cortex.object_sizes USING btree (design, read);
+
+
+--
+-- Name: objects_engine; Type: INDEX; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE INDEX objects_engine ON cortex.objects USING btree (design, engine);
 
 
 --
@@ -15910,6 +16021,20 @@ CREATE INDEX operations_undoes ON cortex.operations USING btree (design, undoes)
 
 
 --
+-- Name: read_scope_kinds_kind; Type: INDEX; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE INDEX read_scope_kinds_kind ON cortex.read_scope_kinds USING btree (kind);
+
+
+--
+-- Name: read_scope_objects_kind; Type: INDEX; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE INDEX read_scope_objects_kind ON cortex.read_scope_objects USING btree (kind);
+
+
+--
 -- Name: read_scope_objects_scope; Type: INDEX; Schema: cortex; Owner: cortex_owner
 --
 
@@ -15945,6 +16070,20 @@ CREATE INDEX source_read_counts_step ON cortex.source_read_counts USING btree (d
 
 
 --
+-- Name: source_read_statements_read; Type: INDEX; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE INDEX source_read_statements_read ON cortex.source_read_statements USING btree (design, read);
+
+
+--
+-- Name: source_read_statements_step; Type: INDEX; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE INDEX source_read_statements_step ON cortex.source_read_statements USING btree (design, step);
+
+
+--
 -- Name: source_read_steps_read; Type: INDEX; Schema: cortex; Owner: cortex_owner
 --
 
@@ -15977,6 +16116,20 @@ CREATE INDEX source_reads_scope ON cortex.source_reads USING btree (scope);
 --
 
 CREATE INDEX source_reads_turn ON cortex.source_reads USING btree (design, turn);
+
+
+--
+-- Name: statement_digests_object; Type: INDEX; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE INDEX statement_digests_object ON cortex.statement_digests USING btree (design, object);
+
+
+--
+-- Name: statement_digests_read; Type: INDEX; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE INDEX statement_digests_read ON cortex.statement_digests USING btree (design, read);
 
 
 --
@@ -16029,10 +16182,59 @@ CREATE INDEX columns_compression_dictionary ON engine_mysql.columns USING btree 
 
 
 --
+-- Name: k_account_grants_at_build; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_account_grants_at_build ON engine_mysql.k_account_grants_at USING btree (build);
+
+
+--
+-- Name: k_account_grants_at_harvest; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_account_grants_at_harvest ON engine_mysql.k_account_grants_at USING btree (harvest);
+
+
+--
 -- Name: k_account_grants_at_in_force; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
 CREATE UNIQUE INDEX k_account_grants_at_in_force ON engine_mysql.k_account_grants_at USING btree (subject, build) WHERE (superseded_by IS NULL);
+
+
+--
+-- Name: k_account_grants_at_passage; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_account_grants_at_passage ON engine_mysql.k_account_grants_at USING btree (passage);
+
+
+--
+-- Name: k_account_grants_at_superseded_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_account_grants_at_superseded_by ON engine_mysql.k_account_grants_at USING btree (superseded_by);
+
+
+--
+-- Name: k_account_grants_at_written_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_account_grants_at_written_by ON engine_mysql.k_account_grants_at USING btree (written_by);
+
+
+--
+-- Name: k_accounts_at_build; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_accounts_at_build ON engine_mysql.k_accounts_at USING btree (build);
+
+
+--
+-- Name: k_accounts_at_harvest; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_accounts_at_harvest ON engine_mysql.k_accounts_at USING btree (harvest);
 
 
 --
@@ -16043,10 +16245,80 @@ CREATE UNIQUE INDEX k_accounts_at_in_force ON engine_mysql.k_accounts_at USING b
 
 
 --
+-- Name: k_accounts_at_passage; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_accounts_at_passage ON engine_mysql.k_accounts_at USING btree (passage);
+
+
+--
+-- Name: k_accounts_at_superseded_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_accounts_at_superseded_by ON engine_mysql.k_accounts_at USING btree (superseded_by);
+
+
+--
+-- Name: k_accounts_at_written_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_accounts_at_written_by ON engine_mysql.k_accounts_at USING btree (written_by);
+
+
+--
+-- Name: k_builtin_routines_at_build; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_builtin_routines_at_build ON engine_mysql.k_builtin_routines_at USING btree (build);
+
+
+--
+-- Name: k_builtin_routines_at_harvest; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_builtin_routines_at_harvest ON engine_mysql.k_builtin_routines_at USING btree (harvest);
+
+
+--
 -- Name: k_builtin_routines_at_in_force; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
 CREATE UNIQUE INDEX k_builtin_routines_at_in_force ON engine_mysql.k_builtin_routines_at USING btree (subject, build) WHERE (superseded_by IS NULL);
+
+
+--
+-- Name: k_builtin_routines_at_passage; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_builtin_routines_at_passage ON engine_mysql.k_builtin_routines_at USING btree (passage);
+
+
+--
+-- Name: k_builtin_routines_at_superseded_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_builtin_routines_at_superseded_by ON engine_mysql.k_builtin_routines_at USING btree (superseded_by);
+
+
+--
+-- Name: k_builtin_routines_at_written_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_builtin_routines_at_written_by ON engine_mysql.k_builtin_routines_at USING btree (written_by);
+
+
+--
+-- Name: k_catalog_columns_at_build; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_catalog_columns_at_build ON engine_mysql.k_catalog_columns_at USING btree (build);
+
+
+--
+-- Name: k_catalog_columns_at_harvest; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_catalog_columns_at_harvest ON engine_mysql.k_catalog_columns_at USING btree (harvest);
 
 
 --
@@ -16057,10 +16329,80 @@ CREATE UNIQUE INDEX k_catalog_columns_at_in_force ON engine_mysql.k_catalog_colu
 
 
 --
+-- Name: k_catalog_columns_at_passage; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_catalog_columns_at_passage ON engine_mysql.k_catalog_columns_at USING btree (passage);
+
+
+--
+-- Name: k_catalog_columns_at_superseded_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_catalog_columns_at_superseded_by ON engine_mysql.k_catalog_columns_at USING btree (superseded_by);
+
+
+--
+-- Name: k_catalog_columns_at_written_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_catalog_columns_at_written_by ON engine_mysql.k_catalog_columns_at USING btree (written_by);
+
+
+--
+-- Name: k_charsets_at_build; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_charsets_at_build ON engine_mysql.k_charsets_at USING btree (build);
+
+
+--
+-- Name: k_charsets_at_harvest; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_charsets_at_harvest ON engine_mysql.k_charsets_at USING btree (harvest);
+
+
+--
 -- Name: k_charsets_at_in_force; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
 CREATE UNIQUE INDEX k_charsets_at_in_force ON engine_mysql.k_charsets_at USING btree (subject, build) WHERE (superseded_by IS NULL);
+
+
+--
+-- Name: k_charsets_at_passage; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_charsets_at_passage ON engine_mysql.k_charsets_at USING btree (passage);
+
+
+--
+-- Name: k_charsets_at_superseded_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_charsets_at_superseded_by ON engine_mysql.k_charsets_at USING btree (superseded_by);
+
+
+--
+-- Name: k_charsets_at_written_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_charsets_at_written_by ON engine_mysql.k_charsets_at USING btree (written_by);
+
+
+--
+-- Name: k_collations_at_build; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_collations_at_build ON engine_mysql.k_collations_at USING btree (build);
+
+
+--
+-- Name: k_collations_at_harvest; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_collations_at_harvest ON engine_mysql.k_collations_at USING btree (harvest);
 
 
 --
@@ -16071,10 +16413,80 @@ CREATE UNIQUE INDEX k_collations_at_in_force ON engine_mysql.k_collations_at USI
 
 
 --
+-- Name: k_collations_at_passage; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_collations_at_passage ON engine_mysql.k_collations_at USING btree (passage);
+
+
+--
+-- Name: k_collations_at_superseded_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_collations_at_superseded_by ON engine_mysql.k_collations_at USING btree (superseded_by);
+
+
+--
+-- Name: k_collations_at_written_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_collations_at_written_by ON engine_mysql.k_collations_at USING btree (written_by);
+
+
+--
+-- Name: k_components_at_build; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_components_at_build ON engine_mysql.k_components_at USING btree (build);
+
+
+--
+-- Name: k_components_at_harvest; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_components_at_harvest ON engine_mysql.k_components_at USING btree (harvest);
+
+
+--
 -- Name: k_components_at_in_force; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
 CREATE UNIQUE INDEX k_components_at_in_force ON engine_mysql.k_components_at USING btree (subject, build) WHERE (superseded_by IS NULL);
+
+
+--
+-- Name: k_components_at_passage; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_components_at_passage ON engine_mysql.k_components_at USING btree (passage);
+
+
+--
+-- Name: k_components_at_superseded_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_components_at_superseded_by ON engine_mysql.k_components_at USING btree (superseded_by);
+
+
+--
+-- Name: k_components_at_written_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_components_at_written_by ON engine_mysql.k_components_at USING btree (written_by);
+
+
+--
+-- Name: k_costs_at_build; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_costs_at_build ON engine_mysql.k_costs_at USING btree (build);
+
+
+--
+-- Name: k_costs_at_harvest; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_costs_at_harvest ON engine_mysql.k_costs_at USING btree (harvest);
 
 
 --
@@ -16085,10 +16497,80 @@ CREATE UNIQUE INDEX k_costs_at_in_force ON engine_mysql.k_costs_at USING btree (
 
 
 --
+-- Name: k_costs_at_passage; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_costs_at_passage ON engine_mysql.k_costs_at USING btree (passage);
+
+
+--
+-- Name: k_costs_at_superseded_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_costs_at_superseded_by ON engine_mysql.k_costs_at USING btree (superseded_by);
+
+
+--
+-- Name: k_costs_at_written_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_costs_at_written_by ON engine_mysql.k_costs_at USING btree (written_by);
+
+
+--
+-- Name: k_errors_at_build; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_errors_at_build ON engine_mysql.k_errors_at USING btree (build);
+
+
+--
+-- Name: k_errors_at_harvest; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_errors_at_harvest ON engine_mysql.k_errors_at USING btree (harvest);
+
+
+--
 -- Name: k_errors_at_in_force; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
 CREATE UNIQUE INDEX k_errors_at_in_force ON engine_mysql.k_errors_at USING btree (subject, build) WHERE (superseded_by IS NULL);
+
+
+--
+-- Name: k_errors_at_passage; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_errors_at_passage ON engine_mysql.k_errors_at USING btree (passage);
+
+
+--
+-- Name: k_errors_at_superseded_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_errors_at_superseded_by ON engine_mysql.k_errors_at USING btree (superseded_by);
+
+
+--
+-- Name: k_errors_at_written_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_errors_at_written_by ON engine_mysql.k_errors_at USING btree (written_by);
+
+
+--
+-- Name: k_functions_at_build; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_functions_at_build ON engine_mysql.k_functions_at USING btree (build);
+
+
+--
+-- Name: k_functions_at_harvest; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_functions_at_harvest ON engine_mysql.k_functions_at USING btree (harvest);
 
 
 --
@@ -16099,10 +16581,87 @@ CREATE UNIQUE INDEX k_functions_at_in_force ON engine_mysql.k_functions_at USING
 
 
 --
+-- Name: k_functions_at_passage; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_functions_at_passage ON engine_mysql.k_functions_at USING btree (passage);
+
+
+--
+-- Name: k_functions_at_probe_run; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_functions_at_probe_run ON engine_mysql.k_functions_at USING btree (probe_run);
+
+
+--
+-- Name: k_functions_at_superseded_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_functions_at_superseded_by ON engine_mysql.k_functions_at USING btree (superseded_by);
+
+
+--
+-- Name: k_functions_at_written_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_functions_at_written_by ON engine_mysql.k_functions_at USING btree (written_by);
+
+
+--
+-- Name: k_help_topics_at_build; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_help_topics_at_build ON engine_mysql.k_help_topics_at USING btree (build);
+
+
+--
+-- Name: k_help_topics_at_harvest; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_help_topics_at_harvest ON engine_mysql.k_help_topics_at USING btree (harvest);
+
+
+--
 -- Name: k_help_topics_at_in_force; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
 CREATE UNIQUE INDEX k_help_topics_at_in_force ON engine_mysql.k_help_topics_at USING btree (subject, build) WHERE (superseded_by IS NULL);
+
+
+--
+-- Name: k_help_topics_at_passage; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_help_topics_at_passage ON engine_mysql.k_help_topics_at USING btree (passage);
+
+
+--
+-- Name: k_help_topics_at_superseded_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_help_topics_at_superseded_by ON engine_mysql.k_help_topics_at USING btree (superseded_by);
+
+
+--
+-- Name: k_help_topics_at_written_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_help_topics_at_written_by ON engine_mysql.k_help_topics_at USING btree (written_by);
+
+
+--
+-- Name: k_innodb_metrics_at_build; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_innodb_metrics_at_build ON engine_mysql.k_innodb_metrics_at USING btree (build);
+
+
+--
+-- Name: k_innodb_metrics_at_harvest; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_innodb_metrics_at_harvest ON engine_mysql.k_innodb_metrics_at USING btree (harvest);
 
 
 --
@@ -16113,10 +16672,94 @@ CREATE UNIQUE INDEX k_innodb_metrics_at_in_force ON engine_mysql.k_innodb_metric
 
 
 --
+-- Name: k_innodb_metrics_at_passage; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_innodb_metrics_at_passage ON engine_mysql.k_innodb_metrics_at USING btree (passage);
+
+
+--
+-- Name: k_innodb_metrics_at_superseded_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_innodb_metrics_at_superseded_by ON engine_mysql.k_innodb_metrics_at USING btree (superseded_by);
+
+
+--
+-- Name: k_innodb_metrics_at_written_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_innodb_metrics_at_written_by ON engine_mysql.k_innodb_metrics_at USING btree (written_by);
+
+
+--
+-- Name: k_keywords_at_build; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_keywords_at_build ON engine_mysql.k_keywords_at USING btree (build);
+
+
+--
+-- Name: k_keywords_at_harvest; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_keywords_at_harvest ON engine_mysql.k_keywords_at USING btree (harvest);
+
+
+--
 -- Name: k_keywords_at_in_force; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
 CREATE UNIQUE INDEX k_keywords_at_in_force ON engine_mysql.k_keywords_at USING btree (subject, build) WHERE (superseded_by IS NULL);
+
+
+--
+-- Name: k_keywords_at_passage; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_keywords_at_passage ON engine_mysql.k_keywords_at USING btree (passage);
+
+
+--
+-- Name: k_keywords_at_probe_run; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_keywords_at_probe_run ON engine_mysql.k_keywords_at USING btree (probe_run);
+
+
+--
+-- Name: k_keywords_at_superseded_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_keywords_at_superseded_by ON engine_mysql.k_keywords_at USING btree (superseded_by);
+
+
+--
+-- Name: k_keywords_at_written_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_keywords_at_written_by ON engine_mysql.k_keywords_at USING btree (written_by);
+
+
+--
+-- Name: k_limits_at_at_limit_run; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_limits_at_at_limit_run ON engine_mysql.k_limits_at USING btree (at_limit_run);
+
+
+--
+-- Name: k_limits_at_build; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_limits_at_build ON engine_mysql.k_limits_at USING btree (build);
+
+
+--
+-- Name: k_limits_at_harvest; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_limits_at_harvest ON engine_mysql.k_limits_at USING btree (harvest);
 
 
 --
@@ -16127,10 +16770,87 @@ CREATE UNIQUE INDEX k_limits_at_in_force ON engine_mysql.k_limits_at USING btree
 
 
 --
+-- Name: k_limits_at_passage; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_limits_at_passage ON engine_mysql.k_limits_at USING btree (passage);
+
+
+--
+-- Name: k_limits_at_past_limit_run; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_limits_at_past_limit_run ON engine_mysql.k_limits_at USING btree (past_limit_run);
+
+
+--
+-- Name: k_limits_at_superseded_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_limits_at_superseded_by ON engine_mysql.k_limits_at USING btree (superseded_by);
+
+
+--
+-- Name: k_limits_at_written_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_limits_at_written_by ON engine_mysql.k_limits_at USING btree (written_by);
+
+
+--
+-- Name: k_optimizer_switches_at_build; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_optimizer_switches_at_build ON engine_mysql.k_optimizer_switches_at USING btree (build);
+
+
+--
+-- Name: k_optimizer_switches_at_harvest; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_optimizer_switches_at_harvest ON engine_mysql.k_optimizer_switches_at USING btree (harvest);
+
+
+--
 -- Name: k_optimizer_switches_at_in_force; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
 CREATE UNIQUE INDEX k_optimizer_switches_at_in_force ON engine_mysql.k_optimizer_switches_at USING btree (subject, build) WHERE (superseded_by IS NULL);
+
+
+--
+-- Name: k_optimizer_switches_at_passage; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_optimizer_switches_at_passage ON engine_mysql.k_optimizer_switches_at USING btree (passage);
+
+
+--
+-- Name: k_optimizer_switches_at_superseded_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_optimizer_switches_at_superseded_by ON engine_mysql.k_optimizer_switches_at USING btree (superseded_by);
+
+
+--
+-- Name: k_optimizer_switches_at_written_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_optimizer_switches_at_written_by ON engine_mysql.k_optimizer_switches_at USING btree (written_by);
+
+
+--
+-- Name: k_plugins_at_build; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_plugins_at_build ON engine_mysql.k_plugins_at USING btree (build);
+
+
+--
+-- Name: k_plugins_at_harvest; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_plugins_at_harvest ON engine_mysql.k_plugins_at USING btree (harvest);
 
 
 --
@@ -16141,10 +16861,80 @@ CREATE UNIQUE INDEX k_plugins_at_in_force ON engine_mysql.k_plugins_at USING btr
 
 
 --
+-- Name: k_plugins_at_passage; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_plugins_at_passage ON engine_mysql.k_plugins_at USING btree (passage);
+
+
+--
+-- Name: k_plugins_at_superseded_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_plugins_at_superseded_by ON engine_mysql.k_plugins_at USING btree (superseded_by);
+
+
+--
+-- Name: k_plugins_at_written_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_plugins_at_written_by ON engine_mysql.k_plugins_at USING btree (written_by);
+
+
+--
+-- Name: k_privileges_at_build; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_privileges_at_build ON engine_mysql.k_privileges_at USING btree (build);
+
+
+--
+-- Name: k_privileges_at_harvest; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_privileges_at_harvest ON engine_mysql.k_privileges_at USING btree (harvest);
+
+
+--
 -- Name: k_privileges_at_in_force; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
 CREATE UNIQUE INDEX k_privileges_at_in_force ON engine_mysql.k_privileges_at USING btree (subject, build) WHERE (superseded_by IS NULL);
+
+
+--
+-- Name: k_privileges_at_passage; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_privileges_at_passage ON engine_mysql.k_privileges_at USING btree (passage);
+
+
+--
+-- Name: k_privileges_at_superseded_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_privileges_at_superseded_by ON engine_mysql.k_privileges_at USING btree (superseded_by);
+
+
+--
+-- Name: k_privileges_at_written_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_privileges_at_written_by ON engine_mysql.k_privileges_at USING btree (written_by);
+
+
+--
+-- Name: k_ps_setup_at_build; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_ps_setup_at_build ON engine_mysql.k_ps_setup_at USING btree (build);
+
+
+--
+-- Name: k_ps_setup_at_harvest; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_ps_setup_at_harvest ON engine_mysql.k_ps_setup_at USING btree (harvest);
 
 
 --
@@ -16155,10 +16945,80 @@ CREATE UNIQUE INDEX k_ps_setup_at_in_force ON engine_mysql.k_ps_setup_at USING b
 
 
 --
+-- Name: k_ps_setup_at_passage; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_ps_setup_at_passage ON engine_mysql.k_ps_setup_at USING btree (passage);
+
+
+--
+-- Name: k_ps_setup_at_superseded_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_ps_setup_at_superseded_by ON engine_mysql.k_ps_setup_at USING btree (superseded_by);
+
+
+--
+-- Name: k_ps_setup_at_written_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_ps_setup_at_written_by ON engine_mysql.k_ps_setup_at USING btree (written_by);
+
+
+--
+-- Name: k_spatial_systems_at_build; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_spatial_systems_at_build ON engine_mysql.k_spatial_systems_at USING btree (build);
+
+
+--
+-- Name: k_spatial_systems_at_harvest; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_spatial_systems_at_harvest ON engine_mysql.k_spatial_systems_at USING btree (harvest);
+
+
+--
 -- Name: k_spatial_systems_at_in_force; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
 CREATE UNIQUE INDEX k_spatial_systems_at_in_force ON engine_mysql.k_spatial_systems_at USING btree (subject, build) WHERE (superseded_by IS NULL);
+
+
+--
+-- Name: k_spatial_systems_at_passage; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_spatial_systems_at_passage ON engine_mysql.k_spatial_systems_at USING btree (passage);
+
+
+--
+-- Name: k_spatial_systems_at_superseded_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_spatial_systems_at_superseded_by ON engine_mysql.k_spatial_systems_at USING btree (superseded_by);
+
+
+--
+-- Name: k_spatial_systems_at_written_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_spatial_systems_at_written_by ON engine_mysql.k_spatial_systems_at USING btree (written_by);
+
+
+--
+-- Name: k_sql_mode_flags_at_build; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_sql_mode_flags_at_build ON engine_mysql.k_sql_mode_flags_at USING btree (build);
+
+
+--
+-- Name: k_sql_mode_flags_at_harvest; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_sql_mode_flags_at_harvest ON engine_mysql.k_sql_mode_flags_at USING btree (harvest);
 
 
 --
@@ -16169,10 +17029,87 @@ CREATE UNIQUE INDEX k_sql_mode_flags_at_in_force ON engine_mysql.k_sql_mode_flag
 
 
 --
+-- Name: k_sql_mode_flags_at_passage; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_sql_mode_flags_at_passage ON engine_mysql.k_sql_mode_flags_at USING btree (passage);
+
+
+--
+-- Name: k_sql_mode_flags_at_probe_run; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_sql_mode_flags_at_probe_run ON engine_mysql.k_sql_mode_flags_at USING btree (probe_run);
+
+
+--
+-- Name: k_sql_mode_flags_at_superseded_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_sql_mode_flags_at_superseded_by ON engine_mysql.k_sql_mode_flags_at USING btree (superseded_by);
+
+
+--
+-- Name: k_sql_mode_flags_at_written_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_sql_mode_flags_at_written_by ON engine_mysql.k_sql_mode_flags_at USING btree (written_by);
+
+
+--
+-- Name: k_startup_options_at_build; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_startup_options_at_build ON engine_mysql.k_startup_options_at USING btree (build);
+
+
+--
+-- Name: k_startup_options_at_harvest; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_startup_options_at_harvest ON engine_mysql.k_startup_options_at USING btree (harvest);
+
+
+--
 -- Name: k_startup_options_at_in_force; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
 CREATE UNIQUE INDEX k_startup_options_at_in_force ON engine_mysql.k_startup_options_at USING btree (subject, build) WHERE (superseded_by IS NULL);
+
+
+--
+-- Name: k_startup_options_at_passage; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_startup_options_at_passage ON engine_mysql.k_startup_options_at USING btree (passage);
+
+
+--
+-- Name: k_startup_options_at_superseded_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_startup_options_at_superseded_by ON engine_mysql.k_startup_options_at USING btree (superseded_by);
+
+
+--
+-- Name: k_startup_options_at_written_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_startup_options_at_written_by ON engine_mysql.k_startup_options_at USING btree (written_by);
+
+
+--
+-- Name: k_status_variables_at_build; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_status_variables_at_build ON engine_mysql.k_status_variables_at USING btree (build);
+
+
+--
+-- Name: k_status_variables_at_harvest; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_status_variables_at_harvest ON engine_mysql.k_status_variables_at USING btree (harvest);
 
 
 --
@@ -16183,10 +17120,80 @@ CREATE UNIQUE INDEX k_status_variables_at_in_force ON engine_mysql.k_status_vari
 
 
 --
+-- Name: k_status_variables_at_passage; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_status_variables_at_passage ON engine_mysql.k_status_variables_at USING btree (passage);
+
+
+--
+-- Name: k_status_variables_at_superseded_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_status_variables_at_superseded_by ON engine_mysql.k_status_variables_at USING btree (superseded_by);
+
+
+--
+-- Name: k_status_variables_at_written_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_status_variables_at_written_by ON engine_mysql.k_status_variables_at USING btree (written_by);
+
+
+--
+-- Name: k_stopwords_at_build; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_stopwords_at_build ON engine_mysql.k_stopwords_at USING btree (build);
+
+
+--
+-- Name: k_stopwords_at_harvest; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_stopwords_at_harvest ON engine_mysql.k_stopwords_at USING btree (harvest);
+
+
+--
 -- Name: k_stopwords_at_in_force; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
 CREATE UNIQUE INDEX k_stopwords_at_in_force ON engine_mysql.k_stopwords_at USING btree (subject, build) WHERE (superseded_by IS NULL);
+
+
+--
+-- Name: k_stopwords_at_passage; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_stopwords_at_passage ON engine_mysql.k_stopwords_at USING btree (passage);
+
+
+--
+-- Name: k_stopwords_at_superseded_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_stopwords_at_superseded_by ON engine_mysql.k_stopwords_at USING btree (superseded_by);
+
+
+--
+-- Name: k_stopwords_at_written_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_stopwords_at_written_by ON engine_mysql.k_stopwords_at USING btree (written_by);
+
+
+--
+-- Name: k_storage_engines_at_build; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_storage_engines_at_build ON engine_mysql.k_storage_engines_at USING btree (build);
+
+
+--
+-- Name: k_storage_engines_at_harvest; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_storage_engines_at_harvest ON engine_mysql.k_storage_engines_at USING btree (harvest);
 
 
 --
@@ -16197,10 +17204,87 @@ CREATE UNIQUE INDEX k_storage_engines_at_in_force ON engine_mysql.k_storage_engi
 
 
 --
+-- Name: k_storage_engines_at_passage; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_storage_engines_at_passage ON engine_mysql.k_storage_engines_at USING btree (passage);
+
+
+--
+-- Name: k_storage_engines_at_superseded_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_storage_engines_at_superseded_by ON engine_mysql.k_storage_engines_at USING btree (superseded_by);
+
+
+--
+-- Name: k_storage_engines_at_written_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_storage_engines_at_written_by ON engine_mysql.k_storage_engines_at USING btree (written_by);
+
+
+--
+-- Name: k_syntax_at_build; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_syntax_at_build ON engine_mysql.k_syntax_at USING btree (build);
+
+
+--
+-- Name: k_syntax_at_harvest; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_syntax_at_harvest ON engine_mysql.k_syntax_at USING btree (harvest);
+
+
+--
 -- Name: k_syntax_at_in_force; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
 CREATE UNIQUE INDEX k_syntax_at_in_force ON engine_mysql.k_syntax_at USING btree (subject, build) WHERE (superseded_by IS NULL);
+
+
+--
+-- Name: k_syntax_at_passage; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_syntax_at_passage ON engine_mysql.k_syntax_at USING btree (passage);
+
+
+--
+-- Name: k_syntax_at_probe_run; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_syntax_at_probe_run ON engine_mysql.k_syntax_at USING btree (probe_run);
+
+
+--
+-- Name: k_syntax_at_superseded_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_syntax_at_superseded_by ON engine_mysql.k_syntax_at USING btree (superseded_by);
+
+
+--
+-- Name: k_syntax_at_written_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_syntax_at_written_by ON engine_mysql.k_syntax_at USING btree (written_by);
+
+
+--
+-- Name: k_sys_config_at_build; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_sys_config_at_build ON engine_mysql.k_sys_config_at USING btree (build);
+
+
+--
+-- Name: k_sys_config_at_harvest; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_sys_config_at_harvest ON engine_mysql.k_sys_config_at USING btree (harvest);
 
 
 --
@@ -16211,10 +17295,80 @@ CREATE UNIQUE INDEX k_sys_config_at_in_force ON engine_mysql.k_sys_config_at USI
 
 
 --
+-- Name: k_sys_config_at_passage; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_sys_config_at_passage ON engine_mysql.k_sys_config_at USING btree (passage);
+
+
+--
+-- Name: k_sys_config_at_superseded_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_sys_config_at_superseded_by ON engine_mysql.k_sys_config_at USING btree (superseded_by);
+
+
+--
+-- Name: k_sys_config_at_written_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_sys_config_at_written_by ON engine_mysql.k_sys_config_at USING btree (written_by);
+
+
+--
+-- Name: k_time_zones_at_build; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_time_zones_at_build ON engine_mysql.k_time_zones_at USING btree (build);
+
+
+--
+-- Name: k_time_zones_at_harvest; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_time_zones_at_harvest ON engine_mysql.k_time_zones_at USING btree (harvest);
+
+
+--
 -- Name: k_time_zones_at_in_force; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
 CREATE UNIQUE INDEX k_time_zones_at_in_force ON engine_mysql.k_time_zones_at USING btree (subject, build) WHERE (superseded_by IS NULL);
+
+
+--
+-- Name: k_time_zones_at_passage; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_time_zones_at_passage ON engine_mysql.k_time_zones_at USING btree (passage);
+
+
+--
+-- Name: k_time_zones_at_superseded_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_time_zones_at_superseded_by ON engine_mysql.k_time_zones_at USING btree (superseded_by);
+
+
+--
+-- Name: k_time_zones_at_written_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_time_zones_at_written_by ON engine_mysql.k_time_zones_at USING btree (written_by);
+
+
+--
+-- Name: k_types_at_build; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_types_at_build ON engine_mysql.k_types_at USING btree (build);
+
+
+--
+-- Name: k_types_at_harvest; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_types_at_harvest ON engine_mysql.k_types_at USING btree (harvest);
 
 
 --
@@ -16225,6 +17379,48 @@ CREATE UNIQUE INDEX k_types_at_in_force ON engine_mysql.k_types_at USING btree (
 
 
 --
+-- Name: k_types_at_passage; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_types_at_passage ON engine_mysql.k_types_at USING btree (passage);
+
+
+--
+-- Name: k_types_at_probe_run; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_types_at_probe_run ON engine_mysql.k_types_at USING btree (probe_run);
+
+
+--
+-- Name: k_types_at_superseded_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_types_at_superseded_by ON engine_mysql.k_types_at USING btree (superseded_by);
+
+
+--
+-- Name: k_types_at_written_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_types_at_written_by ON engine_mysql.k_types_at USING btree (written_by);
+
+
+--
+-- Name: k_units_at_build; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_units_at_build ON engine_mysql.k_units_at USING btree (build);
+
+
+--
+-- Name: k_units_at_harvest; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_units_at_harvest ON engine_mysql.k_units_at USING btree (harvest);
+
+
+--
 -- Name: k_units_at_in_force; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
@@ -16232,10 +17428,94 @@ CREATE UNIQUE INDEX k_units_at_in_force ON engine_mysql.k_units_at USING btree (
 
 
 --
+-- Name: k_units_at_passage; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_units_at_passage ON engine_mysql.k_units_at USING btree (passage);
+
+
+--
+-- Name: k_units_at_superseded_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_units_at_superseded_by ON engine_mysql.k_units_at USING btree (superseded_by);
+
+
+--
+-- Name: k_units_at_written_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_units_at_written_by ON engine_mysql.k_units_at USING btree (written_by);
+
+
+--
+-- Name: k_variables_at_build; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_variables_at_build ON engine_mysql.k_variables_at USING btree (build);
+
+
+--
+-- Name: k_variables_at_deprecation_run; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_variables_at_deprecation_run ON engine_mysql.k_variables_at USING btree (deprecation_run);
+
+
+--
+-- Name: k_variables_at_harvest; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_variables_at_harvest ON engine_mysql.k_variables_at USING btree (harvest);
+
+
+--
 -- Name: k_variables_at_in_force; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
 CREATE UNIQUE INDEX k_variables_at_in_force ON engine_mysql.k_variables_at USING btree (subject, build) WHERE (superseded_by IS NULL);
+
+
+--
+-- Name: k_variables_at_passage; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_variables_at_passage ON engine_mysql.k_variables_at USING btree (passage);
+
+
+--
+-- Name: k_variables_at_persist_only_run; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_variables_at_persist_only_run ON engine_mysql.k_variables_at USING btree (persist_only_run);
+
+
+--
+-- Name: k_variables_at_set_global_run; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_variables_at_set_global_run ON engine_mysql.k_variables_at USING btree (set_global_run);
+
+
+--
+-- Name: k_variables_at_set_session_run; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_variables_at_set_session_run ON engine_mysql.k_variables_at USING btree (set_session_run);
+
+
+--
+-- Name: k_variables_at_superseded_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_variables_at_superseded_by ON engine_mysql.k_variables_at USING btree (superseded_by);
+
+
+--
+-- Name: k_variables_at_written_by; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX k_variables_at_written_by ON engine_mysql.k_variables_at USING btree (written_by);
 
 
 --
@@ -16274,6 +17554,13 @@ CREATE INDEX privileges_proxied ON engine_mysql.privileges USING btree (design, 
 
 
 --
+-- Name: replication_filters_channel; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
+--
+
+CREATE INDEX replication_filters_channel ON engine_mysql.replication_filters USING btree (design, channel);
+
+
+--
 -- Name: role_grants_grantee; Type: INDEX; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
@@ -16302,10 +17589,24 @@ CREATE INDEX routine_parameters_routine ON engine_mysql.routine_parameters USING
 
 
 --
--- Name: links_object; Type: INDEX; Schema: insight; Owner: insight_owner
+-- Name: column_uses_column; Type: INDEX; Schema: insight; Owner: insight_owner
 --
 
-CREATE INDEX links_object ON insight.links USING btree (design, object);
+CREATE INDEX column_uses_column ON insight.column_uses USING btree (design, "column");
+
+
+--
+-- Name: finding_objects_finding; Type: INDEX; Schema: insight; Owner: insight_owner
+--
+
+CREATE INDEX finding_objects_finding ON insight.finding_objects USING btree (design, finding);
+
+
+--
+-- Name: finding_objects_object; Type: INDEX; Schema: insight; Owner: insight_owner
+--
+
+CREATE INDEX finding_objects_object ON insight.finding_objects USING btree (design, object);
 
 
 --
@@ -16313,6 +17614,83 @@ CREATE INDEX links_object ON insight.links USING btree (design, object);
 --
 
 CREATE INDEX links_target ON insight.links USING btree (design, target);
+
+
+--
+-- Name: routine_steps_calls; Type: INDEX; Schema: insight; Owner: insight_owner
+--
+
+CREATE INDEX routine_steps_calls ON insight.routine_steps USING btree (design, calls);
+
+
+--
+-- Name: routine_steps_on_table; Type: INDEX; Schema: insight; Owner: insight_owner
+--
+
+CREATE INDEX routine_steps_on_table ON insight.routine_steps USING btree (design, on_table);
+
+
+--
+-- Name: routine_steps_parent; Type: INDEX; Schema: insight; Owner: insight_owner
+--
+
+CREATE INDEX routine_steps_parent ON insight.routine_steps USING btree (design, parent);
+
+
+--
+-- Name: routine_steps_uses_index; Type: INDEX; Schema: insight; Owner: insight_owner
+--
+
+CREATE INDEX routine_steps_uses_index ON insight.routine_steps USING btree (design, uses_index);
+
+
+--
+-- Name: builds_engine_version; Type: INDEX; Schema: knowledge; Owner: knowledge_owner
+--
+
+CREATE INDEX builds_engine_version ON knowledge.builds USING btree (engine_version);
+
+
+--
+-- Name: harvests_build; Type: INDEX; Schema: knowledge; Owner: knowledge_owner
+--
+
+CREATE INDEX harvests_build ON knowledge.harvests USING btree (build);
+
+
+--
+-- Name: harvests_kind; Type: INDEX; Schema: knowledge; Owner: knowledge_owner
+--
+
+CREATE INDEX harvests_kind ON knowledge.harvests USING btree (kind);
+
+
+--
+-- Name: hops_passage; Type: INDEX; Schema: knowledge; Owner: knowledge_owner
+--
+
+CREATE INDEX hops_passage ON knowledge.hops USING btree (passage);
+
+
+--
+-- Name: hops_to_version; Type: INDEX; Schema: knowledge; Owner: knowledge_owner
+--
+
+CREATE INDEX hops_to_version ON knowledge.hops USING btree (to_version);
+
+
+--
+-- Name: probe_runs_build; Type: INDEX; Schema: knowledge; Owner: knowledge_owner
+--
+
+CREATE INDEX probe_runs_build ON knowledge.probe_runs USING btree (build);
+
+
+--
+-- Name: probe_runs_probe; Type: INDEX; Schema: knowledge; Owner: knowledge_owner
+--
+
+CREATE INDEX probe_runs_probe ON knowledge.probe_runs USING btree (probe);
 
 
 --
@@ -16330,6 +17708,20 @@ CREATE UNIQUE INDEX refreshes_one_running ON knowledge.refreshes USING btree ((t
 
 
 --
+-- Name: rule_crossings_leads_to; Type: INDEX; Schema: knowledge; Owner: knowledge_owner
+--
+
+CREATE INDEX rule_crossings_leads_to ON knowledge.rule_crossings USING btree (leads_to);
+
+
+--
+-- Name: rule_evidence_harvest; Type: INDEX; Schema: knowledge; Owner: knowledge_owner
+--
+
+CREATE INDEX rule_evidence_harvest ON knowledge.rule_evidence USING btree (harvest);
+
+
+--
 -- Name: rule_evidence_one; Type: INDEX; Schema: knowledge; Owner: knowledge_owner
 --
 
@@ -16337,10 +17729,122 @@ CREATE UNIQUE INDEX rule_evidence_one ON knowledge.rule_evidence USING btree (ru
 
 
 --
+-- Name: rule_evidence_passage; Type: INDEX; Schema: knowledge; Owner: knowledge_owner
+--
+
+CREATE INDEX rule_evidence_passage ON knowledge.rule_evidence USING btree (passage);
+
+
+--
+-- Name: rule_evidence_probe_run; Type: INDEX; Schema: knowledge; Owner: knowledge_owner
+--
+
+CREATE INDEX rule_evidence_probe_run ON knowledge.rule_evidence USING btree (probe_run);
+
+
+--
+-- Name: rule_fact_conditions_by_trait; Type: INDEX; Schema: knowledge; Owner: knowledge_owner
+--
+
+CREATE INDEX rule_fact_conditions_by_trait ON knowledge.rule_fact_conditions USING btree (by_trait);
+
+
+--
+-- Name: rule_fact_conditions_subject; Type: INDEX; Schema: knowledge; Owner: knowledge_owner
+--
+
+CREATE INDEX rule_fact_conditions_subject ON knowledge.rule_fact_conditions USING btree (subject);
+
+
+--
+-- Name: rule_fact_conditions_subject_kind; Type: INDEX; Schema: knowledge; Owner: knowledge_owner
+--
+
+CREATE INDEX rule_fact_conditions_subject_kind ON knowledge.rule_fact_conditions USING btree (subject_kind);
+
+
+--
+-- Name: rule_trait_conditions_trait; Type: INDEX; Schema: knowledge; Owner: knowledge_owner
+--
+
+CREATE INDEX rule_trait_conditions_trait ON knowledge.rule_trait_conditions USING btree (trait);
+
+
+--
+-- Name: rules_dimension; Type: INDEX; Schema: knowledge; Owner: knowledge_owner
+--
+
+CREATE INDEX rules_dimension ON knowledge.rules USING btree (dimension);
+
+
+--
+-- Name: rules_proposed_by; Type: INDEX; Schema: knowledge; Owner: knowledge_owner
+--
+
+CREATE INDEX rules_proposed_by ON knowledge.rules USING btree (proposed_by);
+
+
+--
+-- Name: sources_engine_version; Type: INDEX; Schema: knowledge; Owner: knowledge_owner
+--
+
+CREATE INDEX sources_engine_version ON knowledge.sources USING btree (engine_version);
+
+
+--
+-- Name: sources_read_by; Type: INDEX; Schema: knowledge; Owner: knowledge_owner
+--
+
+CREATE INDEX sources_read_by ON knowledge.sources USING btree (read_by);
+
+
+--
+-- Name: stage_runs_build; Type: INDEX; Schema: knowledge; Owner: knowledge_owner
+--
+
+CREATE INDEX stage_runs_build ON knowledge.stage_runs USING btree (build);
+
+
+--
 -- Name: stage_runs_refresh; Type: INDEX; Schema: knowledge; Owner: knowledge_owner
 --
 
 CREATE INDEX stage_runs_refresh ON knowledge.stage_runs USING btree (refresh);
+
+
+--
+-- Name: subject_categories_written_by; Type: INDEX; Schema: knowledge; Owner: knowledge_owner
+--
+
+CREATE INDEX subject_categories_written_by ON knowledge.subject_categories USING btree (written_by);
+
+
+--
+-- Name: subject_kinds_dimension; Type: INDEX; Schema: knowledge; Owner: knowledge_owner
+--
+
+CREATE INDEX subject_kinds_dimension ON knowledge.subject_kinds USING btree (dimension);
+
+
+--
+-- Name: subjects_first_seen; Type: INDEX; Schema: knowledge; Owner: knowledge_owner
+--
+
+CREATE INDEX subjects_first_seen ON knowledge.subjects USING btree (first_seen);
+
+
+--
+-- Name: traits_object_kind; Type: INDEX; Schema: knowledge; Owner: knowledge_owner
+--
+
+CREATE INDEX traits_object_kind ON knowledge.traits USING btree (object_kind);
+
+
+--
+-- Name: category_members_category; Type: INDEX; Schema: ui; Owner: ui_owner
+--
+
+CREATE INDEX category_members_category ON ui.category_members USING btree (design, category);
 
 
 --
@@ -17079,7 +18583,7 @@ ALTER TABLE ONLY cortex.live_changes
 --
 
 ALTER TABLE ONLY cortex.live_changes
-    ADD CONSTRAINT live_changes_turn_fkey FOREIGN KEY (turn) REFERENCES cortex.turns(id);
+    ADD CONSTRAINT live_changes_turn_fkey FOREIGN KEY (turn) REFERENCES cortex.turns(id) DEFERRABLE INITIALLY DEFERRED;
 
 
 --
