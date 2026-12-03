@@ -70,7 +70,7 @@ def main():
               f"({', '.join(e['name'] + ' ' + str(len(e['versions'])) + ' versions ' + str(len(e['kinds'])) + ' kinds' for e in engines)})", body)
         status, _, body = get(port, "/api/designs")
         designs = json.loads(body) if status == 200 else None
-        fields = {"id", "name", "engine", "version", "flavor", "objects", "kinds", "namespaces", "foreign_keys"}
+        fields = {"id", "name", "engine", "version", "flavor", "objects", "kinds", "namespaces", "foreign_keys", "first_turn"}
         check(status == 200 and isinstance(designs, list) and all(fields <= set(d) for d in designs),
               f"/api/designs: {len(designs or [])} designs, each with its kinds, namespaces and foreign keys counted "
               f"({', '.join(str(d['objects']) + ' objects' for d in designs or [])})", body)

@@ -19,6 +19,7 @@ export type Design = {
   kinds: KindCount[];
   namespaces: number;
   foreign_keys: number;
+  first_turn: string | null;
 };
 
 export type ObjectRow = { namespace: string; kind: string; kind_name: string; name: string; columns: number };

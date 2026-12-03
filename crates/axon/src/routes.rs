@@ -125,6 +125,8 @@ struct Design {
     kinds: Vec<KindCount>,
     namespaces: i64,
     foreign_keys: i64,
+    /// how the design began: the kind of its first turn (turns_kind_check: import, edit, agent...), none before one
+    first_turn: Option<String>,
 }
 
 /// Every design: its engine, version and flavour by their declared names, what it holds by kind, its namespaces
@@ -136,7 +138,8 @@ async fn designs(State(s): State<AppState>) -> Result<Json<Vec<Design>>, ApiErro
             "SELECT d.id::text, d.name, d.engine, e.name, d.engine_version, v.name, d.flavor, f.name, d.comment,
                     to_char(d.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'),
                     (SELECT count(*) FROM cortex.namespaces n WHERE n.design = d.id),
-                    (SELECT count(*) FROM cortex.constraints k WHERE k.design = d.id AND k.kind = 'foreign')
+                    (SELECT count(*) FROM cortex.constraints k WHERE k.design = d.id AND k.kind = 'foreign'),
+                    (SELECT t.kind FROM cortex.turns t WHERE t.design = d.id ORDER BY t.id LIMIT 1)
              FROM cortex.designs d
              JOIN cortex.engines e ON e.id = d.engine
              JOIN cortex.engine_versions v ON v.engine = d.engine AND v.version = d.engine_version
@@ -172,6 +175,7 @@ async fn designs(State(s): State<AppState>) -> Result<Json<Vec<Design>>, ApiErro
             created_at: r.get(9),
             namespaces: r.get(10),
             foreign_keys: r.get(11),
+            first_turn: r.get(12),
         });
     }
     Ok(Json(out))

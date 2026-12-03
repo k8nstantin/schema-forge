@@ -66,10 +66,10 @@ export function HomeScreen() {
           {shown.map((d) => (
             <div key={d.id} className="card clickable" role="link" tabIndex={0}
                  onClick={() => (window.location.hash = `#/schema/${d.id}`)}
-                 onKeyDown={(e) => e.key === "Enter" && (window.location.hash = `#/schema/${d.id}`)}>
+                 onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && (window.location.hash = `#/schema/${d.id}`)}>
               <div className="meta">
                 <span className="chip engine"><span className="dot" />{d.version.name}</span>
-                <span className="chip">imported</span>
+                {d.first_turn === "import" ? <span className="chip">imported</span> : d.first_turn ? <span className="chip">Built here</span> : <span className="chip">empty</span>}
               </div>
               <h3><span>{d.name}</span></h3>
               <div className="counts">
