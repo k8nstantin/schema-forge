@@ -1,0 +1,39 @@
+/* The design's own styles, from "SchemaForge, redrawn" (the UI's authority, specs/tasks/SF-208-ui-phases.xml): its
+   tokens light and dark, its fonts, and the classes the shell and the screens use, with the design's values. The kind
+   colours are by a kind's place in its engine's list (--k0..--k5), never by an engine's kind name. */
+:root{color-scheme:light dark;--act:#9500BF;
+--bg:light-dark(#F8F4FB,#1F062A);--surface:light-dark(#FFFFFF,#2A0F38);--raised:light-dark(#FBF8FD,#331545);--sunk:light-dark(#F3EDF8,#190422);
+--ink:light-dark(#1F062A,#FFFFFF);--ink2:light-dark(#3B2447,#E3D6EC);--muted:light-dark(#6B5A74,#ADACAC);--line:light-dark(#E3D9EA,#45285A);
+--accent:light-dark(var(--act),#CC66FF);--accent-soft:light-dark(#F3E3FA,#3C1452);--engine:light-dark(#0E7C86,#4FD1C5);--engine-soft:light-dark(#DDF2F3,#123B3B);
+--log:light-dark(#8A5A00,#E8B04A);--log-soft:light-dark(#FBF0DA,#33270F);--crit:light-dark(#B42318,#F97066);--crit-soft:light-dark(#FDECEA,#3A1A18);
+--k0:light-dark(#6D28D9,#C4A5FF);--k1:light-dark(#0E7C86,#4FD1C5);--k2:light-dark(#B45309,#F5B66B);--k3:light-dark(#A16207,#E8C76A);--k4:light-dark(#BE185D,#F58BB8);--k5:light-dark(#1D4ED8,#8FB4FF);
+--grad:linear-gradient(160deg,#2C0B3D 0%,#43125B 52%,#5C1A7C 100%);
+--head:"Space Grotesk",system-ui,sans-serif;--sans:system-ui,-apple-system,"Segoe UI",Arial,sans-serif;--mono:"JetBrains Mono",ui-monospace,Menlo,monospace}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body,#root{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 var(--sans)}
+p{margin:0}button{font:inherit;color:inherit}
+h2{margin:0;font:600 28px/1.1 var(--head);letter-spacing:-.02em}
+h3{margin:0;font:600 15px/1.3 var(--head);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.app{display:grid;grid-template-columns:64px minmax(0,1fr);min-height:100%;background:var(--bg)}
+.rail{background:var(--grad);display:flex;flex-direction:column;align-items:center;gap:2px;padding:12px 0}
+.rail .r{width:54px;padding:7px 0 5px;border-radius:12px;display:flex;flex-direction:column;align-items:center;gap:2px;color:#C9B8D8;font:600 9.5px var(--sans);letter-spacing:.02em;position:relative;border:0;background:transparent;cursor:pointer;text-decoration:none}
+.rail .r.on{background:rgba(214,128,255,.26);color:#FFFFFF}.rail .sp{flex:1}
+.shell{display:flex;flex-direction:column;min-height:0}
+.top{display:flex;align-items:center;gap:12px;min-height:52px;padding:0 18px;border-bottom:1px solid var(--line);background:var(--surface)}
+.crumbs{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--muted);white-space:nowrap;overflow:hidden;min-width:0}.crumbs b{color:var(--ink)}
+.search{display:flex;align-items:center;gap:8px;width:300px;padding:7px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--muted);font-size:14px;white-space:nowrap}
+.kbd{font:600 11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid var(--line);background:var(--raised);color:var(--ink2);white-space:nowrap}
+.btn{display:inline-flex;align-items:center;gap:6px;font:600 14px/1 var(--sans);padding:10px 14px;border-radius:10px;border:1.5px solid var(--act);background:var(--act);color:#FFFFFF;white-space:nowrap;cursor:pointer}
+.btn:hover{background:#B500BA;border-color:#B500BA}.btn.q{background:transparent;color:var(--ink);border-color:var(--line)}.btn.q:hover{border-color:var(--act);color:var(--accent)}.btn.s{padding:6px 10px;font-size:13px}
+.theme{display:inline-flex;gap:2px;padding:3px;border-radius:10px;border:1px solid var(--line);background:var(--surface)}
+.theme button{font:600 13px var(--sans);padding:6px 12px;border-radius:8px;border:0;background:transparent;color:var(--ink);cursor:pointer;min-height:32px}.theme button[aria-pressed=true]{background:var(--accent-soft);color:var(--accent)}
+.body{padding:24px 28px;display:flex;flex-direction:column;gap:16px}
+.mono{font-family:var(--mono)}.muted{color:var(--muted)}.small{font-size:13px}.xs{font-size:12px}
+.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.col{display:flex;flex-direction:column;gap:8px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.kindtag{font:600 12px var(--sans);padding:2px 8px;border-radius:6px;background:var(--raised);border:1px solid var(--line);color:var(--ink2);white-space:nowrap}
+.note{font-size:12px;color:var(--muted)}
+.empty{border:1px dashed var(--line);border-radius:14px;padding:28px;display:flex;flex-direction:column;gap:10px;align-items:flex-start;background:var(--surface)}
+.err{color:var(--crit);background:var(--crit-soft);border-radius:10px;padding:10px 12px;font-size:13px}

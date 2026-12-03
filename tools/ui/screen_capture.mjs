@@ -1,0 +1,19 @@
+// Captures one screen as an image with the browser Playwright keeps (playwright-core, no download): a page of the app, or
+// one screen of the design (its section #sN). Run by tools/ui/screen_compare.py, never by hand.
+//   node tools/ui/screen_capture.mjs <url> <out.png> [section-id] [theme]
+import { createRequire } from "node:module";
+const require = createRequire(new URL("../../ui/package.json", import.meta.url));
+const { chromium } = require("playwright-core");
+
+const [url, out, section, theme] = process.argv.slice(2);
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, deviceScaleFactor: 1, colorScheme: theme === "dark" ? "dark" : "light" });
+await page.goto(url, { waitUntil: "networkidle" });
+await page.waitForTimeout(600);
+if (section) {
+  const el = page.locator(`#${section} .win`).first();
+  await el.screenshot({ path: out });
+} else {
+  await page.screenshot({ path: out, fullPage: false });
+}
+await browser.close();

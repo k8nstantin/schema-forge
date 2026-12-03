@@ -33,6 +33,7 @@
     <code path="tools/" decides="every check, each a tool: tools/repository_rules_check.py, tools/cortex/cortex_proofs.py, tools/mysql/mysql_proofs.py, tools/local/schema_forge_install.py and its test, tools/local/installed_schema_lock.py, tools/objectives_state_check.py">Read first.</code>
     <tools note="every tool in tools/ (a program with a usage line), each with what it is for: its own first sentence, written by python3 tools/spec_tools_check.py --registry; tools/spec_tools_check.py fails on a tool not listed here and on one listed that is not there (the tools compared with the spec)">
       <tool path="tools/app/app_build.py">Builds and checks the app</tool>
+      <tool path="tools/app/app_preview.py">Starts the app for the owner to open</tool>
       <tool path="tools/app/server_proof.py">Proves axon (crates/axon), SchemaForge's server, on the owner's store, read as cortex_reader with its password from the accounts file</tool>
       <tool path="tools/build_site.py">Builds the site (site/), AGENTS.md, CLAUDE.md and the Copilot instructions from the spec and the owners' folders, with docs/pages/build_site_pages.py; tools/repository_rules_check.py then checks they are committed as built</tool>
       <tool path="tools/cortex/connections_reads_refusals_proof.py">What the cortex and engine_mysql refuse and keep of connections and reads (task SF-88, step 1), on a store installed as the installer installs it (the whole source, tools/sf/source_loader.py)</tool>
@@ -90,7 +91,9 @@
       <tool path="tools/ui/design_snapshot.py">Copies a design page and the data files it reads (inventory.json, variables.json...) into a folder outside the repository, named by date, so a design that holds the owner's private schema is kept for internal testing and never committed</tool>
       <tool path="tools/ui/page_script_check.py">Checks the syntax of every inline &lt;script&gt; of an HTML page with node --check, so a page whose script cannot parse (and so draws nothing) is caught before it is published</tool>
       <tool path="tools/ui/page_text_audit.py">Lists every place a design page says one of the given phrases (case-insensitive), with its line and the text around it, so a review can check each claim, count or forbidden wording against its source</tool>
+      <tool path="tools/ui/screen_compare.py">The builder's comparison before the owner sees a screen (specs/tasks/SF-208-ui-phases.xml, rule builder-compares-first)</tool>
       <tool path="tools/ui/screen_map_check.py">Checks ui/screen_map.toml against the installed schema (rule structures-first)</tool>
+      <tool path="tools/ui/ui_engine_neutral_check.py">No engine named in axon's or the UI's code (specs/tasks/SF-208-ui-phases.xml, rule no-engine-name)</tool>
       <tool path="tools/ui/ui_plugin_load.py">Proves ui (schema/ui, the UI's own state, a feature) in a store installed from the source with a second engine beside MySQL (the locked screens' tables, ui/screen_map.toml)</tool>
     </tools>
     <doc path="docs/engine_plugins.xml" decides="the earlier plugin design; where it and decision service-plugins differ, the decision decides"/>
