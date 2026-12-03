@@ -1,0 +1,177 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="alternate" type="application/xml" title="For coding agents: the brief, agents.xml" href="https://k8nstantin.github.io/schema-forge/agents.xml">
+<title>The engine&#x27;s knowledge: every version&#x27;s facts, proven, correlated and rolled forward</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap">
+<style>
+:root{
+  --bg:#F8F4FB;--surface:#FFFFFF;--raised:#FBF8FD;--ink:#1F062A;--ink2:#3B2447;--muted:#6B5A74;--line:#E3D9EA;
+  --accent:#9500BF;--accent-soft:#F3E3FA;--engine:#0E7C86;--engine-soft:#DDF2F3;--log:#8A5A00;--log-soft:#FBF0DA;
+  --crit:#B42318;--crit-soft:#FDECEA;
+  --head:"Space Grotesk",system-ui,-apple-system,"Segoe UI",sans-serif;--sans:system-ui,-apple-system,"Segoe UI",Arial,sans-serif;
+  --mono:"JetBrains Mono","Fira Code",ui-monospace,SFMono-Regular,Menlo,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;
+  --bg:#1F062A;--surface:#2A0F38;--raised:#331545;--ink:#FFFFFF;--ink2:#E3D6EC;--muted:#ADACAC;--line:#45285A;
+  --accent:#CC66FF;--accent-soft:#3C1452;--engine:#4FD1C5;--engine-soft:#123B3B;--log:#E8B04A;--log-soft:#33270F;--crit:#F97066;--crit-soft:#3A1A18}}
+:root[data-theme="dark"]{color-scheme:dark;
+  --bg:#1F062A;--surface:#2A0F38;--raised:#331545;--ink:#FFFFFF;--ink2:#E3D6EC;--muted:#ADACAC;--line:#45285A;
+  --accent:#CC66FF;--accent-soft:#3C1452;--engine:#4FD1C5;--engine-soft:#123B3B;--log:#E8B04A;--log-soft:#33270F;--crit:#F97066;--crit-soft:#3A1A18}
+*{box-sizing:border-box}
+.hero{background:linear-gradient(160deg,#1F062A 0%,#2A0838 55%,#3A0A4D 100%);color:#FFFFFF;border-radius:18px;padding:56px 28px 48px;margin:0 0 8px;position:relative;overflow:hidden}
+.hero::after{content:"";position:absolute;right:-120px;top:-120px;width:420px;height:420px;border-radius:50%;background:radial-gradient(closest-side,rgba(204,102,255,.35),transparent);pointer-events:none}
+.hero .eyebrow{font:500 12px/1.4 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:#CC66FF;margin:0 0 14px}
+.hero h1{color:#FFFFFF;font-size:52px;margin:0 0 16px;max-width:22ch}
+.hero p{color:#E3D6EC;font-size:18px;max-width:62ch;margin:0 0 24px}
+.btns{display:flex;flex-wrap:wrap;gap:10px;position:relative;z-index:1}
+.btn{display:inline-block;font:600 15px/1 var(--sans);padding:13px 20px;border-radius:10px;text-decoration:none;border:1.5px solid transparent}
+.btn-primary{background:#9500BF;color:#FFFFFF;border-color:#9500BF}.btn-primary:hover{background:#B500BA;border-color:#B500BA;color:#FFFFFF}
+.btn-secondary{background:transparent;color:#FFFFFF;border-color:rgba(255,255,255,.35)}.btn-secondary:hover{border-color:#CC66FF;color:#CC66FF}
+.note{display:inline-block;margin-top:22px;font:500 12.5px var(--mono);color:#ADACAC;position:relative;z-index:1}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px;margin-top:18px}
+.cards.two{grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr))}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:18px 18px 16px;min-width:0}
+.card h3{margin:0 0 6px;font-size:18px}.card p{margin:0;color:var(--ink2);font-size:14.5px}
+a.card{display:block;text-decoration:none;color:var(--ink)}a.card:hover{border-color:var(--accent)}a.card .go{display:block;margin-top:10px;color:var(--accent);font:600 13px var(--mono)}
+.kicker{font:500 12px/1.4 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--accent);margin:0 0 6px}
+.cta{background:var(--accent-soft);border:1px solid var(--line);border-radius:18px;padding:28px 24px}
+.foot{margin-top:56px;padding-top:18px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:8px 18px;font-size:13px;color:var(--muted)}
+@media (max-width:640px){.nav{position:static}.nav .sub{display:none}.hero{padding:40px 18px 36px}.hero h1{font-size:36px}.hero p{font-size:16px}}
+html{scroll-padding-top:calc(env(safe-area-inset-top,0px) + 120px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 var(--sans);-webkit-font-smoothing:antialiased}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:70;background:var(--bg)}
+.wrap{max-width:1120px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:20px 80px}
+.nav{position:sticky;top:env(safe-area-inset-top,0px);z-index:60;display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:0 0 14px;padding:8px 10px;background:var(--surface);border:1px solid var(--line);border-radius:10px}
+.nav .brand{font:600 15px/1 var(--head);color:var(--ink);border:0;padding:5px 8px 5px 2px}.nav .brand::before{content:"";display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--accent);margin-right:8px;vertical-align:0}
+.nav .l{font:500 10.5px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 4px 0 2px}
+.nav a{color:var(--ink);text-decoration:none;border:1px solid var(--line);border-radius:999px;padding:5px 12px;font-size:13px;white-space:nowrap}
+.nav a:hover{border-color:var(--accent);color:var(--accent)}
+.nav a[aria-current="page"]{background:var(--accent);border-color:var(--accent);color:var(--surface)}
+.nav .sub{flex-basis:100%;display:flex;flex-wrap:wrap;gap:4px 10px;padding-top:6px;border-top:1px solid var(--line);font-size:13px}
+.nav .sub a{border:0;padding:0;color:var(--accent);border-radius:0}
+.agents{margin-top:56px;border:1px dashed var(--accent);border-radius:14px;padding:18px 20px;background:var(--surface)}.agents p{margin:0 0 12px;max-width:80ch;color:var(--ink2)}.agents .kicker{margin-bottom:6px}
+.btn-outline{background:transparent;color:var(--accent);border-color:var(--accent)}.btn-outline:hover{background:var(--accent);color:#FFFFFF}
+.tb{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));border:1.5px solid var(--ink);background:var(--surface)}
+.tb div{padding:8px 12px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);min-width:0}
+.tb span{display:block;font:500 10.5px/1.2 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.tb b{font:500 14px/1.4 var(--mono);overflow-wrap:anywhere}.tb a{color:var(--accent)}
+h1{font:600 44px/1.08 var(--head);letter-spacing:-.01em;margin:22px 0 8px;text-wrap:balance}
+h2{font:600 28px/1.15 var(--head);letter-spacing:-.01em;margin:0 0 8px;text-wrap:balance;display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px}
+h3{font:600 21px/1.2 var(--head);margin:22px 0 6px;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}
+h4{margin:0 0 6px;font-size:15px}
+.draft{font:600 12px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--log);background:var(--log-soft);border:1px solid var(--log);border-radius:999px;padding:2px 10px;vertical-align:middle}
+.path{font:400 12.5px var(--mono);color:var(--muted)}
+.lede{color:var(--ink2);max-width:78ch;margin:0 0 14px}
+p{max-width:82ch}
+.small{font-size:13px;color:var(--muted)}
+code{font:13px var(--mono);background:var(--raised);border:1px solid var(--line);border-radius:4px;padding:0 4px;overflow-wrap:anywhere}
+a{color:var(--accent)}a:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+section{margin:52px 0 0}
+figure{margin:14px 0 0;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px;overflow-x:auto}
+figure svg{display:block;width:100%;height:auto;min-width:680px}
+figcaption{font-size:13.5px;color:var(--muted);margin-top:10px;max-width:86ch}
+.d text{fill:var(--ink);font:12.5px var(--sans)}.d .m{font-family:var(--mono);font-size:12px}.d .b6{font-weight:600}
+.d .lb{font-size:11px;fill:var(--muted)}.d .cap{font:600 11px var(--mono);letter-spacing:.06em;text-transform:uppercase;fill:var(--muted)}
+.d .halo{paint-order:stroke;stroke:var(--surface);stroke-width:4px;stroke-linejoin:round}
+.d .box{fill:var(--surface);stroke:var(--ink2);stroke-width:1.2}
+.d .pri{fill:var(--accent-soft);stroke:var(--accent);stroke-width:1.6}
+.d .eng{fill:var(--engine-soft);stroke:var(--engine);stroke-width:1.4}
+.d .lg{fill:var(--log-soft);stroke:var(--log);stroke-width:1.4}
+.d .file{fill:var(--raised);stroke:var(--ink);stroke-width:1.5}
+.d .band{fill:none;stroke:var(--line);stroke-width:1.2;stroke-dasharray:5 4}
+.d .ea{stroke:var(--accent);stroke-width:1.4;fill:none}.d .es{stroke:var(--muted);stroke-width:1.1;fill:none;stroke-dasharray:4 3}
+.d .mkf{fill:var(--accent)}.d .mkm{fill:var(--muted)}
+.d a:hover rect{stroke-width:2.4}
+table.t{border-collapse:collapse;width:100%;font-size:14px;background:var(--surface);border:1px solid var(--line)}
+table.t th{text-align:left;font:500 11px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding:8px 10px;border-bottom:1px solid var(--line);background:var(--raised)}
+table.t td{padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top;color:var(--ink2)}
+.scroll{overflow-x:auto}
+.pill{display:inline-block;font:500 11.5px var(--mono);border-radius:999px;padding:1px 9px;white-space:nowrap;border:1px solid var(--line);color:var(--ink2);background:var(--raised)}
+.pill.ok{color:var(--accent);background:var(--accent-soft);border-color:transparent}
+.pill.open{color:var(--log);background:var(--log-soft);border-color:transparent}
+.pill.eng{color:var(--engine);background:var(--engine-soft);border-color:transparent}
+.lab{font:500 10.5px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-right:6px}
+details{border-top:1px solid var(--line);padding:8px 0}summary{cursor:pointer;font-weight:600}
+pre{margin:8px 0 0;background:var(--raised);border:1px solid var(--line);border-radius:8px;padding:12px 14px;font:12.5px/1.55 var(--mono);color:var(--ink2);overflow:auto;white-space:pre}
+@media (max-width:640px){h1{font-size:34px}}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+.doc{max-width:860px}.doc h2{margin-top:36px}.doc h3{margin-top:24px}.doc ul,.doc ol{padding-left:22px}
+.doc li{margin:6px 0}.doc pre{overflow-x:auto}.doc .src{margin:4px 0 22px}</style>
+<div class="wrap"><span id="top"></span><nav class="nav" aria-label="SchemaForge"><a class="brand" href="index.html">SchemaForge</a><a href="start.html">Start here</a><a href="architecture.html">Architecture</a><a href="engines.html">Engines</a><a href="database.html">Database</a><a href="template.html">Owner Template</a><a href="build-spec.html">Build Spec</a><a href="contribute.html">Contribute</a><a href="https://github.com/k8nstantin/schema-forge" target="_blank" rel="noopener">GitHub</a></nav><header class="doc"><h1>The engine&#x27;s knowledge: every version&#x27;s facts, proven, correlated and rolled forward</h1><p class="small src">The source, for people and agents alike: <a href="https://github.com/k8nstantin/schema-forge/blob/main/docs/engine_knowledge.xml"><code>docs/engine_knowledge.xml</code></a></p></header><article class="doc"><p>What every version of an engine&#x27;s database has, refuses and does differently, gathered by tools from three
+    sources: the manual (and its release notes), the source code, and our own tests run on each version&#x27;s own server;
+    stored as typed rows with the evidence behind each, and
+    turned into rules that cross dimensions. No single source holds this: a manual describes one version at a time, a
+    server knows only itself. Stored side by side and correlated across builds, the knowledge answers what no source
+    answers alone (what changes for this schema if the server goes from 8.0 to 8.4 and its settings and accounts move
+    with it), and it rolls forward: every new release is gathered, compared with what came before and added, never
+    written over. This is a design for review (decisions knowledge-owner, knowledge-proven, knowledge-builds,
+    knowledge-vectors and knowledge-answers, all open); the tables are built by a task once they close.</p><h2 id="five-layers">Five layers</h2><div class="scroll"><table class="t"><tr><th>Layer</th><th>What it holds</th><th>Owner</th></tr><tr><td>1 · Sources</td><td>the server builds known (the official image of each, with its digest), the
+        documents and source files read, the probes written, the dimensions, the subjects facts are about, and the
+        design columns a rule may test</td><td>knowledge</td></tr><tr><td>2 · Evidence</td><td>every probe run on a build with the server&#x27;s own answer; every harvest of a kind on a
+        build and whether it was complete; every passage of a document, with an optional embedding. Appended, never
+        changed.</td><td>knowledge</td></tr><tr><td>3 · Facts</td><td>one typed row per subject per build (a system variable as of 8.0.46: its default, scope,
+        range and whether it changes while the server runs), each extending a row of the shared spine, knowledge.facts,
+        and linked to its evidence</td><td>knowledge (the spine), engine_mysql (the typed rows)</td></tr><tr><td>4 · Rules</td><td>rows, never code: a rule&#x27;s dimension, move, verdict and sentence; its conditions as typed
+        rows over facts, design columns and the move&#x27;s parameters; the facts it rests on; the rules it leads into; the
+        hops between builds with how each is made and whether it is supported</td><td>knowledge</td></tr><tr><td>5 · Answers</td><td>a rule applied to a design&#x27;s objects for one question, worked out when asked; the UI
+        draws it, the agent reads the same rows through the MCP</td><td>computed, not stored</td></tr></table></div><p>The ui owner keeps what the screens show, in its own schema (decision canvas-state); knowledge holds no column for a
+      screen, and the screens read answers only.</p><h2 id="the-shared-owner-knowledge">The shared owner: knowledge</h2><p>Engine-neutral, as the cortex is: it names no database, has its own owner and service accounts (decision
+      features-as-owners), and is the same machine for every engine. Knowledge is not a design&#x27;s: every design reads the
+      same facts, so it carries no design fence.</p><div class="scroll"><table class="t"><tr><th>Table</th><th>Holds</th></tr><tr><td><code>builds</code></td><td>an engine version and flavor (references to cortex.engine_versions and
+        cortex.engine_flavors), the build as the server names it (8.0.46), the image and its digest, its place in order</td></tr><tr><td><code>dimensions</code></td><td>what changes can come from. Server: version, SQL behaviour, text (character sets,
+        collations, letter case of names), time (time zones), scheduling, storage, security, replication and logging,
+        limits, access, language (words, functions, types), installed features, the host. Schema: a change to an object,
+        each object&#x27;s captured context (its sql_mode, client character set, time zone, definer), data. Combined: another
+        server, a scenario. Each is hard (across versions of one engine) or soft (across flavors or engines).</td></tr><tr><td><code>subject_kinds</code>, <code>subjects</code></td><td>anything a fact is about, by kind (a system variable, a
+        privilege, a word, a function, a data type, a character set, a collation, a storage engine, a plugin, an error, a
+        sql_mode flag), each kind in a dimension, each subject unique per engine and kind</td></tr><tr><td><code>sources</code>, <code>passages</code></td><td>a manual page, a release note, a source file at a commit, the upgrade
+        checker&#x27;s report; each passage with its text, its hash and an optional embedding</td></tr><tr><td><code>probes</code>, <code>probe_runs</code></td><td>a test (its statements, its subject, what each outcome means) and every
+        run of it on a build: accepted, refused (errno, SQLSTATE and the server&#x27;s message), changed on read-back, or the
+        connection lost; who ran it and with which tool version</td></tr><tr><td><code>harvests</code></td><td>one tool&#x27;s sweep of one kind on one build, its row count, and whether it was
+        complete: a complete harvest that does not list a subject is what makes &quot;not on this build&quot; a fact</td></tr><tr><td><code>facts</code>, <code>fact_evidence</code></td><td>the spine: a fact&#x27;s subject, aspect, build and state; its evidence,
+        each a probe run, a harvest or a passage</td></tr><tr><td><code>traits</code></td><td>the design columns a rule may test, registered by each engine (for example the
+        collation of a table, the sql_mode a routine was made under, an event&#x27;s time zone)</td></tr><tr><td><code>rules</code>, <code>rule_fact_conditions</code>, <code>rule_trait_conditions</code>, <code>rule_move_conditions</code></td><td>a
+        rule (its engine, dimension, move, verdict of breaks, changes, clear or working it out, hard or soft, its sentence,
+        its state) and its conditions as typed rows: a fact that differs across the move, a design column compared with a
+        value, a parameter of the move. Conditions in one group all hold; any group holding fires the rule.</td></tr><tr><td><code>rule_basis</code>, <code>rule_crossings</code></td><td>the facts a rule rests on; a rule that leads into another
+        dimension (a version moved by dump and load starts a fresh server, whose defaults then apply)</td></tr><tr><td><code>hops</code></td><td>one build line to the next, up or down: how it is made (in place, dump and load,
+        replication) and whether it is supported, a rollback only, not supported, or not said by the manual; each with
+        its facts</td></tr></table></div><h2 id="an-engines-facts-engine_mysqls-k_-tables">An engine&#x27;s facts: engine_mysql&#x27;s k_ tables</h2><p>One typed table per kind of subject, one row per subject per build, each row extending one row of knowledge.facts:
+      typed columns with CHECKs and foreign keys (decision typed-core), written only by engine_mysql_service (decision
+      plugin-writes).</p><div class="scroll"><table class="t"><tr><th>Table</th><th>Typed columns, for example</th></tr><tr><td><code>k_variables_at</code></td><td>default global and session values, scope (global, session, both, or unknown
+        where the probe cannot tell), minimum, maximum, where the value comes from, and the probe runs of SET GLOBAL, SET
+        SESSION and SET PERSIST_ONLY</td></tr><tr><td><code>k_privileges_at</code></td><td>static or dynamic, the context it applies to, what it allows</td></tr><tr><td><code>k_keywords_at</code></td><td>reserved or not: from INFORMATION_SCHEMA.KEYWORDS on 8.0 and later, from a probe
+        on 5.7, which has no such table</td></tr><tr><td><code>k_functions_at</code>, <code>k_types_at</code></td><td>there or not, deprecated, and what changed</td></tr><tr><td><code>k_charsets_at</code>, <code>k_collations_at</code></td><td>default collation, maximum bytes a character, pad
+        attribute</td></tr><tr><td><code>k_storage_engines_at</code>, <code>k_plugins_at</code></td><td>support (default, yes, no, disabled), status</td></tr><tr><td><code>k_errors_at</code></td><td>errno, SQLSTATE and the message as the server words it</td></tr><tr><td><code>k_sql_mode_flags_at</code></td><td>there or not, part of the default mode or not</td></tr></table></div><p>Another engine adds its own k_ tables in its namespace and fills the same spine; the rules machinery does not
+      change.</p><h2 id="how-a-fact-is-known">How a fact is known</h2><ul><li><strong>proven:</strong> a probe ran on that build&#x27;s own server and its run is stored.</li><li><strong>documented:</strong> a manual page, release note or source passage says so, and no probe has run yet.</li><li><strong>contradicted:</strong> the server disagreed with a document; the server&#x27;s answer is the fact, and both are
+        kept.</li><li><strong>absent:</strong> a complete harvest of that build does not list it.</li></ul><p>Text matching is never proof: a search of a schema&#x27;s dump for 8.4&#x27;s reserved words found three hits, each a word
+      inside a longer name. A fact without evidence cannot be stored: every fact row needs at least one evidence row,
+      held by the database.</p><h2 id="knowledge-by-meaning">Knowledge by meaning</h2><p>A passage may carry an embedding (pgvector, an optional extension of the store; the model is chosen later). The
+      agent and the UI can then search the knowledge by meaning, and land on passages, the facts they back and the probes
+      that test them. A vector finds evidence; it never proves a fact: a fact from a passage is documented, and only a
+      probe run makes it proven.</p><h2 id="the-tools-gather-infer-keep-current">The tools: gather, infer, keep current</h2><h3 id="gather">Gather</h3><ul><li><strong>Harvest</strong> each kind from a fresh server of every build, in a container: system variables (built:
+          tools/mysql/variables_harvest.py, for 5.7.44, 8.0.46, 8.4.13 and 9.7.4), privileges (SHOW PRIVILEGES), words
+          (INFORMATION_SCHEMA.KEYWORDS, or a probe per word on 5.7), character sets and collations, storage engines,
+          plugins, sql_mode flags, functions and types, and errors. Each sweep is a harvest row, with whether it was
+          complete.</li><li><strong>Probe</strong> what a catalog cannot say: a statement run on each build, its outcome stored as a probe run
+          (accepted, refused with the server&#x27;s error, changed on read-back). Probing changes nothing but a throwaway
+          server.</li><li><strong>Read documents and source</strong>: manual pages and release notes, split into passages with their hashes;
+          the source tree at each release&#x27;s tag where the manual is silent; MySQL Shell&#x27;s upgrade checker report as a
+          cross-check. A passage only documents.</li></ul><h3 id="infer-correlate-what-no-source-correlates">Infer: correlate what no source correlates</h3><ul><li><strong>Across builds:</strong> compare each kind build by build: what was added, removed, or changed its default,
+          scope or settability, each difference a derived fact pointing at the two harvests it comes from.</li><li><strong>Across sources:</strong> a document&#x27;s claim against the server&#x27;s answer. A match makes the fact proven; a
+          mismatch marks it contradicted and keeps both.</li><li><strong>Into rules:</strong> each difference proposes a rule (for example a default that flips between two lines
+          proposes a rule over the objects that depend on it). A proposed rule is only a proposal until its conditions
+          rest on proven facts and the owner accepts it.</li><li><strong>Across dimensions:</strong> crossings are worked out from the hops (a move by dump and load starts a fresh
+          server, so its defaults apply to the objects loaded).</li></ul><h3 id="keep-current-rolling-forward">Keep current: rolling forward</h3><ul><li>A watcher finds new releases (the official images&#x27; new tags, the release notes) and opens a new build.</li><li>The new build is gathered whole, inferred against its line&#x27;s previous build, and its differences proposed;
+          nothing already stored is written over: a fact is superseded by a newer one, never edited.</li><li>Each refresh is recorded with its tools&#x27; versions, so any fact can be traced to the run that made it, and
+          rebuilt from scratch by running the tools again.</li><li>The knowledge is shipped as a versioned pack per engine (decision knowledge-proven), which the installer
+          loads and a refresh extends.</li></ul><h2 id="a-trace-through-facts-proven-on-2026-12-02">A trace through facts proven on 2026-12-02</h2><ol><li><strong>Gathered:</strong> the variables harvest started 5.7.44, 8.0.46, 8.4.13 and 9.7.4 fresh; one complete harvest of
+        system variables per build; for event_scheduler, a probe run per build of SET GLOBAL to its own value,
+        accepted.</li><li><strong>Facts:</strong> event_scheduler&#x27;s default is OFF on 5.7.44 and ON on 8.0.46, 8.4.13 and 9.7.4; its scope is
+        global; it changes while the server runs. Proven.</li><li><strong>Absent:</strong> expire_logs_days is on 8.0.46 and not on 8.4.13, whose harvest is complete: seven variables of
+        8.0.46 are not on 8.4.13.</li><li><strong>Rule:</strong> events stop when event_scheduler goes from ON to OFF; it rests on the Event Scheduler&#x27;s manual
+        page (documented) and the probe that it changes while running (proven).</li><li><strong>Crossing:</strong> a move from 5.7 by dump and load lands on a server whose event_scheduler is ON where the
+        source&#x27;s was OFF by default, so the scheduling rule applies to the version move too.</li><li><strong>Answer:</strong> on a design with 122 events, the version move and the setting change both reach them; the UI
+        draws it (screens 18 and 19 of docs/ui_screens.xml) and the agent reads the same rows.</li></ol><h2 id="open-decisions">Open decisions</h2><ul><li><strong>knowledge-owner:</strong> a shared owner, knowledge, for the machine, and each engine&#x27;s typed facts in its own
+        namespace.</li><li><strong>knowledge-proven:</strong> facts are harvested and proven by tools and shipped as a versioned pack, which replaces
+        decision version-facts (facts written by the app from the engine&#x27;s declaration, no seed).</li><li><strong>knowledge-builds:</strong> one row per subject per build, for the newest build of each line and the builds where
+        behaviour changed; ranges across builds are worked out, not stored.</li><li><strong>knowledge-vectors:</strong> passages carry a nullable embedding from the start; the model is chosen later.</li><li><strong>knowledge-answers:</strong> answers are worked out when asked, never stored in knowledge; one that must be kept
+        goes to the insight owner.</li></ul></article><aside class="agents" aria-label="For coding agents"><p class="kicker">For coding agents</p><p>Everything a coding agent needs to work on SchemaForge is in one place: the brief, https://k8nstantin.github.io/schema-forge/agents.xml. It explains what SchemaForge is and how it is built, lists every contribution open now, and leads to the spec, the rules and the task files, in the order to read them. Read it before you act on this page, and let your human choose what to do.</p><a class="btn btn-outline" href="https://k8nstantin.github.io/schema-forge/agents.xml">The brief: agents.xml</a></aside><p class="foot"><span>SchemaForge · MIT or Apache-2.0</span><a href="https://github.com/k8nstantin/schema-forge">GitHub</a><a href="https://github.com/k8nstantin/schema-forge/discussions">Discussions</a><a href="https://k8nstantin.github.io/schema-forge/agents.xml">For coding agents: the brief, agents.xml</a><span>Generated by docs/pages/build_site_pages.py from the repository: the files are the authority.</span></p></div>

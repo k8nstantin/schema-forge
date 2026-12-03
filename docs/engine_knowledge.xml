@@ -1,0 +1,190 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<doc id="knowledge" title="The engine's knowledge: every version's facts, proven, correlated and rolled forward">
+  <p>What every version of an engine's database has, refuses and does differently, gathered by tools from three
+    sources: the manual (and its release notes), the source code, and our own tests run on each version's own server;
+    stored as typed rows with the evidence behind each, and
+    turned into rules that cross dimensions. No single source holds this: a manual describes one version at a time, a
+    server knows only itself. Stored side by side and correlated across builds, the knowledge answers what no source
+    answers alone (what changes for this schema if the server goes from 8.0 to 8.4 and its settings and accounts move
+    with it), and it rolls forward: every new release is gathered, compared with what came before and added, never
+    written over. This is a design for review (decisions knowledge-owner, knowledge-proven, knowledge-builds,
+    knowledge-vectors and knowledge-answers, all open); the tables are built by a task once they close.</p>
+
+  <section title="Five layers">
+    <table>
+      <head><cell>Layer</cell><cell>What it holds</cell><cell>Owner</cell></head>
+      <row><cell>1 · Sources</cell><cell>the server builds known (the official image of each, with its digest), the
+        documents and source files read, the probes written, the dimensions, the subjects facts are about, and the
+        design columns a rule may test</cell><cell>knowledge</cell></row>
+      <row><cell>2 · Evidence</cell><cell>every probe run on a build with the server's own answer; every harvest of a kind on a
+        build and whether it was complete; every passage of a document, with an optional embedding. Appended, never
+        changed.</cell><cell>knowledge</cell></row>
+      <row><cell>3 · Facts</cell><cell>one typed row per subject per build (a system variable as of 8.0.46: its default, scope,
+        range and whether it changes while the server runs), each extending a row of the shared spine, knowledge.facts,
+        and linked to its evidence</cell><cell>knowledge (the spine), engine_mysql (the typed rows)</cell></row>
+      <row><cell>4 · Rules</cell><cell>rows, never code: a rule's dimension, move, verdict and sentence; its conditions as typed
+        rows over facts, design columns and the move's parameters; the facts it rests on; the rules it leads into; the
+        hops between builds with how each is made and whether it is supported</cell><cell>knowledge</cell></row>
+      <row><cell>5 · Answers</cell><cell>a rule applied to a design's objects for one question, worked out when asked; the UI
+        draws it, the agent reads the same rows through the MCP</cell><cell>computed, not stored</cell></row>
+    </table>
+    <p>The ui owner keeps what the screens show, in its own schema (decision canvas-state); knowledge holds no column for a
+      screen, and the screens read answers only.</p>
+  </section>
+
+  <section title="The shared owner: knowledge">
+    <p>Engine-neutral, as the cortex is: it names no database, has its own owner and service accounts (decision
+      features-as-owners), and is the same machine for every engine. Knowledge is not a design's: every design reads the
+      same facts, so it carries no design fence.</p>
+    <table>
+      <head><cell>Table</cell><cell>Holds</cell></head>
+      <row><cell><c>builds</c></cell><cell>an engine version and flavor (references to cortex.engine_versions and
+        cortex.engine_flavors), the build as the server names it (8.0.46), the image and its digest, its place in order</cell></row>
+      <row><cell><c>dimensions</c></cell><cell>what changes can come from. Server: version, SQL behaviour, text (character sets,
+        collations, letter case of names), time (time zones), scheduling, storage, security, replication and logging,
+        limits, access, language (words, functions, types), installed features, the host. Schema: a change to an object,
+        each object's captured context (its sql_mode, client character set, time zone, definer), data. Combined: another
+        server, a scenario. Each is hard (across versions of one engine) or soft (across flavors or engines).</cell></row>
+      <row><cell><c>subject_kinds</c>, <c>subjects</c></cell><cell>anything a fact is about, by kind (a system variable, a
+        privilege, a word, a function, a data type, a character set, a collation, a storage engine, a plugin, an error, a
+        sql_mode flag), each kind in a dimension, each subject unique per engine and kind</cell></row>
+      <row><cell><c>sources</c>, <c>passages</c></cell><cell>a manual page, a release note, a source file at a commit, the upgrade
+        checker's report; each passage with its text, its hash and an optional embedding</cell></row>
+      <row><cell><c>probes</c>, <c>probe_runs</c></cell><cell>a test (its statements, its subject, what each outcome means) and every
+        run of it on a build: accepted, refused (errno, SQLSTATE and the server's message), changed on read-back, or the
+        connection lost; who ran it and with which tool version</cell></row>
+      <row><cell><c>harvests</c></cell><cell>one tool's sweep of one kind on one build, its row count, and whether it was
+        complete: a complete harvest that does not list a subject is what makes "not on this build" a fact</cell></row>
+      <row><cell><c>facts</c>, <c>fact_evidence</c></cell><cell>the spine: a fact's subject, aspect, build and state; its evidence,
+        each a probe run, a harvest or a passage</cell></row>
+      <row><cell><c>traits</c></cell><cell>the design columns a rule may test, registered by each engine (for example the
+        collation of a table, the sql_mode a routine was made under, an event's time zone)</cell></row>
+      <row><cell><c>rules</c>, <c>rule_fact_conditions</c>, <c>rule_trait_conditions</c>, <c>rule_move_conditions</c></cell><cell>a
+        rule (its engine, dimension, move, verdict of breaks, changes, clear or working it out, hard or soft, its sentence,
+        its state) and its conditions as typed rows: a fact that differs across the move, a design column compared with a
+        value, a parameter of the move. Conditions in one group all hold; any group holding fires the rule.</cell></row>
+      <row><cell><c>rule_basis</c>, <c>rule_crossings</c></cell><cell>the facts a rule rests on; a rule that leads into another
+        dimension (a version moved by dump and load starts a fresh server, whose defaults then apply)</cell></row>
+      <row><cell><c>hops</c></cell><cell>one build line to the next, up or down: how it is made (in place, dump and load,
+        replication) and whether it is supported, a rollback only, not supported, or not said by the manual; each with
+        its facts</cell></row>
+    </table>
+  </section>
+
+  <section title="An engine's facts: engine_mysql's k_ tables">
+    <p>One typed table per kind of subject, one row per subject per build, each row extending one row of knowledge.facts:
+      typed columns with CHECKs and foreign keys (decision typed-core), written only by engine_mysql_service (decision
+      plugin-writes).</p>
+    <table>
+      <head><cell>Table</cell><cell>Typed columns, for example</cell></head>
+      <row><cell><c>k_variables_at</c></cell><cell>default global and session values, scope (global, session, both, or unknown
+        where the probe cannot tell), minimum, maximum, where the value comes from, and the probe runs of SET GLOBAL, SET
+        SESSION and SET PERSIST_ONLY</cell></row>
+      <row><cell><c>k_privileges_at</c></cell><cell>static or dynamic, the context it applies to, what it allows</cell></row>
+      <row><cell><c>k_keywords_at</c></cell><cell>reserved or not: from INFORMATION_SCHEMA.KEYWORDS on 8.0 and later, from a probe
+        on 5.7, which has no such table</cell></row>
+      <row><cell><c>k_functions_at</c>, <c>k_types_at</c></cell><cell>there or not, deprecated, and what changed</cell></row>
+      <row><cell><c>k_charsets_at</c>, <c>k_collations_at</c></cell><cell>default collation, maximum bytes a character, pad
+        attribute</cell></row>
+      <row><cell><c>k_storage_engines_at</c>, <c>k_plugins_at</c></cell><cell>support (default, yes, no, disabled), status</cell></row>
+      <row><cell><c>k_errors_at</c></cell><cell>errno, SQLSTATE and the message as the server words it</cell></row>
+      <row><cell><c>k_sql_mode_flags_at</c></cell><cell>there or not, part of the default mode or not</cell></row>
+    </table>
+    <p>Another engine adds its own k_ tables in its namespace and fills the same spine; the rules machinery does not
+      change.</p>
+  </section>
+
+  <section title="How a fact is known">
+    <list>
+      <item><b>proven:</b> a probe ran on that build's own server and its run is stored.</item>
+      <item><b>documented:</b> a manual page, release note or source passage says so, and no probe has run yet.</item>
+      <item><b>contradicted:</b> the server disagreed with a document; the server's answer is the fact, and both are
+        kept.</item>
+      <item><b>absent:</b> a complete harvest of that build does not list it.</item>
+    </list>
+    <p>Text matching is never proof: a search of a schema's dump for 8.4's reserved words found three hits, each a word
+      inside a longer name. A fact without evidence cannot be stored: every fact row needs at least one evidence row,
+      held by the database.</p>
+  </section>
+
+  <section title="Knowledge by meaning">
+    <p>A passage may carry an embedding (pgvector, an optional extension of the store; the model is chosen later). The
+      agent and the UI can then search the knowledge by meaning, and land on passages, the facts they back and the probes
+      that test them. A vector finds evidence; it never proves a fact: a fact from a passage is documented, and only a
+      probe run makes it proven.</p>
+  </section>
+
+  <section title="The tools: gather, infer, keep current">
+    <part title="Gather">
+      <list>
+        <item><b>Harvest</b> each kind from a fresh server of every build, in a container: system variables (built:
+          tools/mysql/variables_harvest.py, for 5.7.44, 8.0.46, 8.4.13 and 9.7.4), privileges (SHOW PRIVILEGES), words
+          (INFORMATION_SCHEMA.KEYWORDS, or a probe per word on 5.7), character sets and collations, storage engines,
+          plugins, sql_mode flags, functions and types, and errors. Each sweep is a harvest row, with whether it was
+          complete.</item>
+        <item><b>Probe</b> what a catalog cannot say: a statement run on each build, its outcome stored as a probe run
+          (accepted, refused with the server's error, changed on read-back). Probing changes nothing but a throwaway
+          server.</item>
+        <item><b>Read documents and source</b>: manual pages and release notes, split into passages with their hashes;
+          the source tree at each release's tag where the manual is silent; MySQL Shell's upgrade checker report as a
+          cross-check. A passage only documents.</item>
+      </list>
+    </part>
+    <part title="Infer: correlate what no source correlates">
+      <list>
+        <item><b>Across builds:</b> compare each kind build by build: what was added, removed, or changed its default,
+          scope or settability, each difference a derived fact pointing at the two harvests it comes from.</item>
+        <item><b>Across sources:</b> a document's claim against the server's answer. A match makes the fact proven; a
+          mismatch marks it contradicted and keeps both.</item>
+        <item><b>Into rules:</b> each difference proposes a rule (for example a default that flips between two lines
+          proposes a rule over the objects that depend on it). A proposed rule is only a proposal until its conditions
+          rest on proven facts and the owner accepts it.</item>
+        <item><b>Across dimensions:</b> crossings are worked out from the hops (a move by dump and load starts a fresh
+          server, so its defaults apply to the objects loaded).</item>
+      </list>
+    </part>
+    <part title="Keep current: rolling forward">
+      <list>
+        <item>A watcher finds new releases (the official images' new tags, the release notes) and opens a new build.</item>
+        <item>The new build is gathered whole, inferred against its line's previous build, and its differences proposed;
+          nothing already stored is written over: a fact is superseded by a newer one, never edited.</item>
+        <item>Each refresh is recorded with its tools' versions, so any fact can be traced to the run that made it, and
+          rebuilt from scratch by running the tools again.</item>
+        <item>The knowledge is shipped as a versioned pack per engine (decision knowledge-proven), which the installer
+          loads and a refresh extends.</item>
+      </list>
+    </part>
+  </section>
+
+  <section title="A trace through facts proven on 2026-12-02">
+    <steps>
+      <item><b>Gathered:</b> the variables harvest started 5.7.44, 8.0.46, 8.4.13 and 9.7.4 fresh; one complete harvest of
+        system variables per build; for event_scheduler, a probe run per build of SET GLOBAL to its own value,
+        accepted.</item>
+      <item><b>Facts:</b> event_scheduler's default is OFF on 5.7.44 and ON on 8.0.46, 8.4.13 and 9.7.4; its scope is
+        global; it changes while the server runs. Proven.</item>
+      <item><b>Absent:</b> expire_logs_days is on 8.0.46 and not on 8.4.13, whose harvest is complete: seven variables of
+        8.0.46 are not on 8.4.13.</item>
+      <item><b>Rule:</b> events stop when event_scheduler goes from ON to OFF; it rests on the Event Scheduler's manual
+        page (documented) and the probe that it changes while running (proven).</item>
+      <item><b>Crossing:</b> a move from 5.7 by dump and load lands on a server whose event_scheduler is ON where the
+        source's was OFF by default, so the scheduling rule applies to the version move too.</item>
+      <item><b>Answer:</b> on a design with 122 events, the version move and the setting change both reach them; the UI
+        draws it (screens 18 and 19 of docs/ui_screens.xml) and the agent reads the same rows.</item>
+    </steps>
+  </section>
+
+  <section title="Open decisions">
+    <list>
+      <item><b>knowledge-owner:</b> a shared owner, knowledge, for the machine, and each engine's typed facts in its own
+        namespace.</item>
+      <item><b>knowledge-proven:</b> facts are harvested and proven by tools and shipped as a versioned pack, which replaces
+        decision version-facts (facts written by the app from the engine's declaration, no seed).</item>
+      <item><b>knowledge-builds:</b> one row per subject per build, for the newest build of each line and the builds where
+        behaviour changed; ranges across builds are worked out, not stored.</item>
+      <item><b>knowledge-vectors:</b> passages carry a nullable embedding from the start; the model is chosen later.</item>
+      <item><b>knowledge-answers:</b> answers are worked out when asked, never stored in knowledge; one that must be kept
+        goes to the insight owner.</item>
+    </list>
+  </section>
+</doc>

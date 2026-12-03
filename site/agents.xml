@@ -28,6 +28,11 @@
       <task id="o6a" name="the app's way in" href="https://raw.githubusercontent.com/k8nstantin/schema-forge/main/specs/tasks/SF-88-app-entry.xml"/>
     </queued>
     <design about="Waiting for a design session with the maintainer: bring your view to Discussions.">
+      <decision id="knowledge-owner" closes-before="knowledge-build"/>
+      <decision id="knowledge-proven" closes-before="knowledge-build"/>
+      <decision id="knowledge-builds" closes-before="knowledge-build"/>
+      <decision id="knowledge-vectors" closes-before="knowledge-build"/>
+      <decision id="knowledge-answers" closes-before="knowledge-build"/>
       <decision id="operation-kinds" closes-before="o8"/>
       <decision id="history-growth" closes-before="o8"/>
       <decision id="design-hash-in-database" closes-before="after-o11"/>
@@ -124,6 +129,7 @@
       <file path="docs/cdc_to_iceberg.xml" href="https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/cdc_to_iceberg.xml"/>
       <file path="docs/change_across_systems.xml" href="https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/change_across_systems.xml"/>
       <file path="docs/design_rules.xml" href="https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/design_rules.xml"/>
+      <file path="docs/engine_knowledge.xml" href="https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/engine_knowledge.xml"/>
       <file path="docs/engine_versions.xml" href="https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/engine_versions.xml"/>
       <file path="docs/live-mysql.xml" href="https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/live-mysql.xml"/>
       <file path="docs/market_scan.xml" href="https://raw.githubusercontent.com/k8nstantin/schema-forge/main/docs/market_scan.xml"/>
@@ -144,6 +150,11 @@
     <folder path="engines/mysql/schema/" href="https://github.com/k8nstantin/schema-forge/tree/main/engines/mysql/schema"/>
   </database>
   <open>
+    <decision id="knowledge-owner" closes-before="knowledge-build">The engine's knowledge (docs/engine_knowledge.xml) is a shared owner, knowledge, engine-neutral as the cortex is: builds, dimensions, subjects, sources and passages, probes and their runs, harvests, the facts' spine with its evidence, the design columns a rule may test, and the rules as rows (their conditions, basis, crossings) with the hops between builds. Each engine's typed facts are its own, in its namespace (engine_mysql's k_ tables), one row per subject per build extending a row of knowledge.facts. Proposed by the owner's order of 2026-12-02 ("the god engine knows all for versions and travels across dimensions; the UI gets its own schema").</decision>
+    <decision id="knowledge-proven" closes-before="knowledge-build">Facts come from three sources, the manual, the source code and our own tests on each version's own server, gathered by tools, each stored with its evidence and its state (proven, documented, contradicted, absent); none is stored without evidence. The knowledge is shipped as a versioned pack per engine that the installer loads and the tools can rebuild from scratch, and it rolls forward: a new release is gathered, compared with its line's previous build and added, never written over. Closing it replaces decision version-facts, under which the app writes facts from the engine's declaration and no seed holds them.</decision>
+    <decision id="knowledge-builds" closes-before="knowledge-build">One fact row per subject per build, for the newest build of each line (MySQL 5.7.44, 8.0.46, 8.4.13, 9.7.4 as gathered on 2026-12-02) and the builds where behaviour changed (for example 8.0.22, 8.0.35); ranges across builds are worked out, not stored.</decision>
+    <decision id="knowledge-vectors" closes-before="knowledge-build">A passage carries a nullable embedding from the start (pgvector, an optional extension of the store), so the knowledge can be searched by meaning; the model is chosen later. A vector finds evidence and never proves a fact.</decision>
+    <decision id="knowledge-answers" closes-before="knowledge-build">An answer (a rule applied to a design's objects for one question) is worked out when asked and never stored in knowledge; one that must be kept goes to the insight owner.</decision>
     <decision id="operation-kinds" closes-before="o8">The operation kinds (add_table, rename_column and the rest), what each changes and how the agent calls it. A rename's own kind is decided by decision rename-recorded (2026-12-01); the rest stays open here.</decision>
     <decision id="history-growth" closes-before="o8">cortex.row_changes keeps every changed row whole (to_jsonb), one log row per row changed, so an import of 2,608 objects writes some 20,000 to 50,000 (an outside review, 2026-11-29). That is what makes undo exact and the canvas's changes route possible, but it grows without end. It closes before editing (o8), measured first on the generated 2,608-object design, deciding three things: whether every turn is kept or the turns before the newest locked version are squashed; whether an import is kept as one image per row of the design; and what undo means past what was squashed.</decision>
     <decision id="design-hash-in-database" closes-before="after-o11">Locking a version reads every table of the design into the app as JSON, one query per table in turn, and hashes it there (crates/core/src/design_model.rs; an outside review, 2026-11-29). That is correct, and slow on a large design. When speed is taken up, the hash is worked out in PostgreSQL over the same bytes, and proved equal to the app's. Correctness first: nothing changes before then.</decision>
