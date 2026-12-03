@@ -95,6 +95,13 @@ def main():
         raise SystemExit(f"FAIL  the store is PostgreSQL 18; this server is {version}: nothing changed")
     if superuser != "true":
         raise SystemExit(f"FAIL  {USER} is not a superuser: the install makes roles and acts as each namespace's owner: nothing changed")
+    # every extension a plugin's card names (knowledge's vector, pgvector) must be on the server before anything changes:
+    # plugging makes it, and a plug that stopped at it would leave its roles behind
+    needed = sorted({x for f in plugin_folders() for x in package(f)[0].get("extensions", [])})
+    available = set(db.sql("SELECT coalesce(string_agg(name, ' '), '') FROM pg_available_extensions;", db="postgres")[1].split())
+    if set(needed) - available:
+        raise SystemExit(f"FAIL  this server lacks the extensions {', '.join(sorted(set(needed) - available))} the schema needs "
+                         f"(pgvector for vector: brew install pgvector, then restart the server): nothing changed")
     roles = db.sql(f"SELECT coalesce(string_agg(rolname, ' ' ORDER BY rolname), '') FROM pg_roles WHERE {MADE};", db="postgres")[1].split()
     there = db.sql("SELECT count(*) FROM pg_database WHERE datname = 'schema_forge';", db="postgres")[1].strip() == "1"
     if "--upgrade" in ARGS:
