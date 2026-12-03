@@ -87,7 +87,7 @@ PLACES = {"data_directory", "config_file", "hba_file", "ident_file", "external_p
 
 # the server: its version, every parameter, every database, every role, how it sorts; one line each, "section|key|value"
 SERVER_SQL = r"""
-SELECT 'version|server|' || current_setting('server_version')
+SELECT 'version|server|' || current_setting('server_version_num')
 UNION ALL SELECT 'platform|version()|' || version()
 UNION ALL SELECT 'setting|' || name || '|' || coalesce(setting, '') FROM pg_settings
 UNION ALL SELECT 'setting-context|' || name || '|' || context FROM pg_settings
@@ -275,7 +275,7 @@ def compare(a, b, a_name, b_name, fresh=False):
     return differ + dump, named
 
 
-LOCALE_KEYS = ("collate", "ctype", "locale")
+LOCALE_KEYS = ("provider", "collate", "ctype", "locale")
 
 
 def _fields(line):
@@ -319,17 +319,29 @@ def wait_ready(name, boot):
     raise SystemExit(f"FAIL  container {name} did not become ready")
 
 
-def initdb_args(fp):
-    """initdb's arguments for a server made as the store's: its encoding and locale. A libc locale's name may sort by
-    other rules on Linux than on the store's macOS, so a libc store is made with C; the sorting compared after decides."""
+def initdb_candidates(fp):
+    """initdb's arguments a server made as the store's may take, in the order they are tried: its encoding, and the
+    locales that may sort as the store's does. macOS's libc sorts a language's locale (en_US.UTF-8) as ICU's collation
+    of that language does, which Linux's libc does not (tools/local/server_match_check.py's step 4 shows them side by
+    side), so a libc store other than C tries ICU's for its language first (the libc name kept), then the libc name
+    itself, then C; the copy keeps the first whose server sorts the probe exactly as the store does."""
     t = dict(kv.split("=", 1) for kv in fp[("database", "template1")].split(" "))
+    enc = f"--encoding={t['encoding']}"
     if t["provider"] == "b":
-        loc = f"--locale-provider=builtin --builtin-locale={t['locale']} --locale=C"
-    elif t["provider"] == "i":
-        loc = f"--locale-provider=icu --icu-locale={t['locale']} --locale=C"
-    else:
-        loc = "--locale=C"
-    return f"--encoding={t['encoding']} {loc}"
+        return [f"{enc} --locale-provider=builtin --builtin-locale={t['locale']} --locale=C"]
+    if t["provider"] == "i":
+        return [f"{enc} --locale-provider=icu --icu-locale={t['locale']} --locale=C"]
+    if t["collate"] in ("C", "POSIX"):
+        return [f"{enc} --locale=C"]
+    language = t["collate"].split(".")[0].replace("_", "-")
+    return [f"{enc} --locale-provider=icu --icu-locale={language} --locale={t['collate']}", f"{enc} --locale={t['collate']}", f"{enc} --locale=C"]
+
+
+def sorts_in(name, boot):
+    """How a container's server sorts the probe, under its own default collation."""
+    q = ("SELECT string_agg(s, ' ' ORDER BY s) FROM (VALUES ('=U/a'), ('a=UC/a'), ('_x'), ('X'), ('x'), ('a_b'), ('ab'), ('a-c'), ('B'), ('é'), ('e'), "
+         "('1'), ('Z'), ('z')) v(s);")
+    return docker("exec", "-i", name, "psql", "-X", "-At", "-U", boot, "-d", "postgres", stdin=q).stdout.strip()
 
 
 def copy(source, which, state):
@@ -345,13 +357,22 @@ def copy(source, which, state):
             r = run(cmd, source)
             if r.returncode:
                 raise SystemExit(f"FAIL  copying {what} from {source['name']}: {r.stderr.strip()[:400]}: nothing changed")
-        docker("rm", "-f", "-v", name)
         boot_pw = secrets.token_urlsafe(24)
-        r = docker("run", "-d", "--name", name, "-p", f"127.0.0.1:{port}:5432", "-e", f"POSTGRES_USER={boot}", "-e", f"POSTGRES_PASSWORD={boot_pw}",
-                   "-e", "POSTGRES_DB=postgres", "-e", f"POSTGRES_INITDB_ARGS={initdb_args(fp)}", IMAGE)
-        if r.returncode:
-            raise SystemExit(f"FAIL  docker run {name}: {r.stderr.strip()}")
-        wait_ready(name, boot)
+        want, tried = fp.get(("sorts", "text")), []
+        for args in initdb_candidates(fp):
+            docker("rm", "-f", "-v", name)
+            r = docker("run", "-d", "--name", name, "-p", f"127.0.0.1:{port}:5432", "-e", f"POSTGRES_USER={boot}", "-e", f"POSTGRES_PASSWORD={boot_pw}",
+                       "-e", "POSTGRES_DB=postgres", "-e", f"POSTGRES_INITDB_ARGS={args}", IMAGE)
+            if r.returncode:
+                raise SystemExit(f"FAIL  docker run {name}: {r.stderr.strip()}")
+            wait_ready(name, boot)
+            got = sorts_in(name, boot)
+            tried.append(f"{args}: {got}")
+            if got == want:
+                say(f"  the server made with {args}: it sorts as {source['name']} does ({got})")
+                break
+        else:
+            raise SystemExit(f"FAIL  no locale the image has sorts as {source['name']} does ({want}); tried: " + "; ".join(tried))
         # the roles made in the order the source made them; the bootstrap superuser's own line last, since it may close
         # its login (the steps after it sign in as dba)
         order = fp[("role-order", "made")].split(",")
@@ -365,7 +386,9 @@ def copy(source, which, state):
             raise SystemExit(f"FAIL  making the roles in {name}: {out.stderr.strip()[:400]}")
         dba_pw = secrets.token_urlsafe(24)
         sql_dba = lambda sql, db="postgres": docker("exec", "-i", name, "psql", "-X", "-U", "dba", "-d", db, "-q", "-v", "ON_ERROR_STOP=1", stdin=sql)
-        out = sql_dba("\n".join(own) + f"\nALTER ROLE dba PASSWORD '{dba_pw}';\n")
+        # the bootstrap superuser with no password where the source's has none (the image gives it one to start)
+        boot_none = f"\nALTER ROLE \"{boot}\" PASSWORD NULL;" if fp.get(("password", boot)) == "-" else ""
+        out = sql_dba("\n".join(own) + boot_none + f"\nALTER ROLE dba PASSWORD '{dba_pw}';\n")
         if out.returncode:
             raise SystemExit(f"FAIL  the bootstrap superuser's and dba's settings in {name}: {out.stderr.strip()[:400]}")
         # schema_forge made with the server's own locale (the dump names the source's by its own name), then restored
@@ -380,6 +403,13 @@ def copy(source, which, state):
         out = sql_dba(made[0])
         if out.returncode:
             raise SystemExit(f"FAIL  restoring schema_forge into {name}: {out.stderr.strip()[:400]}")
+        # the default databases owned as the source's are (the owner's are dba's, the image's its superuser's)
+        for (section, db), line in fp.items():
+            if section == "database" and db in ("postgres", "template0", "template1"):
+                owner = dict(kv.split("=", 1) for kv in line.split(" ") if "=" in kv)["owner"]
+                out = sql_dba(f'ALTER DATABASE {db} OWNER TO "{owner}";')
+                if out.returncode:
+                    raise SystemExit(f"FAIL  the owner of database {db} in {name}: {out.stderr.strip()[:300]}")
         # every database's grants as the source holds them, in their order
         for (section, db), acl in fp.items():
             if section == "database-acl" and db in ("postgres", "template1", "template0", "schema_forge"):
@@ -524,9 +554,10 @@ BARE_DATABASES = {"postgres", "template0", "template1"}
 
 
 def erase(server):
-    """Everything the server holds beyond what initdb made, erased: schema_forge, and every role but the server's own
-    superuser (oid 10) and dba, what each owns or was granted going with it; the default databases' grants put back as
-    initdb makes them. A database the server holds beyond those is never dropped: erase stops naming it."""
+    """What the deployment owns, erased: schema_forge, and every role but the server's own superuser (oid 10) and dba,
+    what each owns or was granted going with it. The server's default databases (postgres, template0, template1) are
+    never touched: they are the server's, as its install made them. A database the server holds beyond those is never
+    dropped: erase stops naming it."""
     other = [d for d in psql(server, "SELECT datname FROM pg_database ORDER BY 1;", db="postgres").split() if d not in BARE_DATABASES | {"schema_forge"}]
     if other:
         raise SystemExit(f"FAIL  {server['name']} holds databases this deployment does not own ({', '.join(other)}): nothing erased; move them off this server first")
@@ -536,14 +567,12 @@ def erase(server):
         for d in ("postgres", "template1"):
             psql(server, f'DROP OWNED BY "{r}" CASCADE;', db=d)
         psql(server, f'DROP ROLE "{r}";', db="postgres")
-    # initdb leaves a database's grants unset (NULL: PUBLIC may connect and make temporary tables), so they are unset
-    psql(server, "UPDATE pg_database SET datacl = NULL WHERE datname IN ('postgres', 'template1');", db="postgres")
-    say(f"  erased: schema_forge and {len(roles)} roles ({', '.join(roles) or 'none'}); the default databases' grants as initdb makes them")
+    say(f"  erased: schema_forge and {len(roles)} roles ({', '.join(roles) or 'none'}); the default databases untouched")
 
 
 def verify_bare(server):
-    """The server as initdb made it, plus dba: its own superuser and dba the only roles, postgres, template0 and
-    template1 the only databases; each listed in the log."""
+    """Nothing of the deployment's left: the server's own superuser and dba the only roles, its default databases the
+    only databases (as its install made them, never touched); each listed in the log."""
     roles = psql(server, "SELECT string_agg(rolname, ' ' ORDER BY oid) FROM pg_roles WHERE rolname !~ '^pg_';", db="postgres").split()
     boot = psql(server, "SELECT rolname FROM pg_authid WHERE oid = 10;", db="postgres").strip()
     dbs = set(psql(server, "SELECT datname FROM pg_database;", db="postgres").split())

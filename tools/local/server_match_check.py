@@ -103,6 +103,36 @@ def try_settings(image, settings):
         docker("rm", "-f", "-v", name)
 
 
+# the strings every comparison sorts to prove two servers sort alike (tools/local/schema_update.py SERVER_SQL)
+PROBE = ("=U/a", "a=UC/a", "_x", "X", "x", "a_b", "ab", "a-c", "B", "é", "e", "1", "Z", "z")
+# the collations a copy's server can be made with, as initdb arguments and the collation that names each in SQL
+CANDIDATES = [("icu en-US", "--locale-provider=icu --icu-locale=en-US --locale=en_US.UTF-8", "en-US-x-icu"),
+              ("libc en_US.UTF-8", "--locale=en_US.UTF-8", "en_US.utf8"), ("libc C", "--locale=C", "C")]
+
+
+def sortings(image):
+    """{candidate: the probe sorted under it}, on one container of the image."""
+    name = f"sf-server-sorts-{os.getpid()}"
+    docker("run", "-d", "--name", name, "-e", f"POSTGRES_PASSWORD={secrets.token_urlsafe(16)}", image)
+    try:
+        for _ in range(480):
+            logs = docker("logs", name)
+            if "PostgreSQL init process complete" in logs.stdout + logs.stderr and \
+                    docker("exec", name, "psql", "-U", "postgres", "-Atc", "SELECT 1").stdout.strip() == "1":
+                break
+            time.sleep(0.25)
+        values = ", ".join(f"('{s}')" for s in PROBE)
+        out = {"initdb's default databases": docker("exec", "-i", name, "psql", "-U", "postgres", "-At", stdin=
+               "SELECT string_agg(datname || ' owned by ' || datdba::regrole::text || ', grants ' || coalesce(datacl::text, 'unset'), '; ' ORDER BY datname) "
+               "FROM pg_database WHERE datname IN ('postgres', 'template0', 'template1');").stdout.strip()}
+        for label, _, coll in CANDIDATES:
+            q = f"SELECT string_agg(s, ' ' ORDER BY s COLLATE \"{coll}\") FROM (VALUES {values}) v(s);"
+            out[label] = docker("exec", "-i", name, "psql", "-U", "postgres", "-At", stdin=q).stdout.strip()
+        return out
+    finally:
+        docker("rm", "-f", "-v", name)
+
+
 def same_value(local, shown):
     """A setting's local text against the server's SHOW, alike when they name one value (128MB and 128MB, iso, mdy
     and ISO, MDY)."""
@@ -137,6 +167,8 @@ def main():
         print(f"  {'pass' if ok else 'FAIL'}  3. {k} = {settings[k]}: {'taken, the container reads ' + shown if taken else 'refused: ' + shown}")
         if not ok:
             bad.append(f"setting {k}")
+    for label, line in sortings(image).items():
+        print(f"     4. the probe sorted by the image under {label}: {line}")
     print(f"{'pass' if not bad else 'FAIL'}  the container's server can be made the local one's: {len(bad)} findings")
     return 1 if bad else 0
 

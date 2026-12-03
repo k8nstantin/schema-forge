@@ -10,7 +10,7 @@ tools tested.
   3. loads the source (tools/sf/source_loader.py): the roles, each service account with a strong random password
      written only to the accounts file (mode 600), never printed; the server's changes; the database; every file of
      schema/schema_load_order.txt, in one transaction
-  4. checks it: each service account signs in to schema_forge and reaches no other database; pg_dump --schema-only of
+  4. checks it: each service account signs in to schema_forge (the server's default databases are never touched); pg_dump --schema-only of
      the installed database equals schema/dump/schema_forge.sql, and every object equals
      schema/dump/schema_forge_inventory.tsv, both written from a fresh install of the same source
      (tools/local/installed_schema_lock.py)
@@ -135,10 +135,9 @@ def finish(db, secrets_out):
     bad = []
     for r, pw in secrets_out.items():
         ok = db.sql("SELECT current_user;", user=r, password=pw, check=False)[0] == 0
-        reach = [d for d in ("postgres", "template1") if db.sql("SELECT 1;", db=d, user=r, password=pw, check=False)[0] == 0]
-        print(f"  {'pass' if ok and not reach else 'FAIL'}  {r} signs in to schema_forge{'' if not reach else ' and reaches ' + ', '.join(reach)}")
-        if not ok or reach:
-            bad.append(f"{r}: signs in {ok}, reaches {reach}")
+        print(f"  {'pass' if ok else 'FAIL'}  {r} signs in to schema_forge")
+        if not ok:
+            bad.append(f"{r}: does not sign in")
     from installed_schema_lock import KEPT, compare, compare_objects  # noqa: E402
     from sf import store_inventory as inventory  # noqa: E402
     diff = compare(db.dump())

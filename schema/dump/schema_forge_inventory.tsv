@@ -3356,8 +3356,6 @@ constraint	ui.category_members.category_members_id_not_null	type n | definition 
 constraint	ui.category_members.category_members_object_not_null	type n | definition NOT NULL object | deferrable false | deferred false | validated true | comment -
 constraint	ui.category_members.category_members_pkey	type p | definition PRIMARY KEY (id) | deferrable false | deferred false | validated true | comment -
 database	schema_forge	owner cortex_owner | encoding UTF8 | acl cortex_agent=c/cortex_owner,cortex_owner=CTc/cortex_owner,cortex_reader=c/cortex_owner,cortex_service=c/cortex_owner,engine_mysql_service=c/cortex_owner,insight_service=c/cortex_owner,knowledge_service=c/cortex_owner,ui_service=c/cortex_owner | settings -
-database-access	postgres	public may connect false
-database-access	template1	public may connect false
 extension	plpgsql	version 1.0 | schema pg_catalog
 extension	vector	version 0.8.7 | schema extensions
 function	cortex.attach_history(ns text, tabs text[])	owner cortex_owner | acl cortex_owner=X/cortex_owner,engine_mysql_owner=X/cortex_owner,insight_owner=X/cortex_owner,knowledge_owner=X/cortex_owner,ui_owner=X/cortex_owner | definition 87d0d16e13fe09d60d0fe7a179ad3389d56203ae85462d48056684404938b8d9 | comment puts cortex.log_row on every table named, so every change of their rows is logged

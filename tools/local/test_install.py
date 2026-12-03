@@ -50,7 +50,9 @@ def started(name):
 
 def main():
     name, port, password = f"sf-install-{os.getpid()}", free_port(), secrets.token_urlsafe(24)
-    # a server that sorts text by byte, as the owner's desktop store does, while the lock is built on one that sorts by
+    # a server whose sorting differs from the lock's (the lock is built on the Linux image's en_US.utf8; this one sorts
+    # by byte, and the owner's macOS store as ICU's en-US does): the comparison sorts in byte order itself (COLLATE "C"),
+    # so every server reads alike; this one proves it on a server that sorts otherwise than the lock's, while the lock is built on one that sorts by
     # language (the Linux image's en_US.utf8): every comparison must read the same on both
     r = docker("run", "-d", "--name", name, "-p", f"127.0.0.1:{port}:5432", "-e", f"POSTGRES_PASSWORD={password}",
                "-e", "POSTGRES_INITDB_ARGS=--locale=C --encoding=UTF8", IMAGE)

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The proof of tools/local/schema_update.py, the schema deployment, on containers alone: a store standing in for the
 owner's local one (its bootstrap superuser named calexander, a postgres role that cannot sign in, a superuser dba, a
-server that sorts by byte, a parameter changed from its default, as the owner's), installed by an earlier release
+server on a language's libc locale, its default databases owned by dba, its own superuser with no password, a parameter
+changed from its default, an extension the image does not package, as the owner's), installed by an earlier release
 (94f8517 by default) and holding a design kept as seed; then the whole circle as the owner and Claude run it:
   1. the owner's first run: the local store copied into before, proved identical; nothing deployed
   2. the circle, --circles times (3 by default): --test (before copied into tested, deployed to: the seed dumped,
@@ -60,7 +61,7 @@ def main():
 
     docker("rm", "-f", "-v", name)
     r = docker("run", "-d", "--name", name, "-p", f"127.0.0.1:{port}:5432", "-e", "POSTGRES_USER=calexander", "-e", f"POSTGRES_PASSWORD={boot_pw}",
-               "-e", "POSTGRES_DB=postgres", "-e", "POSTGRES_INITDB_ARGS=--locale=C --encoding=UTF8", IMAGE)
+               "-e", "POSTGRES_DB=postgres", "-e", "POSTGRES_INITDB_ARGS=--locale=en_US.UTF-8 --encoding=UTF8", IMAGE)
     if r.returncode:
         raise SystemExit(f"docker run: {r.stderr.strip()}")
     with tempfile.TemporaryDirectory() as tmp:
@@ -71,7 +72,10 @@ def main():
                 time.sleep(0.25)
             time.sleep(1)
             docker("exec", "-i", name, "psql", "-U", "calexander", "-d", "postgres", "-v", "ON_ERROR_STOP=1",
-                   stdin=f"CREATE ROLE postgres NOLOGIN; CREATE ROLE dba SUPERUSER LOGIN PASSWORD '{dba_pw}'; ALTER SYSTEM SET work_mem = '8MB';")
+                   stdin=f"CREATE ROLE postgres NOLOGIN; CREATE ROLE dba SUPERUSER LOGIN PASSWORD '{dba_pw}'; ALTER SYSTEM SET work_mem = '8MB';"
+                         # as the owner's store: the default databases owned by dba, the server's own superuser with no password
+                         "ALTER DATABASE postgres OWNER TO dba; ALTER DATABASE template0 OWNER TO dba; ALTER DATABASE template1 OWNER TO dba;"
+                         "ALTER ROLE calexander PASSWORD NULL;")
             # an extension the image does not package, as the owner's Homebrew holds ten (plperl, pltcl and theirs): the
             # copies must name it, never fail on it
             sharedir = docker("exec", name, "pg_config", "--sharedir").stdout.strip()

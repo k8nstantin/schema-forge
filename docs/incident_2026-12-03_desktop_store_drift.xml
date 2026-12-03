@@ -46,10 +46,12 @@
         and wrote READY.</item>
       <item><b>The third failure:</b> one object, the extensions schema's grants, =U/cortex_owner first on the store,
         cortex_owner=UC/cortex_owner first in the repository. The object list sorted each grant list by the database's
-        collation: the owner's server sorts by byte, the Linux image of the copy and of CI by language. The copy was
-        restored onto a Linux server with Linux's rules, so it could not show the failure; and it was 4.5 hours old.
-        PR #205 makes the object list sort by byte on every server; test_install runs on a byte-order server and failed
-        on it first.</item>
+        collation: the owner's macOS server sorts its en_US.UTF-8 as ICU's en-US does (punctuation, digits, then
+        letters), the Linux image of the copy and of CI by glibc's rules. The copy was restored onto a Linux server with
+        Linux's rules, so it could not show the failure; and it was 4.5 hours old. PR #205 makes the object list sort
+        by byte itself (COLLATE "C"), so it reads alike on every server; test_install runs on a server that sorts
+        otherwise than the lock's and failed on it first. Claude first said the owner's server sorts by byte; the
+        owner's first copy run (2026-12-03, after #206) showed it sorts as ICU's en-US, and #207 makes copies with it.</item>
       <item><b>The owner stopped the next tool</b> Claude began on top of the upgrade path: a deployment drops everything
         and recreates from the source; the source holds the latest version only, with no migrations; the only data
         kept is an identified seed, and only for the time of the deployment.</item>
@@ -92,7 +94,7 @@
 
   <section title="Corrective actions">
     <steps>
-      <item><b>Done, waiting for the owner's merge:</b> PR #205, the object list sorts by byte (COLLATE "C") on every
+      <item><b>Done, waiting for the owner's merge:</b> PR #205, the object list sorts in byte order itself (COLLATE "C") on every
         server; test_install runs on a byte-order UTF8 server.</item>
       <item><b>The source cleaned:</b> each plugin's schema defined as it is now, a file per table and a file per
         object; every migration folded in and deleted, with the six old ui tables, schema/ui/seeds/feature.sql,

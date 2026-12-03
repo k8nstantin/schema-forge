@@ -1,6 +1,6 @@
 """The schema's source loaded into a server, the same for the installer and every container proof: the roles
-(schema/schema_forge_roles.sql, each service account given the password the caller makes), what the install changes outside
-schema_forge (schema/server_changes.sql), the database schema_forge (schema/schema_forge_database.sql), then every file schema/schema_load_order.txt
+(schema/schema_forge_roles.sql, each service account given the password the caller makes), the database schema_forge
+(schema/schema_forge_database.sql), then every file schema/schema_load_order.txt
 lists, in one transaction, in PostgreSQL's own phases across all of them, so a file is edited alone and never its
 neighbours or the manifest: schemas and extensions; functions; tables; the rows the install writes; keys and indexes;
 foreign keys; triggers, row security and policies; grants. No plug steps, no versions: the source is the schema as it
@@ -36,10 +36,6 @@ def roles_sql(passwords=None):
     with none)."""
     text = open(os.path.join(SCHEMA, "schema_forge_roles.sql"), encoding="utf-8").read()
     return text + "".join(f"ALTER ROLE {r} PASSWORD '{p}';\n" for r, p in (passwords or {}).items())
-
-
-def server_sql():
-    return open(os.path.join(SCHEMA, "server_changes.sql"), encoding="utf-8").read()
 
 
 def parts(path):
@@ -117,10 +113,9 @@ def schema_sql():
 
 
 def install_all(store, passwords=None):
-    """The whole schema_forge into a server whose superuser runs store.sql: roles, server, database, schema. passwords
+    """The whole schema_forge into a server whose superuser runs store.sql: roles, database, schema; nothing else of the server (its default databases never touched). passwords
     maps a service account to its password (a real install); without, they sign in with none (a container proof)."""
     store.sql(roles_sql(passwords), db="postgres")
-    store.sql(server_sql(), db="postgres")
     store.sql(database_sql(), db="postgres")
     store.sql(schema_sql())
     return [r for r, _ in roles()]

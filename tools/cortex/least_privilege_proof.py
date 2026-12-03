@@ -2,7 +2,7 @@
 """Least privilege, read from the catalog and tried through the accounts themselves, on the cortex with two engines
 plugged in:
 
-  every account   LOGIN alone (the owner not even that), a member of no role, connects to schema_forge alone, makes no
+  every account   LOGIN alone (the owner not even that), a member of no role, connects to schema_forge, makes no
                   temporary table, creates, alters or drops nothing, reads no password, touches no server file
   every table     exactly the privileges the policy gives each account (below), no more, no less
   every function  executed only where the policy says (undo by the app and the agent, the fence's check by all)
@@ -133,8 +133,10 @@ def main():
         names = store.value(f"SELECT count(*) FROM pg_roles WHERE rolname IN ('{roles}')")
         check(names == str(len(ACCOUNTS + OWNERS)), f"every namespace's roles named after it: <namespace>_owner and <namespace>_service ({names} of {len(ACCOUNTS + OWNERS)})")
         for a in ACCOUNTS:
-            dbs = store.value(f"SELECT string_agg(datname, ' ' ORDER BY datname) FROM pg_database WHERE datallowconn AND has_database_privilege('{a}', datname, 'CONNECT')")
-            check(dbs == "schema_forge", f"{a} connects to schema_forge alone ({dbs})")
+            # the server's default databases are never touched: a service account reaches them as PUBLIC does, by
+            # PostgreSQL's own defaults; schema_forge it reaches by its own grant
+            sf = store.value(f"SELECT has_database_privilege('{a}', 'schema_forge', 'CONNECT')")
+            check(sf == "t", f"{a} connects to schema_forge ({sf})")
             temp = store.value(f"SELECT has_database_privilege('{a}', 'schema_forge', 'TEMPORARY')")
             check(temp == "f", f"{a} makes no temporary table")
             create = store.value(f"SELECT coalesce(string_agg(nspname, ' '), '') FROM pg_namespace WHERE has_schema_privilege('{a}', oid, 'CREATE')")

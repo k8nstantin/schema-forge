@@ -100,11 +100,10 @@ def main():
         check(attrs == "falsefalsefalsefalsefalse" and login == ("false" if owner else "true") and member == "0",
               f"{name}: {'no login, owns its namespace' if owner else 'signs in'}; nothing more; a member of no role")
     for s in SERVICES:
-        reach = [d for d in ("postgres", "template1") if run(s, "SELECT 1;", db=d, check=False)[0] == 0]
         temp = value(f"SELECT has_database_privilege('{s}', 'schema_forge', 'TEMPORARY')")
         create = value(f"SELECT coalesce(string_agg(nspname, ' '), '') FROM pg_namespace WHERE has_schema_privilege('{s}', oid, 'CREATE')")
-        check(not reach and temp == "f" and not create, f"{s}: reaches schema_forge alone, no temporary tables, creates in no schema",
-              f"reaches {reach}, temporary {temp}, creates in {create}")
+        check(temp == "f" and not create, f"{s}: no temporary tables in schema_forge, creates in no schema of it",
+              f"temporary {temp}, creates in {create}")
 
     print("== 2. the grants, against the policy")
     cortex_tables = value("SELECT string_agg(relname, ' ' ORDER BY relname) FROM pg_class WHERE relnamespace = 'cortex'::regnamespace AND relkind = 'r'").split()
