@@ -147,7 +147,38 @@ pre{margin:8px 0 0;background:var(--raised);border:1px solid var(--line);border-
       held by the database.</p><h2 id="knowledge-by-meaning">Knowledge by meaning</h2><p>A passage may carry an embedding (pgvector, an optional extension of the store; the model is chosen later). The
       agent and the UI can then search the knowledge by meaning, and land on passages, the facts they back and the probes
       that test them. A vector finds evidence; it never proves a fact: a fact from a passage is documented, and only a
-      probe run makes it proven.</p><h2 id="the-tools-gather-infer-keep-current">The tools: gather, infer, keep current</h2><h3 id="gather">Gather</h3><ul><li><strong>Harvest</strong> each kind from a fresh server of every build, in a container: system variables (built:
+      probe run makes it proven.</p><h2 id="the-tools-from-gather-to-test">The tools, from gather to test</h2><p>The tools are as much the product as the schema: what they write is only as good as what proves them. They run as
+      one pipeline, each stage a tool in tools/knowledge with its usage line, each writing only its own rows, each with
+      its proof. The variables harvest (tools/mysql/variables_harvest.py) is the first, built and proven on 2026-12-02;
+      the rest are the plan.</p><div class="scroll"><table class="t"><tr><th>Stage</th><th>What it does</th><th>What it writes</th><th>Its proof</th></tr><tr><td>1 · Find builds</td><td>reads the official images&#x27; tags and the release notes; a build not yet known
+        becomes a row, with its image digest</td><td>builds</td><td>a known build is never added twice; a digest that
+        changed under the same tag is refused and reported</td></tr><tr><td>2 · Harvest</td><td>one harvester per kind, each starting a fresh container of the build and sweeping the
+        server&#x27;s own catalog</td><td>harvests, subjects, the engine&#x27;s k_ rows (documented by the catalog)</td><td>two
+        runs on two fresh servers agree on every row but the server&#x27;s own identity (its name, uuid, files named after
+        it); the count matches the server&#x27;s own count of that kind; a sweep that did not finish is not complete</td></tr><tr><td>3 · Probe</td><td>runs the probe catalog (probes kept as data in the repository, each with its subject and
+        what each outcome means) on every build, one script per build</td><td>probes, probe_runs, facts made
+        proven</td><td>the script must reach its end marker, or no statement in it counts; the server still answers
+        after; every outcome is the server&#x27;s own words (errno, SQLSTATE, message), never a reworded one</td></tr><tr><td>4 · Read the source</td><td>reads the engine&#x27;s source at each release&#x27;s tag where it declares what the
+        server knows (for MySQL, each system variable&#x27;s definition: default, range, whether it can change while running;
+        each error&#x27;s number and message)</td><td>sources, passages, facts documented by the source</td><td>every
+        definition found is matched to a subject the harvest saw, or reported; the tag and the file&#x27;s hash are kept</td></tr><tr><td>5 · Read the manual</td><td>fetches each version&#x27;s manual pages and release notes, splits them into
+        passages, embeds them where vectors are on</td><td>sources, passages, facts documented by the
+        manual</td><td>a page&#x27;s hash is kept, so a changed page is read again and its old passages kept; a passage never
+        makes a fact proven</td></tr><tr><td>6 · Infer</td><td>correlates: build with build (added, removed, a default, scope or settability changed),
+        source with server (the source says a variable can change while running; the probe says whether it did), manual
+        with server; and turns each difference into a proposed rule</td><td>derived facts with their lineage, contradicted
+        marks, proposed rules</td><td>every derived fact points at the rows it comes from; a contradiction keeps both
+        sides; a proposed rule is not active until its conditions rest on proven facts and the owner accepts it</td></tr><tr><td>7 · Prove the whole</td><td>loads a schema into each target build and reads it back, so rules are checked
+        against what the server really does with real objects</td><td>probe_runs (one per object loaded)</td><td>every
+        object of the sample loads or is refused with the server&#x27;s error, and the read-back is compared with what was
+        loaded</td></tr><tr><td>8 · Pack</td><td>writes the versioned pack for an engine (the builds, every row above, the tools&#x27;
+        versions) and loads it into a store</td><td>the pack file; the store&#x27;s knowledge rows</td><td>a store loaded from
+        the pack holds exactly the pack; rebuilding the pack from scratch with the same tools and builds gives the same
+        pack</td></tr><tr><td>9 · Roll forward</td><td>on a schedule, runs stages 1 to 8 for what is new, and proposes the differences
+        for review as one change</td><td>a new pack version, never an edit of an old one</td><td>a fact is superseded,
+        never changed; every refresh is recorded with its tools&#x27; versions</td></tr></table></div><p>The tools are tested as the schema is: tools/knowledge/knowledge_proofs.py runs each stage on the servers of every
+      version in containers, on fixtures that must fail (a probe script cut short, a harvest that stops halfway, a digest
+      that changed, a document that contradicts the server), and in CI, beside the schema&#x27;s proofs.</p><h3 id="gather">Gather</h3><ul><li><strong>Harvest</strong> each kind from a fresh server of every build, in a container: system variables (built:
           tools/mysql/variables_harvest.py, for 5.7.44, 8.0.46, 8.4.13 and 9.7.4), privileges (SHOW PRIVILEGES), words
           (INFORMATION_SCHEMA.KEYWORDS, or a probe per word on 5.7), character sets and collations, storage engines,
           plugins, sql_mode flags, functions and types, and errors. Each sweep is a harvest row, with whether it was
