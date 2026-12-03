@@ -88,7 +88,9 @@
       <tool path="tools/spec_decisions_list.py">The spec's decisions (specs/spec_root.xml), one per line</tool>
       <tool path="tools/spec_schema_check.py">The last link of the chain (spec → schema → container → local → container → spec)</tool>
       <tool path="tools/spec_tools_check.py">The tools against the spec</tool>
+      <tool path="tools/ui/design_image_gallery.py">Every picture of the app the project ever kept, on one page, for the owner to find a design by eye</tool>
       <tool path="tools/ui/design_snapshot.py">Copies a design page and the data files it reads (inventory.json, variables.json...) into a folder outside the repository, named by date, so a design that holds the owner's private schema is kept for internal testing and never committed</tool>
+      <tool path="tools/ui/home_design_history.py">Every design Home has had, oldest first, set on one page for the owner to choose from</tool>
       <tool path="tools/ui/page_script_check.py">Checks the syntax of every inline &lt;script&gt; of an HTML page with node --check, so a page whose script cannot parse (and so draws nothing) is caught before it is published</tool>
       <tool path="tools/ui/page_text_audit.py">Lists every place a design page says one of the given phrases (case-insensitive), with its line and the text around it, so a review can check each claim, count or forbidden wording against its source</tool>
       <tool path="tools/ui/sample_design_load.py">The two schemas that come preloaded, so Home is never empty (specs/tasks/SF-208-ui-phases.xml, step 1)</tool>

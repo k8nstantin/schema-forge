@@ -74,6 +74,14 @@ def main():
         check(status == 200 and isinstance(designs, list) and all(fields <= set(d) for d in designs),
               f"/api/designs: {len(designs or [])} designs, each with its kinds, namespaces and foreign keys counted "
               f"({', '.join(str(d['objects']) + ' objects' for d in designs or [])})", body)
+        for d in designs or []:
+            status, _, body = get(port, f"/api/designs/{d['id']}/objects")
+            objs = json.loads(body) if status == 200 else []
+            check(status == 200 and len(objs) == d["objects"], f"/api/designs/<id>/objects: {d['name']} opened, {len(objs)} objects, as /api/designs counts", body)
+        status, _, body = get(port, "/api/designs/00000000-0000-7000-8000-000000000000/objects")
+        check(status == 404, "a design that does not exist answers 404", f"{status} {body}")
+        status, _, body = get(port, "/api/designs/nope/objects")
+        check(status == 400, "an id that is not a UUID answers 400, the store not read", f"{status} {body}")
         status, headers, body = get(port, "/api/designs", host="evil.example:80")
         check(status == 403 and "designs" not in body, "a request naming another Host is refused, nothing read", f"{status} {body}")
         status, _, body = get(port, "/no/such/route", host="evil.example:80")

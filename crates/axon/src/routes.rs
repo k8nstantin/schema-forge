@@ -5,7 +5,7 @@
 
 use axum::{
     Json, Router,
-    extract::{Request, State},
+    extract::{Path, Request, State},
     http::{StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -21,6 +21,7 @@ pub fn router(state: AppState, port: u16) -> Router {
         .route("/api/health", get(health))
         .route("/api/engines", get(engines))
         .route("/api/designs", get(designs))
+        .route("/api/designs/{id}/objects", get(design_objects))
         .with_state(state)
         .layer(middleware::from_fn(move |req: Request, next: Next| host_check(req, next, port)))
 }
@@ -174,4 +175,62 @@ async fn designs(State(s): State<AppState>) -> Result<Json<Vec<Design>>, ApiErro
         });
     }
     Ok(Json(out))
+}
+
+#[derive(Serialize)]
+struct ObjectRow {
+    namespace: String,
+    kind: String,
+    kind_name: String,
+    name: String,
+    columns: i64,
+}
+
+/// A design opened: every object it holds, by namespace (in the design's order), then kind (in the engine's order),
+/// then name, each with its columns counted. An id not written as a UUID answers 400 before the store is read; a
+/// design that does not exist, 404; a failed read, 500 with the store's words.
+async fn design_objects(State(s): State<AppState>, Path(id): Path<String>) -> Result<Response, ApiError> {
+    if !is_uuid(&id) {
+        return Ok((StatusCode::BAD_REQUEST, Json(json!({"error": "not a design's id: a UUID is 36 characters, hex and four dashes"}))).into_response());
+    }
+    let db = s.pool.get().await?;
+    let row = db.query_one("SELECT count(*) FROM cortex.designs WHERE id = $1::text::uuid", &[&id]).await?;
+    if row.get::<_, i64>(0) == 0 {
+        return Ok((StatusCode::NOT_FOUND, Json(json!({"error": format!("no design {id}")}))).into_response());
+    }
+    let rows: Vec<ObjectRow> = db
+        .query(
+            "SELECT n.name, o.kind, k.name, o.name, (SELECT count(*) FROM cortex.columns c WHERE c.object = o.id)
+             FROM cortex.objects o
+             JOIN cortex.namespaces n ON n.id = o.namespace
+             JOIN cortex.object_kinds k ON k.engine = o.engine AND k.kind = o.kind
+             WHERE o.design = $1::text::uuid
+             ORDER BY n.position, k.position, o.name",
+            &[&id],
+        )
+        .await?
+        .iter()
+        .map(|r| ObjectRow { namespace: r.get(0), kind: r.get(1), kind_name: r.get(2), name: r.get(3), columns: r.get(4) })
+        .collect();
+    Ok(Json(rows).into_response())
+}
+
+/// The UUID's written form: 8-4-4-4-12 hex digits.
+fn is_uuid(s: &str) -> bool {
+    s.len() == 36
+        && s.char_indices().all(|(i, c)| if matches!(i, 8 | 13 | 18 | 23) { c == '-' } else { c.is_ascii_hexdigit() })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_uuid;
+
+    #[test]
+    fn uuid_written_form() {
+        assert!(is_uuid("019ae5a1-0c3d-7b2e-8f00-0123456789ab"));
+        assert!(!is_uuid("nope"));
+        assert!(!is_uuid("019ae5a1-0c3d-7b2e-8f00-0123456789aZ"));
+        assert!(!is_uuid("019ae5a10c3d-7b2e-8f00-0123456789abc"));
+        assert!(!is_uuid("019ae5a1-0c3d-7b2e-8f00-0123456789ab' OR '1'='1"));
+    }
 }
