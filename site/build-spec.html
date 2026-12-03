@@ -216,6 +216,7 @@ below is read from <code>specs/</code>.</p>
 <tr><td><code>tools/ui/design_snapshot.py</code></td><td>Copies a design page and the data files it reads (inventory.json, variables.json...) into a folder outside the repository, named by date, so a design that holds the owner&#x27;s private schema is kept for internal testing and never committed</td></tr>
 <tr><td><code>tools/ui/page_script_check.py</code></td><td>Checks the syntax of every inline &lt;script&gt; of an HTML page with node --check, so a page whose script cannot parse (and so draws nothing) is caught before it is published</td></tr>
 <tr><td><code>tools/ui/page_text_audit.py</code></td><td>Lists every place a design page says one of the given phrases (case-insensitive), with its line and the text around it, so a review can check each claim, count or forbidden wording against its source</td></tr>
+<tr><td><code>tools/ui/sample_design_load.py</code></td><td>The two schemas that come preloaded, so Home is never empty (specs/tasks/SF-208-ui-phases.xml, step 1)</td></tr>
 <tr><td><code>tools/ui/screen_compare.py</code></td><td>The builder&#x27;s comparison before the owner sees a screen (specs/tasks/SF-208-ui-phases.xml, rule builder-compares-first)</td></tr>
 <tr><td><code>tools/ui/screen_map_check.py</code></td><td>Checks ui/screen_map.toml against the installed schema (rule structures-first)</td></tr>
 <tr><td><code>tools/ui/ui_engine_neutral_check.py</code></td><td>No engine named in axon&#x27;s or the UI&#x27;s code (specs/tasks/SF-208-ui-phases.xml, rule no-engine-name)</td></tr>

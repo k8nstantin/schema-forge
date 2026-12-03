@@ -116,6 +116,13 @@ def q(v):
 
 def store_model(store, design, branch, engine, objs):
     """Writes the shape into the cortex as one import turn; every row's id a UUIDv7 made here."""
+    sql = model_sql(design, engine, objs)
+    store.sql(in_turn(design, branch, "\n".join(sql), kind="import", op_kind="import"))
+    return len(sql)
+
+
+def model_sql(design, engine, objs):
+    """The shape's rows as INSERT statements, one each, for a turn to carry; every row's id a UUIDv7 made here."""
     sql, ns_ids, obj_ids, col_ids = [], {}, {}, {}
     for i, ns in enumerate(sorted({k[0] for k in objs})):
         ns_ids[ns] = uuid7()
@@ -152,8 +159,7 @@ def store_model(store, design, branch, engine, objs):
                 expr = "NULL" if c else "'(expression)'"
                 sql.append(f"INSERT INTO cortex.index_parts (id, design, \"index\", position, \"column\", expression, descending) VALUES "
                            f"('{uuid7()}', '{design}', '{iid}', {m + 1}, {col}, {expr}, {q(desc)});")
-    store.sql(in_turn(design, branch, "\n".join(sql), kind="import", op_kind="import"))
-    return len(sql)
+    return sql
 
 
 def cortex_model(store, design):

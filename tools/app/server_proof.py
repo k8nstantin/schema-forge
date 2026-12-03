@@ -65,12 +65,15 @@ def main():
         check(status == 200 and h.get("signed_in_as") == "cortex_reader", f"/api/health: the store, signed in as {h.get('signed_in_as')}", body)
         status, _, body = get(port, "/api/engines")
         engines = json.loads(body) if status == 200 else []
-        check(status == 200 and engines and all(e["versions"] and e["flavors"] for e in engines),
-              f"/api/engines: {len(engines)} engines from the store, each with its versions and flavours "
-              f"({', '.join(e['name'] + ' ' + str(len(e['versions'])) + ' versions' for e in engines)})", body)
+        check(status == 200 and engines and all(e["versions"] and e["flavors"] and e["kinds"] for e in engines),
+              f"/api/engines: {len(engines)} engines from the store, each with its versions, flavours and kinds "
+              f"({', '.join(e['name'] + ' ' + str(len(e['versions'])) + ' versions ' + str(len(e['kinds'])) + ' kinds' for e in engines)})", body)
         status, _, body = get(port, "/api/designs")
         designs = json.loads(body) if status == 200 else None
-        check(status == 200 and isinstance(designs, list), f"/api/designs: {len(designs or [])} designs", body)
+        fields = {"id", "name", "engine", "version", "flavor", "objects", "kinds", "namespaces", "foreign_keys"}
+        check(status == 200 and isinstance(designs, list) and all(fields <= set(d) and d["objects"] == sum(k["count"] for k in d["kinds"]) for d in designs),
+              f"/api/designs: {len(designs or [])} designs, each with its kinds counted to its objects, its namespaces and foreign keys "
+              f"({', '.join(str(d['objects']) + ' objects' for d in designs or [])})", body)
         status, headers, body = get(port, "/api/designs", host="evil.example:80")
         check(status == 403 and "designs" not in body, "a request naming another Host is refused, nothing read", f"{status} {body}")
         status, _, body = get(port, "/no/such/route", host="evil.example:80")

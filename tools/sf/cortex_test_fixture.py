@@ -75,11 +75,12 @@ def new_design(store, name, engine, version, flavor, role="cortex_service"):
     return out[0], out[1]
 
 
-def in_turn(design, branch, body, kind="edit", author="tool", parent=None, op_kind="edit", role="cortex_service"):
+def in_turn(design, branch, body, kind="edit", author="tool", parent=None, op_kind="edit", role="cortex_service", before=""):
     """SQL that opens a turn and one operation, sets the session's operation, runs the body, and commits the turn;
-    it prints the turn's id first."""
+    it prints the turn's id first. before: statements run first in the same transaction (a new design and its branch,
+    so a failed import leaves no design behind)."""
     par = f"'{parent}'" if parent else "NULL"
-    return as_role(role, f"""
+    return as_role(role, f"""{before}
         WITH t AS (INSERT INTO cortex.turns (design, branch, parent, kind, author) VALUES ('{design}', '{branch}', {par}, '{kind}', '{author}') RETURNING id)
         SELECT set_config('sf.turn', id::text, true) FROM t;
         SELECT current_setting('sf.turn');

@@ -2,10 +2,17 @@
 // are, the search with ⌘K). A place not built yet says so plainly (specs/tasks/SF-208-ui-phases.xml, rule
 // no-fake-data); each screen arrives in its own step.
 import { useEffect, useState } from "react";
+import { HomeScreen } from "./home_screen";
 import { Icons } from "./icons";
 
 // light or dark follows the viewer's system, as the design's app does (it has no switch of its own)
-type Place = "home" | "schema" | "map" | "conn" | "search" | "bell";
+type Place = "home" | "schema" | "map" | "conn" | "search" | "bell" | "new" | "extract";
+
+// what each place not built yet is, and what it waits for (specs/tasks/SF-208-ui-phases.xml)
+const COMES: Partial<Record<Place, string>> = {
+  new: "Making a schema from scratch, its tables built by hand, comes with the engine's writer.",
+  extract: "Extracting a schema from a live server, choosing what to take and watching the gears, comes with the engine's reader.",
+};
 
 const RAIL: { id: Place; icon: string; label: string }[] = [
   { id: "home", icon: "i-home", label: "Home" },
@@ -17,11 +24,12 @@ const RAIL: { id: Place; icon: string; label: string }[] = [
 
 const TITLES: Record<Place, string> = {
   home: "Home", schema: "Schema", map: "Map", conn: "Sources", search: "Find", bell: "Running",
+  new: "New schema", extract: "Extract from a source",
 };
 
 function placeFromHash(): Place {
   const p = window.location.hash.replace(/^#\/?/, "").split("/")[0];
-  return (["schema", "map", "conn", "search", "bell"] as string[]).includes(p) ? (p as Place) : "home";
+  return (["schema", "map", "conn", "search", "bell", "new", "extract"] as string[]).includes(p) ? (p as Place) : "home";
 }
 
 export function App() {
@@ -56,7 +64,10 @@ export function App() {
       </nav>
       <div className="shell">
         <header className="top">
-          <span className="crumbs"><b>{TITLES[place]}</b></span>
+          <span className="crumbs">
+            {place !== "home" && <><a href="#/" style={{ color: "inherit" }}>Home</a><span>/</span></>}
+            <b>{TITLES[place]}</b>
+          </span>
           <span className="search" style={{ marginLeft: "auto" }}>
             <svg width="16" height="16" aria-hidden="true"><use href="#i-search" /></svg>
             Find any object or column
@@ -64,10 +75,15 @@ export function App() {
           </span>
         </header>
         <main className="body">
-          <div className="empty">
-            <h3>{TITLES[place]}</h3>
-            <p className="muted small">Not built yet: this screen comes in its own step of the plan (specs/tasks/SF-208-ui-phases.xml).</p>
-          </div>
+          {place === "home" ? (
+            <HomeScreen />
+          ) : (
+            <div className="empty">
+              <h3>{TITLES[place]}</h3>
+              <p className="muted small">{COMES[place] ?? "Not built yet: this screen comes in its own step of the plan (specs/tasks/SF-208-ui-phases.xml)."}</p>
+              <a className="btn q s" href="#/">Back to Home</a>
+            </div>
+          )}
         </main>
       </div>
     </div>

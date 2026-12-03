@@ -68,16 +68,18 @@ struct Engine {
     name: String,
     versions: Vec<Named>,
     flavors: Vec<Named>,
+    kinds: Vec<Named>,
 }
 
-/// Every engine the store declares, with its versions (oldest first) and its flavours: the UI names none itself.
+/// Every engine the store declares, with its versions (oldest first), its flavours and its kinds (in the engine's own
+/// order, which gives each kind its colour): the UI names none itself.
 async fn engines(State(s): State<AppState>) -> Result<Json<Vec<Engine>>, ApiError> {
     let db = s.pool.get().await?;
     let mut out: Vec<Engine> = db
         .query("SELECT id, name FROM cortex.engines ORDER BY name", &[])
         .await?
         .iter()
-        .map(|r| Engine { id: r.get(0), name: r.get(1), versions: vec![], flavors: vec![] })
+        .map(|r| Engine { id: r.get(0), name: r.get(1), versions: vec![], flavors: vec![], kinds: vec![] })
         .collect();
     for e in &mut out {
         e.versions = db
@@ -88,6 +90,12 @@ async fn engines(State(s): State<AppState>) -> Result<Json<Vec<Engine>>, ApiErro
             .collect();
         e.flavors = db
             .query("SELECT flavor, name FROM cortex.engine_flavors WHERE engine = $1 ORDER BY name", &[&e.id])
+            .await?
+            .iter()
+            .map(|r| Named { id: r.get(0), name: r.get(1) })
+            .collect();
+        e.kinds = db
+            .query("SELECT kind, name FROM cortex.object_kinds WHERE engine = $1 ORDER BY position", &[&e.id])
             .await?
             .iter()
             .map(|r| Named { id: r.get(0), name: r.get(1) })
@@ -114,15 +122,20 @@ struct Design {
     created_at: String,
     objects: i64,
     kinds: Vec<KindCount>,
+    namespaces: i64,
+    foreign_keys: i64,
 }
 
-/// Every design: its engine, version and flavour by their declared names, and what it holds by kind.
+/// Every design: its engine, version and flavour by their declared names, what it holds by kind, its namespaces
+/// (an engine's databases or schemas) and its declared foreign keys, counted.
 async fn designs(State(s): State<AppState>) -> Result<Json<Vec<Design>>, ApiError> {
     let db = s.pool.get().await?;
     let rows = db
         .query(
             "SELECT d.id::text, d.name, d.engine, e.name, d.engine_version, v.name, d.flavor, f.name, d.comment,
-                    to_char(d.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')
+                    to_char(d.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'),
+                    (SELECT count(*) FROM cortex.namespaces n WHERE n.design = d.id),
+                    (SELECT count(*) FROM cortex.constraints k WHERE k.design = d.id AND k.kind = 'foreign')
              FROM cortex.designs d
              JOIN cortex.engines e ON e.id = d.engine
              JOIN cortex.engine_versions v ON v.engine = d.engine AND v.version = d.engine_version
@@ -156,6 +169,8 @@ async fn designs(State(s): State<AppState>) -> Result<Json<Vec<Design>>, ApiErro
             flavor: Named { id: r.get(6), name: r.get(7) },
             comment: r.get(8),
             created_at: r.get(9),
+            namespaces: r.get(10),
+            foreign_keys: r.get(11),
         });
     }
     Ok(Json(out))
