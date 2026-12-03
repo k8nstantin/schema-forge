@@ -10,6 +10,7 @@ change, committed with it).
 """
 import difflib
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -25,8 +26,12 @@ def normal(dump):
     """A dump without what changes from run to run or client to client: the versions it names, pg_dump's restrict key;
     and each run of consecutive GRANT lines in name order, since PostgreSQL lists an object's privileges in the order
     they were granted, which differs between a fresh install and an upgraded one (a plugin added later is granted
-    later) while the rights are the same (decision upgrade-by-migration). A REVOKE stays where it is."""
+    later) while the rights are the same (decision upgrade-by-migration). A REVOKE stays where it is. And a policy's
+    roles in name order: pg_dump lists them by a query with no order, so they come in the order the roles' rows lie in
+    the role catalog, which a password changed or a store copied by pg_dumpall reorders while the policy is the same."""
     keep = [l for l in dump.splitlines() if not l.startswith(("-- Dumped from", "-- Dumped by", "\\restrict", "\\unrestrict"))]
+    keep = [re.sub(r"^(CREATE POLICY \S+ ON \S+ TO )(.+?)( USING .*)$", lambda m: m.group(1) + ", ".join(sorted(m.group(2).split(", "))) + m.group(3), l)
+            for l in keep]
     out, run = [], []
     for line in keep + [""]:
         if line.startswith("GRANT "):

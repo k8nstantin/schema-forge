@@ -103,6 +103,12 @@ def main():
     finally:
         for tree in trees:
             subprocess.run(["git", "worktree", "remove", "--force", tree], cwd=ROOT, capture_output=True)
+        # the temporary folder holding them is gone by now, so git still lists them: prune leaves no entry behind
+        subprocess.run(["git", "worktree", "prune"], cwd=ROOT, capture_output=True)
+        left = subprocess.run(["git", "worktree", "list"], cwd=ROOT, capture_output=True, text=True).stdout
+        if any(t in left for t in trees):
+            print("FAIL  worktrees left behind: " + ", ".join(t for t in trees if t in left))
+            bad.append("worktrees left behind")
         if "--keep" in sys.argv[1:]:
             print(f"kept: container {name} on 127.0.0.1:{port}")
         else:

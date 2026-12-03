@@ -20337,189 +20337,189 @@ ALTER TABLE cortex.designs ENABLE ROW LEVEL SECURITY;
 -- Name: branches everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
 --
 
-CREATE POLICY everyone ON cortex.branches TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON cortex.branches TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: columns everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
 --
 
-CREATE POLICY everyone ON cortex.columns TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON cortex.columns TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: constraint_columns everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
 --
 
-CREATE POLICY everyone ON cortex.constraint_columns TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON cortex.constraint_columns TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: constraints everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
 --
 
-CREATE POLICY everyone ON cortex.constraints TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON cortex.constraints TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: dependencies everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
 --
 
-CREATE POLICY everyone ON cortex.dependencies TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON cortex.dependencies TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: designs everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
 --
 
-CREATE POLICY everyone ON cortex.designs TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON cortex.designs TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: index_activity everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
 --
 
-CREATE POLICY everyone ON cortex.index_activity TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON cortex.index_activity TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: index_parts everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
 --
 
-CREATE POLICY everyone ON cortex.index_parts TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON cortex.index_parts TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: indexes everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
 --
 
-CREATE POLICY everyone ON cortex.indexes TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON cortex.indexes TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: instance_settings everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
 --
 
-CREATE POLICY everyone ON cortex.instance_settings TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON cortex.instance_settings TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: live_change_statements everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
 --
 
-CREATE POLICY everyone ON cortex.live_change_statements TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON cortex.live_change_statements TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: live_changes everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
 --
 
-CREATE POLICY everyone ON cortex.live_changes TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON cortex.live_changes TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: locked_versions everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
 --
 
-CREATE POLICY everyone ON cortex.locked_versions TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON cortex.locked_versions TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: namespaces everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
 --
 
-CREATE POLICY everyone ON cortex.namespaces TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON cortex.namespaces TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: object_activity everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
 --
 
-CREATE POLICY everyone ON cortex.object_activity TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON cortex.object_activity TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: object_sizes everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
 --
 
-CREATE POLICY everyone ON cortex.object_sizes TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON cortex.object_sizes TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: objects everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
 --
 
-CREATE POLICY everyone ON cortex.objects TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON cortex.objects TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: operations everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
 --
 
-CREATE POLICY everyone ON cortex.operations TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON cortex.operations TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: row_changes everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
 --
 
-CREATE POLICY everyone ON cortex.row_changes TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON cortex.row_changes TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: source_read_counts everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
 --
 
-CREATE POLICY everyone ON cortex.source_read_counts TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON cortex.source_read_counts TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: source_read_statements everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
 --
 
-CREATE POLICY everyone ON cortex.source_read_statements TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON cortex.source_read_statements TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: source_read_steps everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
 --
 
-CREATE POLICY everyone ON cortex.source_read_steps TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON cortex.source_read_steps TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: source_reads everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
 --
 
-CREATE POLICY everyone ON cortex.source_reads TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON cortex.source_reads TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: statement_digests everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
 --
 
-CREATE POLICY everyone ON cortex.statement_digests TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON cortex.statement_digests TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: turns everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
 --
 
-CREATE POLICY everyone ON cortex.turns TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON cortex.turns TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: workspace_connections everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
 --
 
-CREATE POLICY everyone ON cortex.workspace_connections TO cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON cortex.workspace_connections TO cortex_agent, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: workspace_design_connections everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
 --
 
-CREATE POLICY everyone ON cortex.workspace_design_connections TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON cortex.workspace_design_connections TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
@@ -20883,217 +20883,217 @@ ALTER TABLE engine_mysql.events ENABLE ROW LEVEL SECURITY;
 -- Name: accounts everyone; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-CREATE POLICY everyone ON engine_mysql.accounts TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON engine_mysql.accounts TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: columns everyone; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-CREATE POLICY everyone ON engine_mysql.columns TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON engine_mysql.columns TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: components everyone; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-CREATE POLICY everyone ON engine_mysql.components TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON engine_mysql.components TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: compression_dictionaries everyone; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-CREATE POLICY everyone ON engine_mysql.compression_dictionaries TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON engine_mysql.compression_dictionaries TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: connections everyone; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-CREATE POLICY everyone ON engine_mysql.connections TO cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON engine_mysql.connections TO cortex_agent, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: databases everyone; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-CREATE POLICY everyone ON engine_mysql.databases TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON engine_mysql.databases TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: events everyone; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-CREATE POLICY everyone ON engine_mysql.events TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON engine_mysql.events TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: group_replication_actions everyone; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-CREATE POLICY everyone ON engine_mysql.group_replication_actions TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON engine_mysql.group_replication_actions TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: histograms everyone; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-CREATE POLICY everyone ON engine_mysql.histograms TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON engine_mysql.histograms TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: index_parts everyone; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-CREATE POLICY everyone ON engine_mysql.index_parts TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON engine_mysql.index_parts TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: indexes everyone; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-CREATE POLICY everyone ON engine_mysql.indexes TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON engine_mysql.indexes TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: instances everyone; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-CREATE POLICY everyone ON engine_mysql.instances TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON engine_mysql.instances TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: libraries everyone; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-CREATE POLICY everyone ON engine_mysql.libraries TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON engine_mysql.libraries TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: loadable_functions everyone; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-CREATE POLICY everyone ON engine_mysql.loadable_functions TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON engine_mysql.loadable_functions TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: partitionings everyone; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-CREATE POLICY everyone ON engine_mysql.partitionings TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON engine_mysql.partitionings TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: partitions everyone; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-CREATE POLICY everyone ON engine_mysql.partitions TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON engine_mysql.partitions TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: plugins everyone; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-CREATE POLICY everyone ON engine_mysql.plugins TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON engine_mysql.plugins TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: privileges everyone; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-CREATE POLICY everyone ON engine_mysql.privileges TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON engine_mysql.privileges TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: replication_channels everyone; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-CREATE POLICY everyone ON engine_mysql.replication_channels TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON engine_mysql.replication_channels TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: replication_failover_sources everyone; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-CREATE POLICY everyone ON engine_mysql.replication_failover_sources TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON engine_mysql.replication_failover_sources TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: replication_filters everyone; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-CREATE POLICY everyone ON engine_mysql.replication_filters TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON engine_mysql.replication_filters TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: resource_groups everyone; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-CREATE POLICY everyone ON engine_mysql.resource_groups TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON engine_mysql.resource_groups TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: role_grants everyone; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-CREATE POLICY everyone ON engine_mysql.role_grants TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON engine_mysql.role_grants TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: routine_parameters everyone; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-CREATE POLICY everyone ON engine_mysql.routine_parameters TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON engine_mysql.routine_parameters TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: routines everyone; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-CREATE POLICY everyone ON engine_mysql.routines TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON engine_mysql.routines TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: servers everyone; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-CREATE POLICY everyone ON engine_mysql.servers TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON engine_mysql.servers TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: spatial_reference_systems everyone; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-CREATE POLICY everyone ON engine_mysql.spatial_reference_systems TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON engine_mysql.spatial_reference_systems TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: tables everyone; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-CREATE POLICY everyone ON engine_mysql.tables TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON engine_mysql.tables TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: tablespaces everyone; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-CREATE POLICY everyone ON engine_mysql.tablespaces TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON engine_mysql.tablespaces TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: triggers everyone; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-CREATE POLICY everyone ON engine_mysql.triggers TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON engine_mysql.triggers TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: views everyone; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-CREATE POLICY everyone ON engine_mysql.views TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON engine_mysql.views TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
@@ -21471,42 +21471,42 @@ ALTER TABLE insight.column_uses ENABLE ROW LEVEL SECURITY;
 -- Name: column_uses everyone; Type: POLICY; Schema: insight; Owner: insight_owner
 --
 
-CREATE POLICY everyone ON insight.column_uses TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON insight.column_uses TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: finding_objects everyone; Type: POLICY; Schema: insight; Owner: insight_owner
 --
 
-CREATE POLICY everyone ON insight.finding_objects TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON insight.finding_objects TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: findings everyone; Type: POLICY; Schema: insight; Owner: insight_owner
 --
 
-CREATE POLICY everyone ON insight.findings TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON insight.findings TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: link_builds everyone; Type: POLICY; Schema: insight; Owner: insight_owner
 --
 
-CREATE POLICY everyone ON insight.link_builds TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON insight.link_builds TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: links everyone; Type: POLICY; Schema: insight; Owner: insight_owner
 --
 
-CREATE POLICY everyone ON insight.links TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON insight.links TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: routine_steps everyone; Type: POLICY; Schema: insight; Owner: insight_owner
 --
 
-CREATE POLICY everyone ON insight.routine_steps TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON insight.routine_steps TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
@@ -21597,14 +21597,14 @@ ALTER TABLE ui.category_members ENABLE ROW LEVEL SECURITY;
 -- Name: categories everyone; Type: POLICY; Schema: ui; Owner: ui_owner
 --
 
-CREATE POLICY everyone ON ui.categories TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON ui.categories TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: category_members everyone; Type: POLICY; Schema: ui; Owner: ui_owner
 --
 
-CREATE POLICY everyone ON ui.category_members TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON ui.category_members TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
 
 --

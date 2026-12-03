@@ -86,8 +86,10 @@ def ensure_extensions(store, extensions):
     so every store's dump is the locked one; usable by every account (a reader searches by an extension's operators),
     created in by none of the plugins' accounts or owners. Run by the superuser (CREATE EXTENSION needs it); safe to
     run again: an upgrade runs it every time, so a store installed before this is brought to it."""
+    # its grants cleared and made again in one order, whatever order a store held them in (the owner's held PUBLIC's
+    # first), so every store's grants read the same, entry by entry
     store.sql("CREATE SCHEMA IF NOT EXISTS extensions AUTHORIZATION cortex_owner; ALTER SCHEMA extensions OWNER TO cortex_owner;"
-              " REVOKE ALL ON SCHEMA extensions FROM PUBLIC;"
+              " REVOKE ALL ON SCHEMA extensions FROM PUBLIC, cortex_owner; GRANT ALL ON SCHEMA extensions TO cortex_owner;"
               + "".join(f" CREATE EXTENSION IF NOT EXISTS {e} SCHEMA extensions;" for e in extensions)
               + " GRANT USAGE ON SCHEMA extensions TO PUBLIC;")
 

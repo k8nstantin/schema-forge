@@ -12,7 +12,9 @@ from sf.store_container import docker  # noqa: E402
 
 
 def main():
-    names = [n for n in docker("ps", "-a", "--format", "{{.Names}}").stdout.split() if n.startswith("sf-")]
+    # sf-desktop-clone is kept on purpose: the copy of the owner's store every upgrade runs on first
+    # (tools/local/desktop_clone.py); its tool makes it afresh
+    names = [n for n in docker("ps", "-a", "--format", "{{.Names}}").stdout.split() if n.startswith("sf-") and n != "sf-desktop-clone"]
     print(f"  containers the tools left: {', '.join(names) or 'none'}")
     for n in names:
         r = docker("rm", "-f", "-v", n)
