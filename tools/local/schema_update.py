@@ -3,10 +3,12 @@
 store → container → compared with the source and the spec; the same steps on the container and on the store. A deployment does not migrate a store: it dumps the seed
 (schema/deployment_seed.toml, the only data kept), erases everything but the server's own superuser and dba and
 verifies the server bare, installs the source, loads the seed back, checks the store against the repository object by
-object, and ends with the spec against the schema (tools/spec_schema_check.py). The schema QA
-(tools/local/schema_consistency_check.py) gates the circle three times: the source, installed into a container of its
-own, before any copy is made; the tested copy before the owner's store is touched; the owner's store at the end. A
-finding is fixed in the source or accepted by the owner, with its reason, in schema/schema_consistency_accepted.toml.
+object, and ends with the spec against the schema (tools/spec_schema_check.py). The same deep QA gates the circle at
+four points, the schema QA (tools/local/schema_consistency_check.py) and the product against the spec
+(tools/local/spec_product_check.py) each time: the source, installed into a container of its own, before any copy is
+made; the tested copy before the owner's store is touched; the copy taken after it; the owner's store at the end. A
+finding is fixed in the spec and the source, or accepted by the owner, with its reason and its decision, in
+schema/schema_consistency_accepted.toml.
 Three containers roll, each an exact copy of a store:
 
   before  the local store as it is now, copied from it and proved identical

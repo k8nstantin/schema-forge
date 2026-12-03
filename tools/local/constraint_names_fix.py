@@ -2,7 +2,7 @@
 """Renames in the source every constraint not named as PostgreSQL names its own (schema QA check 25): a check
 <table>_<the first column it reads>_check, numbered when two on the table would take one name (as PostgreSQL does), a numbered one (constraints_check2) or one named by hand (constraint_columns_target)
 alike. The source is installed into a container made for the run to read each check's columns; each rename is made in
-its table's file only (schema/<schema>/tables/<table>.sql: its CONSTRAINT clause, its part's header, a comment on it),
+its table's file only (schema/<schema>/tables/<table>.sql: its CONSTRAINT clause in the CREATE TABLE, a comment on it),
 refused when a new name would be taken twice or cut at 63 characters. Every other file of the repository naming an
 old name is listed: a reader to change with it (rule no-unread-reader). Then rewrite the lock
 (tools/local/installed_schema_lock.py --write) and run the circle of trust.

@@ -5,7 +5,7 @@ server on a language's libc locale, its default databases owned by dba, its own 
 changed from its default, an extension the image does not package, as the owner's), installed by an earlier release
 (94f8517 by default) and holding a design kept as seed; then the whole circle as the owner and Claude run it:
   1. the owner's first run: the local store copied into before, proved identical; nothing deployed
-  2. the circle, --circles times (3 by default): --test (before copied into tested, deployed to: the seed dumped,
+  2. the circle, once (--circles N to repeat it): --test (before copied into tested, deployed to: the seed dumped,
      everything erased, the server verified bare (its own superuser and dba alone: the postgres role made by hand goes),
      the source installed, the seed loaded, checked); the owner's run (the local store proved still
      before, deployed to the same way, copied into after, after identical to tested but for what each install makes,

@@ -25,7 +25,7 @@ OWNERS = ("cortex_owner", "engine_mysql_owner", "engine_postgresql_owner")
 
 
 PLUGIN_READS = ("engines", "engine_versions", "engine_flavors", "object_kinds", "designs")
-# the cortex's version 6 (task SF-88, step 1): a workspace's connections, their tests, a read's choice, and the reads
+# a workspace's connections, their tests, a read's choice, and the reads (task SF-88, step 1)
 TESTS_CHOICES_READS = ("connection_tests", "connection_test_steps", "read_scopes", "read_scope_kinds", "read_scope_objects",
                        "workspace_design_connections", "source_reads", "source_read_steps", "source_read_counts",
                        # version 9: the statements an extract sends, an account's rights, live changes, the layers

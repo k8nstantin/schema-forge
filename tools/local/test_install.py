@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Proves tools/local/schema_forge_install.py the way the DBA runs it, on a PostgreSQL 18 server in a container signed
-into with a password, sorting text by byte as the owner's store does:
+into with a password, its server sorting text by byte (locale C), unlike the owner's store (which sorts as ICU's en-US
+does), so the install's checks are proved to sort for themselves:
 
   1. on a server without pgvector it stops before anything changes, naming the extension
   2. over an earlier install, without --fresh, it stops naming --fresh and changes nothing; run by a user who is not a

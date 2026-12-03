@@ -84,7 +84,7 @@
   </section>
 
   <section title="An engine's facts: engine_mysql's k_ tables">
-    <p>engine_mysql is MySQL's knowledge base: one typed table per kind of subject (engine_mysql's version 3), one row per
+    <p>engine_mysql is MySQL's knowledge base: one typed table per kind of subject (its k_ tables in schema/engine_mysql/tables), one row per
       subject per build, each naming its subject and build (knowledge.subjects, knowledge.builds), its state, the stage run
       that wrote it and its evidence, with typed columns, CHECKs and foreign keys (decision typed-core), written only by
       engine_mysql_service (decision plugin-writes). The database refuses a proven or absent fact without a harvest, a
@@ -132,10 +132,11 @@
     <p>engine_mysql's tables in all: 61, counted against MySQL's own catalog by tools/mysql/catalog_map_check.py, which
       classes every table of information_schema, mysql, performance_schema and sys on 5.7, 8.0, 8.4 and 9.7
       (engines/mysql/catalog_map.toml) and checks every kind's facts table and every trait's column is installed. Its
-      version 1 holds 24 design tables, migration 2 adds connections, migration 3 the 30 k_ tables above, and migration 4
-      the design tables only MySQL has that the catalog needed besides: plugins, histograms, replication_channels,
-      replication_filters, replication_failover_sources and group_replication_actions (cortex version 8 lets a migration
-      register a kind of object, mysql/plugin). What every engine has is the cortex's (version 9): an instance's settings,
+      source (schema/engine_mysql, one file per table, no versions: decision no-migrations-ever) holds its design tables,
+      its connection, the 30 k_ tables above, and the design tables only MySQL has that the catalog needed besides:
+      plugins, histograms, replication_channels, replication_filters, replication_failover_sources and
+      group_replication_actions (a kind of object such as mysql/plugin is a row of cortex.object_kinds). What every
+      engine has is the cortex's: an instance's settings,
       an extract's size and activity layers, live changes. A new release of MySQL is rows: a
       build, its subjects and their facts; only a new kind of knowledge, or a new column of what a person designs, is a
       change of the tables.</p>

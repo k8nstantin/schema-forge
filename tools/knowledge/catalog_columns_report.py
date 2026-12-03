@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Prints catalog tables' columns as every kept harvest of an engine has them (tools/knowledge/harvests_list.py): each
+"""Prints catalog tables' columns as every kept harvest of an engine has them (the folder SF_HARVESTS names,
+~/schema-forge-harvests by default): each
 column in its place, its type, the versions that have it, and its type on each where they differ. For designing a
 table from what the engine's own catalog holds (rule structures-first). Changes nothing.
 

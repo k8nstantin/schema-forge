@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Every proof of the cortex, in order, each in its own fresh containers: load, ids, dump, history, privileges, samples,
-the installer with its upgrade (tools/local/test_install.py), and ui, the first feature (tools/ui/ui_plugin_load.py).
+the installer (tools/local/test_install.py: a fresh install, --fresh, and drift caught; there is no upgrade, decision
+no-migrations-ever), and ui, the first feature (tools/ui/ui_plugin_load.py).
 CI runs this on every pull request; the same command runs here.
 
   python3 tools/cortex/cortex_proofs.py

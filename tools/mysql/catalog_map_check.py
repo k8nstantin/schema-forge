@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Checks engines/mysql/catalog_map.toml against MySQL's own catalog (rule structures-first): every table of
-information_schema, mysql, performance_schema and sys on every kept harvest (tools/knowledge/harvests_list.py) is
+information_schema, mysql, performance_schema and sys on every kept harvest (the folder SF_HARVESTS names,
+~/schema-forge-harvests by default) is
 classed (design, knowledge, live or derived); every entry names a table some harvest has; every design or knowledge
 entry names where it goes; every table it goes to, and every table its other sources (a statement, a variable, a
 probe, the server's binary) go to, is in the installed schema (schema/dump/schema_forge.sql); and every installed

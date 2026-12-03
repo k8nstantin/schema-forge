@@ -57,7 +57,15 @@ a(f'<section id="root"><h2>The root <span class="path">specs/spec_root.xml · ve
 a('<h3>The files that decide</h3><div class="scroll"><table class="t"><thead><tr><th>File</th><th>Decides</th></tr></thead><tbody>')
 for el in auth:
     if el.get("path"): a(f'<tr><td><code>{e(el.get("path"))}</code></td><td>{e(el.get("decides") or txt(el))}</td></tr>')
-a(f'</tbody></table></div><p class="small"><b>Not sources:</b> {e(txt(auth.find("not_sources")))}</p><h3>The method</h3><dl class="method">')
+a('</tbody></table></div>')
+tools_el = auth.find("tools")
+if tools_el is not None:
+    # the tools, as the spec lists them (tools/spec_tools_check.py holds the repository to the list)
+    a(f'<h3>The tools</h3><p class="small">{e(tools_el.get("note") or "")}</p><div class="scroll"><table class="t"><thead><tr><th>Tool</th><th>What it is for</th></tr></thead><tbody>')
+    for t in tools_el.iter("tool"):
+        a(f'<tr><td><code>{e(t.get("path"))}</code></td><td>{e(txt(t))}</td></tr>')
+    a('</tbody></table></div>')
+a(f'<p class="small"><b>Not sources:</b> {e(txt(auth.find("not_sources")))}</p><h3>The method</h3><dl class="method">')
 for el in meth:
     if el.tag != "note": a(f'<dt>{e(el.tag)}</dt><dd>{ticks(txt(el))}</dd>')
 a('</dl></section>')

@@ -24,8 +24,8 @@ KEPT = os.path.join(ROOT, "schema", "dump", "schema_forge.sql")
 def normal(dump):
     """A dump without what changes from run to run or client to client: the versions it names, pg_dump's restrict key;
     and each run of consecutive GRANT lines in name order, since PostgreSQL lists an object's privileges in the order
-    they were granted, which differs between a fresh install and an upgraded one (a plugin added later is granted
-    later) while the rights are the same (decision upgrade-by-migration). A REVOKE stays where it is. And a policy's
+    they were granted, which is no right of its own: the comparison reads the rights alone. A REVOKE stays where it is.
+    And a policy's
     roles in name order: pg_dump lists them by a query with no order, so they come in the order the roles' rows lie in
     the role catalog, which a password changed or a store copied by pg_dumpall reorders while the policy is the same."""
     keep = [policy_roles_sorted(l) for l in dump.splitlines() if not l.startswith(("-- Dumped from", "-- Dumped by", "\\restrict", "\\unrestrict"))]
@@ -47,7 +47,7 @@ def policy_roles_sorted(line):
 
 
 def differences(a, b, names):
-    """Every difference, whole: a cut diff hid how far an upgraded store was from the lock (build lesson
+    """Every difference, whole: a cut diff once hid how far a store was from the lock (build lesson
     version-1-edited-in-place)."""
     lines = list(difflib.unified_diff(a.splitlines(), b.splitlines(), *names, lineterm="", n=1))
     hunks = sum(1 for line in lines if line.startswith("@@"))

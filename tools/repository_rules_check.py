@@ -25,7 +25,7 @@ GENERIC = {"sql", "show", "build", "read", "load", "rows", "store", "types", "qu
            "connections", "engines", "market", "perspectives", "cdc", "mysql", "postgresql", "plugin", "fixture", "schema",
            "catalog", "helpers", "misc", "data", "config", "index", "main", "lib", "check", "test", "tests", "mod", "owner"}
 # the names a tool or a hook finds by name, kept as they are
-NAMED_BY_TOOLS = {"lib.rs", "main.rs", "mod.rs", "__init__.py", "owner.toml", "README.md", "README.xml"}
+NAMED_BY_TOOLS = {"lib.rs", "main.rs", "mod.rs", "__init__.py", "README.md", "README.xml"}
 NAMED_PATHS = {".github/ISSUE_TEMPLATE/config.yml"}
 
 
@@ -69,9 +69,9 @@ def decision_paths():
 
 
 def generic_names(files):
-    """Tracked files named with a bare generic word. Kept: the names tools find (Cargo, Python, the installer's
-    owner.toml, README), tools/repository_rules_check.py (the operator's hooks run it by path), GitHub's issue template config, the
-    generated site, and a schema folder's table files, each named exactly as the table it makes."""
+    """Tracked files named with a bare generic word. Kept: the names tools find (Cargo, Python, README), GitHub's
+    issue template config, the generated site, and a schema folder's table files, each named exactly as the table it
+    makes."""
     out = []
     for f in files:
         name = os.path.basename(f)
@@ -166,6 +166,12 @@ def main():
     sys.path.insert(0, os.path.join(ROOT, "tools"))
     from sf.source_loader import manifest
     print(f"{len(manifest())} files, each listed, each a definition")
+
+    step("The tools against the spec: every tool in specs/spec_root.xml's registry in its own words, every tool the spec names there (tools/spec_tools_check.py)")
+    r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "spec_tools_check.py")], cwd=ROOT, capture_output=True, text=True)
+    if r.returncode:
+        fail(r.stdout[-1500:] + r.stderr[-500:])
+    print(r.stdout.strip().splitlines()[-1])
 
     step("Every path a decision names exists, or is written as planned:")
     missing = decision_paths()

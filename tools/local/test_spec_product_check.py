@@ -31,7 +31,20 @@ BROKEN = [
     ("order-keys", "a place the server's catalog gives, made numeric",
      "ALTER TABLE cortex.index_parts ALTER COLUMN \"position\" TYPE numeric;", "cortex.index_parts.position"),
     ("fence-per-statement", "a policy that fences by nothing", "CREATE POLICY zz_open ON ui.categories USING (design IS NOT NULL);", "ui.categories zz_open"),
-    ("pgvector-bundled", "no vector", "DROP EXTENSION vector CASCADE;", "vector"),
+    ("kind-parts", "objects that name no declared kind", "ALTER TABLE cortex.objects DROP CONSTRAINT objects_engine_kind_fkey;", "cortex.objects"),
+    ("uuidv7-log", "a log with no id made by the database", "ALTER TABLE cortex.row_changes ALTER COLUMN id DROP DEFAULT;", "cortex.row_changes.id"),
+    ("every-change-in-a-turn", "an operation with no turn", "ALTER TABLE cortex.operations ALTER COLUMN turn DROP NOT NULL;", "cortex.operations.turn"),
+    ("reject-keeps", "an account that may delete a turn", "GRANT DELETE ON cortex.turns TO cortex_service;", "cortex.turns"),
+    ("plugin-writes", "another account that may write a plugin's table", "GRANT INSERT ON ui.categories TO cortex_agent;", "ui.categories"),
+    ("typed-core", "an engine's option as JSON", "ALTER TABLE engine_mysql.tables ADD COLUMN zz_options jsonb;", "engine_mysql.tables.zz_options"),
+    ("one-open-turn", "no index holding one open turn", "DROP INDEX cortex.turns_one_open;", "cortex.turns"),
+    ("turn-lease", "an open turn with no lease required", "ALTER TABLE cortex.turns DROP CONSTRAINT turns_open_has_lease_check;", "cortex.turns.lease_until"),
+    ("undo-states", "no record of the turn undone", "ALTER TABLE cortex.operations RENAME COLUMN undoes TO zz_undoes;", "cortex.operations.undoes"),
+    ("knowledge-vectors", "an embedding required", "ALTER TABLE knowledge.passages DROP CONSTRAINT passages_check; ALTER TABLE knowledge.passages ALTER COLUMN embedding SET NOT NULL;",
+     "knowledge.passages.embedding"),
+    ("knowledge-global-tables", "a knowledge table of a design", "ALTER TABLE knowledge.sources ADD COLUMN design uuid;", "knowledge.sources"),
+    ("connection-profiles", "a column holding a password", "ALTER TABLE engine_mysql.connections ADD COLUMN password text;", "engine_mysql.connections.password"),
+    ("exact-migration", "no password hash kept", "ALTER TABLE engine_mysql.accounts RENAME COLUMN auth_string TO zz_auth;", "engine_mysql.accounts.auth_string"),
 ]
 
 
