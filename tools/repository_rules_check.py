@@ -26,7 +26,7 @@ GENERIC = {"sql", "show", "build", "read", "load", "rows", "store", "types", "qu
            "catalog", "helpers", "misc", "data", "config", "index", "main", "lib", "check", "test", "tests", "mod", "owner"}
 # the names a tool or a hook finds by name, kept as they are
 NAMED_BY_TOOLS = {"lib.rs", "main.rs", "mod.rs", "__init__.py", "README.md", "README.xml"}
-NAMED_PATHS = {".github/ISSUE_TEMPLATE/config.yml"}
+NAMED_PATHS = {".github/ISSUE_TEMPLATE/config.yml", "ui/index.html"}  # ui/index.html: the page Vite builds the UI from, by that name
 
 
 def brief_problems():

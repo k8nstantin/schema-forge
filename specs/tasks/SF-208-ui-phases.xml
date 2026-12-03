@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  SchemaForge task SF-208, GitHub issue #208: the UI, built screen by screen from the design "SchemaForge, redrawn", each
+  screen compared with the design by the builder first, then QA'd by the owner before the next one starts. Version 1
+  (2026-12-03), written at the owner's order: "make a plan, update the spec, then build off the spec". An agent reads
+  this file in the order its start element gives. Its history is its git log.
+-->
+<task id="o6b" key="SF-208" name="the UI, screen by screen" version="1" date="2026-12-03" depends="SF-207"
+      builds="crates/axon ui tools/app tools/ui docs/ui_screens.xml Cargo.toml Cargo.lock rust-toolchain.toml">
+
+  <start>Pointed at this file, you build from the files alone: read them whole first (specs/spec_root.xml, specs/build_rules.xml, specs/build_lessons.xml, this file, then every file under reads), and take nothing remembered or said in a session as authority. One phase at a time, in the order of build; a phase is finished only when its gates pass AND the owner has QA'd it and said so. Never start the next phase before that word. Before every step and every wait, one line: what it is and how long; after it, its result with its proof.</start>
+
+  <piece>A person opens SchemaForge in a browser, on the owner's own store, and sees the design's screens working on real rows, one more each phase. The design is the authority: every screen's layout, words, colours and actions are the design's. The UI names no engine: every engine, version, flavour, kind and option comes from the store's rows.</piece>
+
+  <never>
+    <rule id="design-is-the-authority">The design is "SchemaForge, redrawn" (https://claude.ai/artifact/7y6Jqt6ziLAsJTy4wwncFF, 19 screens; ui/screen_map.toml maps each element to its tables). Not the older mockups (docs/prototypes/ui_first_cut_screens*.html, the 23-screen page): they are superseded. A screen is built only after its section of the design is read whole.</rule>
+    <rule id="builder-compares-first">Before the owner sees a screen, the builder renders it in a browser on the owner's store, screenshots it, sets it beside the design's screen, and fixes every difference it can; the owner gets both images side by side and every difference left, said plainly with why.</rule>
+    <rule id="owner-qa-gate">Each phase ends at the owner's QA. The next phase starts only on the owner's word.</rule>
+    <rule id="no-engine-name">The server's and the UI's code never name an engine, a flavour, a kind or an engine's table or column. They come from the store: cortex.engines, engine_versions, engine_flavors, object_kinds, and an engine's own tables read through the catalog by their declared names. tools/ui/ui_engine_neutral_check.py fails on any engine word in crates/server or ui/src, as tools/cortex/engine_neutral_check.py does for the shared schema.</rule>
+    <rule id="no-fake-data">A screen shows the store's rows or says plainly that none are there yet. An element whose source does not exist yet (insight not built, no engine reader) is drawn as the design draws an absent layer, never filled with invented numbers.</rule>
+    <rule id="no-extra">Build what this file says and nothing more. A screen whose backend does not exist waits for its own task.</rule>
+    <rule id="no-guess">Versions of crates and packages are read from the registry the day they are added; a column is read from schema/ before it is queried.</rule>
+  </never>
+
+  <before>Merged on main: #207, the circle of trust and the source as definitions; the owner's store deployed and verified (4,411 objects). No server, no UI and no engine code exist: they were removed 2026-12-02 for the modular rebuild.</before>
+  <after>The insight builder (links, column uses, routine steps), the engine's reader (connections, tests, extracts) and the engine's writer (a definition's SQL) are their own tasks; the screens that need them are built after them (build, later).</after>
+
+  <reads>
+    <file path="https://claude.ai/artifact/7y6Jqt6ziLAsJTy4wwncFF" what="the design: 19 screens, its tokens, fonts and classes; read each screen's section whole before building it"/>
+    <file path="ui/screen_map.toml" what="what every element of every screen reads, keeps or works out"/>
+    <file path="docs/ui_screens.xml" what="the screens, the module (ui/ alone, removable; the server never serves or names the UI), the colours, the graphics pillars"/>
+    <file path="docs/canvas_perspectives.xml" what="the shape of a schema (families, links) and the cues; where it and the design differ, the design rules"/>
+    <file path="specs/spec_root.xml" what="decisions app-stack, pg-driver, local-origin, interfaces, canvas-state, canvas-speed, api-contract"/>
+  </reads>
+
+  <tools>
+    <note>The build session runs tools only: no raw cargo, npm, docker or curl.</note>
+    <tool cmd="python3 tools/app/app_build.py [--server] [--ui]">builds the server (clippy, warnings failing; its tests) and the UI (packages, type check, build)</tool>
+    <tool cmd="python3 tools/app/server_proof.py">the server on the owner's store as cortex_reader: every route, the Host check, no CORS</tool>
+    <tool cmd="python3 tools/app/app_preview.py">starts the server and the UI for the owner to open; prints the address</tool>
+    <tool cmd="python3 tools/ui/screen_compare.py --screen N">renders screen N on the owner's store and the design's screen N, and writes both images side by side</tool>
+    <tool cmd="python3 tools/ui/ui_engine_neutral_check.py">no engine word in the server's or the UI's code</tool>
+    <tool cmd="python3 tools/ui/screen_map_check.py">every table the screens read is installed</tool>
+  </tools>
+
+  <build>
+    <step n="0" name="axon and the shell">axon, SchemaForge's server (crates/axon, decisions axon and app-stack: axum 0.8, tokio-postgres and deadpool-postgres) reading the owner's store as cortex_reader, its password from the accounts file; the Host check first on every request (decision local-origin), no CORS header; routes /api/health, /api/engines (engines with versions and flavours, from the store), /api/designs (each design, its engine, version and flavour by declared name, its objects counted by kind). The UI (ui/, Vite, React, TypeScript; decision app-stack) served by its own server in development and talking to /api alone: the design's tokens light and dark, the rail (Home, Schema, Map, Sources, Find, Running) and the top bar (crumbs, the search with ⌘K), the theme switch. docs/ui_screens.xml names the design as the authority. tools/ui/ui_engine_neutral_check.py written. The owner QAs: the shell, light and dark.</step>
+    <step n="1" name="Home (screen 1)">Your schemas, each with its engine, version and flavour, its make-up by kind as a bar with a legend, its object count; + New schema and Extract from a source as the design places them (each goes to its screen when that screen is built, and until then says so). Continue your walk from the viewer's own trail (browser storage). Sources and Running come with step 6. So that Home has a schema to show, tools/ui/sample_design_load.py writes the repository's MySQL 8.0 sample into the owner's store as one import turn, read from a MySQL container's own catalog with the reader tools/cortex/shared_model_samples_proof.py already proves, through the cortex's rules as its service accounts. The owner QAs Home on the sample.</step>
+    <step n="2" name="Find (screen 10)">Objects and columns by name, grouped by kind, where they live; the preview's sign. Links and findings in the preview come with insight. The owner QAs.</step>
+    <step n="3" name="A table's dossier (screen 7), what the store holds">Kind, database, columns with their types, null and keys, the engine's own options of the table read from its engine's table by their declared columns, and its history (turns). Columns as the code uses them, who touches it, and its definition's SQL come with insight and the engine's writer. The owner QAs.</step>
+    <step n="4" name="The peek (screen 9)">A name's sign and what it is, Open and Copy; how it links here comes with insight. The owner QAs.</step>
+    <step n="5" name="Your categories (screen 11), the first write">A category made, named, coloured, objects put in it: one turn each through the cortex (decision canvas-state), undone with the design. The server's first write route, its type in the OpenAPI. The owner QAs.</step>
+    <step n="later" name="the screens that need parts not yet built">Map (5), Walk (6), the procedure's dossier (8), the overview (4), impact by column (15) and by dimension (18) after the insight builder; A source (12), New from a source (2), Extracting (3), a layer not pulled (14) after the engine's reader; Build a table (13) and Edit any object (16) after the engine's writer; Super mode (17) and Runtime parameters (19) after both. Each is planned in this file again, by the same rules, before it is built.</step>
+  </build>
+
+  <gates>
+    <gate step="each">python3 tools/app/app_build.py, exit 0 (clippy warnings fail it)</gate>
+    <gate step="each">python3 tools/app/server_proof.py, exit 0, on the owner's store</gate>
+    <gate step="each">python3 tools/ui/ui_engine_neutral_check.py, exit 0</gate>
+    <gate step="each">python3 tools/ui/screen_compare.py --screen N: the builder's comparison, every difference fixed or named</gate>
+    <gate step="each">python3 tools/repository_rules_check.py, exit 0</gate>
+    <gate step="each">the owner's QA, on the owner's word</gate>
+  </gates>
+
+  <done>The steps 0 to 5 built, each QA'd by the owner; the later screens planned here again before their parts are built.</done>
+</task>
