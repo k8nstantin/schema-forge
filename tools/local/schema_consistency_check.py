@@ -59,10 +59,8 @@ passes only with no finding unaccepted.
       an installed store (the owner's, or a deployment's container with its own accounts file)
   --schemas a,b reads those schemas alone (its proof's planted ones: tools/local/test_schema_consistency_check.py);
   PGPASSWORD, when set and no accounts file holds the user, is the user's password. --no-log writes no log.
-  --accepted FILE reads the accepted findings from FILE instead. --accept-all-into FILE, for the circle's proof alone
-  (tools/local/test_schema_update.py, on its own containers), writes every finding found into FILE as accepted by the
-  proof, never by the owner, so the proof can go on past the gates it first proves refuse; it never writes the
-  repository's file.
+  --accepted FILE reads the accepted findings from FILE instead (the circle's proof gives an empty one to prove the
+  gate refuses).
 
 The log goes to ~/schema-forge-lab-private/schema-consistency/.
 """
@@ -342,11 +340,6 @@ def source_checks():
     return out
 
 
-def toml_string(s):
-    """s as a TOML basic string."""
-    return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
-
-
 def spec_decisions():
     import xml.etree.ElementTree as ET
     return {d.get("id"): d.get("status") for d in ET.parse(os.path.join(ROOT, "specs", "spec_root.xml")).getroot().iter("decision")}
@@ -418,17 +411,6 @@ def run_checks(say):
     total = sum(c[0] for c in by_cat.values())
     clean = sum(c[1] for c in by_cat.values())
     say(f"  {'all':18} {clean:2} of {total:2} checks clean  {open_count:4} open")
-    into = arg("--accept-all-into", None)
-    if into:
-        into = os.path.abspath(os.path.expanduser(into))
-        if into == os.path.abspath(os.path.join(ROOT, "schema", "schema_consistency_accepted.toml")):
-            raise SystemExit("FAIL  --accept-all-into never writes the repository's accepted file: the owner decides what goes in it")
-        with open(into, "w", encoding="utf-8") as f:
-            for n, _, _, found in results:
-                for x in found:
-                    f.write(f"[[accepted]]\ncheck = {n}\nfinding = {toml_string(x[0])}\n"
-                            "reason = \"accepted by the proof of the circle, on its own containers\"\ndecided = \"the proof, never the owner\"\n\n")
-        say(f"  every finding written as accepted by the proof into {into}")
     return open_count, clean, total
 
 

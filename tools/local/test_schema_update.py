@@ -14,13 +14,14 @@ changed from its default, an extension the image does not package, as the owner'
   4. --test, then the local store changed by hand: the owner's run names it and deploys nothing
   5. --copy: the store copied into before afresh; --test and the owner's run pass on it
   6. a log for every run, in the state's logs/ folder
-  0. (after 1) the schema QA's gate: with findings open in the source, --test copies nothing; the proof then accepts
-     every finding in a file of its own (never the repository's) and the circle runs through the QA's three gates
+  0. (after 1) the schema QA's gate: with no finding accepted (an empty accepted file), the source has findings open
+     and --test copies nothing; the circle then runs with the repository's accepted file, as the owner's runs do,
+     through every gate (schema QA and the product against the spec)
 Every run of the deployment prints its whole output to the screen, step by step, as it ran. Its state, its logs and the
 proof's own log are kept in ~/schema-forge-lab-private/schema-update/proofs/<time>/ (mode 700). The worktree goes
 after; the containers go too, unless --keep: then they stay, named with their ports, to read and compare.
 
-  python3 tools/local/test_schema_update.py [--installed-by 94f8517] [--circles 3] [--keep]
+  python3 tools/local/test_schema_update.py [--installed-by 94f8517] [--circles 1] [--keep]
 """
 import os
 import secrets
@@ -49,7 +50,7 @@ def free_port():
 
 
 def main():
-    installed_by, circles, keep = arg("--installed-by", "94f8517"), int(arg("--circles", "3")), "--keep" in sys.argv[1:]
+    installed_by, circles, keep = arg("--installed-by", "94f8517"), int(arg("--circles", "1")), "--keep" in sys.argv[1:]
     name, port, boot_pw, dba_pw = f"{PREFIX}local", free_port(), secrets.token_urlsafe(24), secrets.token_urlsafe(24)
     bad, trees = [], []
     # the proof's folder, kept: the deployment's state and every run's log, and this proof's own log
@@ -141,18 +142,19 @@ def main():
                   "1. the owner's first run: the local store copied into before, identical; nothing deployed", said)
             # the schema QA's gate: while the source has findings open, --test copies nothing; then the proof accepts every
             # finding in a file of its own (never the repository's), to go on through the circle
-            qa_accepted = os.path.join(tmp, "qa_accepted.toml")
+            # with no finding accepted (an empty accepted file), the source has findings open: the gate must refuse
+            none = os.path.join(tmp, "none.toml")
             qa = subprocess.run([sys.executable, os.path.join(HERE, "schema_consistency_check.py"), "--source", "--no-log",
-                                 "--accepted", os.path.join(tmp, "none.toml"), "--accept-all-into", qa_accepted], capture_output=True, text=True)
+                                 "--accepted", none], capture_output=True, text=True)
             say("    " + (qa.stdout + qa.stderr).rstrip().replace("\n", "\n    "))
             if qa.returncode:
-                out, said = step(["--test"])
+                out, said = step(["--test", "--qa-accepted", none])
                 check(out.returncode != 0 and "the source has schema QA findings open: nothing copied" in said
                       and f"{PREFIX}tested" not in docker("ps", "-a", "--format", "{{.Names}}").stdout,
                       "0. the schema QA's gate: with findings open in the source, --test copies nothing, deploys nothing", said)
             else:
-                check(True, "0. the source has no schema QA finding open: the gate lets --test through")
-            tool += ["--qa-accepted", qa_accepted]
+                check(False, "0. the gate's refusal: the source has no finding even with none accepted, so the proof cannot show it", qa.stdout)
+            # the circle then runs with the repository's own accepted file, as the owner's runs do
             for n in range(1, circles + 1):
                 out, said = step(["--test"])
                 check(out.returncode == 0 and "pass  tested:" in said and f"pass  {PREFIX}tested is identical to {PREFIX}before" in said

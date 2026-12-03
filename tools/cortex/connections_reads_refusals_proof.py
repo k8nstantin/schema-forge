@@ -103,7 +103,7 @@ def main():
         kept = store.value(f"SELECT count(*) FROM cortex.workspace_connections WHERE id = '{conn}'")
         check(rc != 0 and "is being read" in err and str(first) in err and kept == "1", "a connection with a running read is not removed", err)
         rc, _, err = run("cortex_service", f"UPDATE cortex.source_reads SET outcome = 'stored', ended_at = now() WHERE id = '{first}';")
-        check(rc != 0 and "source_reads_check" in err, "a stored read always names its turn", err)
+        check(rc != 0 and "source_reads_outcome_check2" in err, "a stored read always names its turn", err)
         # the read's import turn: a namespace and an object, committed; the read stored with it
         out = store.sql(in_turn(d, b, f"""INSERT INTO cortex.namespaces (design, name, position) VALUES ('{d}', 'shop', 1);
             INSERT INTO cortex.objects (design, engine, namespace, kind, name, position) SELECT '{d}', 'mysql', id, 'table', 'orders', 1 FROM cortex.namespaces WHERE design = '{d}';""",

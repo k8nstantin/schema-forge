@@ -6,6 +6,8 @@ tools/local/test_schema_update.py):
      collate en_US.UTF-8) is made with --locale=en_US.UTF-8, never C
   3. a locale differing by name alone is allowed only between two systems (the owner's macOS and the image's Linux)
      that sort alike; two copies on one system must have the same provider, collate, ctype and locale
+  4. the source is definitions: the loader refuses an ALTER but ENABLE ROW LEVEL SECURITY; the repository's source
+     holds none; a service account's password goes into its own CREATE ROLE
   2. the drop prompt reads without echo (a password typed into it by mistake is never shown), takes drop alone, and
      never reads the terminal's echoing input()
 
@@ -52,6 +54,17 @@ def main():
     two_os = su.compare({("database", "template1"): libc_en, linux: "macOS", sorts: "x"}, {("database", "template1"): icu_en, linux: "Linux", sorts: "x"}, "local", "before")
     check(not two_os[0] and any("locale database template1" in n for n in two_os[1]),
           "3. the local store (macOS libc) and its copy (Linux ICU) sorting alike: the locale's name named, by design", f"differ {two_os[0]}")
+
+    sys.path.insert(0, os.path.dirname(HERE))
+    from sf import source_loader as sl
+    for text, refused, what in (("ALTER TABLE cortex.objects OWNER TO cortex_owner;", True, "an ALTER ... OWNER TO"),
+                                ("ALTER TABLE ONLY cortex.objects\n    ADD CONSTRAINT x UNIQUE (id);", True, "an ALTER ... ADD CONSTRAINT"),
+                                ("ALTER ROLE x PASSWORD 'p';", True, "an ALTER ROLE"),
+                                ("ALTER TABLE cortex.objects ENABLE ROW LEVEL SECURITY;", False, "ENABLE ROW LEVEL SECURITY")):
+        check(bool(sl.alters(text)) == refused, f"4. the loader {'refuses' if refused else 'takes'} {what}", f"alters gave {sl.alters(text)}")
+    check(len(sl.manifest()) > 0, "4. the source holds no ALTER but row security's: the loader reads it whole")
+    check("ALTER" not in sl.roles_sql({"cortex_reader": "p"}) and "cortex_reader WITH" in sl.roles_sql({"cortex_reader": "p"})
+          and "PASSWORD 'p';" in sl.roles_sql({"cortex_reader": "p"}), "4. a service account's password goes into its own CREATE ROLE, no ALTER ROLE")
 
     confirm = getattr(su, "confirm_drop", None)
     check(confirm is not None, "2. the drop prompt is one function, confirm_drop", "schema_update.py has none")

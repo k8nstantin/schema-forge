@@ -58,7 +58,9 @@ install it, prove it and fill its knowledge:
   integrity and the source, 28 checks scored per category) gates the circle three times: the source in a container of
   its own before any copy, the tested copy before the owner's store, and the owner's store at the end. A finding is
   fixed in the source or accepted by the owner, with its reason, in `schema/schema_consistency_accepted.toml`
-  (`tools/local/test_schema_consistency_check.py` proves every check on planted defects).
+  (`tools/local/test_schema_consistency_check.py` proves every check on planted defects). Beside it at every gate,
+  `tools/local/spec_product_check.py` checks the product against the spec's decisions, each check named by its
+  decision (`tools/local/test_spec_product_check.py` breaks one thing per decision and proves each is named).
 - **The schema designed from its two structures.** The source, MySQL itself: every catalog table of 5.7, 8.0, 8.4
   and 9.7 (360) is classed in `engines/mysql/catalog_map.toml`, and `tools/mysql/catalog_map_check.py` proves
   engine_mysql holds all of it (61 tables). The destination, the locked screens: every element of the 19 screens is
