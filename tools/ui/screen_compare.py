@@ -8,6 +8,8 @@ copy tools/ui/design_snapshot.py kept in ~/schema-forge-lab-private/ui-design/. 
 
   python3 tools/ui/screen_compare.py --screen 1 --app http://127.0.0.1:5173/#/ [--theme light|dark] [--design FILE]
                                      [--click TEXT]   (the app's first link or button holding TEXT clicked before capturing)
+                                     [--design docs/prototypes/ui_first_cut_screens_v2.html#home --design-selector "#s-home .frame"]
+                                                      (the first cut: its screen by the address, the part to capture)
 """
 import datetime
 import glob
@@ -35,16 +37,19 @@ def main():
         raise SystemExit(f"FAIL  --theme is light or dark, not {theme!r}")
     # the newest copy tools/ui/design_snapshot.py kept of the design's artifact (7y6Jqt6ziLAsJTy4wwncFF, file artifact-386bc107-*)
     kept = sorted(glob.glob(os.path.expanduser("~/schema-forge-lab-private/ui-design/*/artifact-386bc107-*.html")))
-    design = os.path.expanduser(arg("--design", kept[-1] if kept else ""))
+    # --design FILE[#screen] (the first cut picks its screen by the address); --design-selector the part to capture
+    design, _, anchor = os.path.expanduser(arg("--design", kept[-1] if kept else "")).partition("#")
+    design = os.path.abspath(design)
     if not os.path.exists(design):
         raise SystemExit(f"FAIL  no copy of the design at {design}")
+    selector = arg("--design-selector", f"s{screen}")
     out = os.path.expanduser(f"~/schema-forge-lab-private/ui-compare/{datetime.datetime.now():%Y%m%dT%H%M%S}-screen{screen}-{theme}")
     os.makedirs(out, mode=0o700, exist_ok=True)
     node = shutil.which("node")
     script = os.path.join(ROOT, "tools", "ui", "screen_capture.mjs")
     shots = {}
     click = arg("--click", "")
-    for name, url, section in (("app", app, ""), ("design", f"file://{design}", f"s{screen}")):
+    for name, url, section in (("app", app, ""), ("design", f"file://{design}" + (f"#{anchor}" if anchor else ""), selector)):
         path = os.path.join(out, f"{name}.png")
         r = subprocess.run([node, script, url, path, section, theme] + ([click] if click and name == "app" else []), capture_output=True, text=True)
         if r.returncode:

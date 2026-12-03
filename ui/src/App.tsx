@@ -1,106 +1,51 @@
-// The shell, as the design draws it: the rail (Home, Schema, Map, Sources, Find, Running) and the top bar (where you
-// are, the search with ⌘K). A place not built yet says so plainly (specs/tasks/SF-208-ui-phases.xml, rule
-// no-fake-data); each screen arrives in its own step.
+// The app as the first cut draws it (docs/prototypes/ui_first_cut_screens_v2.html): one frame, its top bar (the SF
+// mark, where you are, each screen's own actions), the screen below. Places by the address: #/ (Schemas, screen 01),
+// #/new (New schema, screen 04), #/schema/<id> (a schema opened). A place not built yet says so plainly
+// (specs/tasks/SF-208-ui-phases.xml, rule no-fake-data).
 import { useEffect, useState } from "react";
 import { HomeScreen } from "./home_screen";
-import { Icons } from "./icons";
 import { NewSchemaScreen } from "./new_schema_screen";
 import { SchemaScreen } from "./schema_screen";
+import { Topbar } from "./topbar";
 
-// light or dark follows the viewer's system, as the design's app does (it has no switch of its own)
-type Place = "home" | "schema" | "map" | "conn" | "search" | "bell" | "new" | "extract";
-
-// what each place not built yet is, and what it waits for (specs/tasks/SF-208-ui-phases.xml)
-const COMES: Partial<Record<Place, string>> = {
-  schema: "Open a schema from Home: each one there opens on its own page.",
-  extract: "Extracting a schema from a live server, choosing what to take and watching the gears, comes with the engine's reader.",
+// what each place not built yet is, and what it waits for
+const NOT_BUILT: Record<string, string> = {
+  connections: "Connections, your live servers with their tests, come with the engine's reader.",
+  source: "Extracting from a live server comes with the engine's reader.",
+  scratch: "A schema from scratch, its tables built by hand, comes with the engine's writer.",
+  sql: "A schema's SQL comes with the engine's writer.",
+  map: "A schema's map comes after the insight builder.",
+  delete: "Deleting a schema comes with axon's first write.",
 };
 
-/** The part of the address after the place: a schema's id in #/schema/<id>. */
-function idFromHash(): string {
-  return window.location.hash.replace(/^#\/?/, "").split("/")[1] ?? "";
+function NotBuilt({ what }: { what: string }) {
+  return (
+    <div className="frame">
+      <Topbar crumbs={[{ label: "Schemas", href: "#/" }, { label: "Not built yet" }]} />
+      <div className="body">
+        <div className="banner">{NOT_BUILT[what] ?? "This screen comes in its own step of the plan."}</div>
+        <a className="btn" href="#/" style={{ alignSelf: "flex-start" }}>Back to Schemas</a>
+      </div>
+    </div>
+  );
 }
 
-const RAIL: { id: Place; icon: string; label: string }[] = [
-  { id: "home", icon: "i-home", label: "Home" },
-  { id: "schema", icon: "i-grid", label: "Schema" },
-  { id: "map", icon: "i-map", label: "Map" },
-  { id: "conn", icon: "i-plug", label: "Sources" },
-  { id: "search", icon: "i-search", label: "Find" },
-];
-
-const TITLES: Record<Place, string> = {
-  home: "Home", schema: "Schema", map: "Map", conn: "Sources", search: "Find", bell: "Running",
-  new: "New schema", extract: "Extract from a source",
-};
-
-function placeFromHash(): Place {
-  const p = window.location.hash.replace(/^#\/?/, "").split("/")[0];
-  return (["schema", "map", "conn", "search", "bell", "new", "extract"] as string[]).includes(p) ? (p as Place) : "home";
+function route(): string[] {
+  return window.location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
 }
 
 export function App() {
-  const [place, setPlace] = useState<Place>(placeFromHash);
-  const [id, setId] = useState<string>(idFromHash);
+  const [path, setPath] = useState<string[]>(route);
 
   useEffect(() => {
-    const onHash = () => {
-      setPlace(placeFromHash());
-      setId(idFromHash());
-    };
+    const onHash = () => setPath(route());
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
 
-  const go = (p: Place) => {
-    window.location.hash = p === "home" ? "#/" : `#/${p}`;
-  };
-
-  return (
-    <div className="app">
-      <Icons />
-      <nav className="rail" aria-label="SchemaForge">
-        <svg width="32" height="32" style={{ marginBottom: 8 }} aria-hidden="true"><use href="#i-mark" /></svg>
-        {RAIL.map((r) => (
-          <button key={r.id} className={`r${place === r.id ? " on" : ""}`} onClick={() => go(r.id)} aria-current={place === r.id ? "page" : undefined}>
-            <svg width="20" height="20" aria-hidden="true"><use href={`#${r.icon}`} /></svg>
-            {r.label}
-          </button>
-        ))}
-        <span className="sp" />
-        <button className={`r${place === "bell" ? " on" : ""}`} onClick={() => go("bell")} aria-current={place === "bell" ? "page" : undefined}>
-          <svg width="20" height="20" aria-hidden="true"><use href="#i-bell" /></svg>
-          Running
-        </button>
-      </nav>
-      <div className="shell">
-        <header className="top">
-          <span className="crumbs">
-            {place !== "home" && <><a href="#/" style={{ color: "inherit" }}>Home</a><span>/</span></>}
-            <b>{TITLES[place]}</b>
-          </span>
-          <span className="search" style={{ marginLeft: "auto" }}>
-            <svg width="16" height="16" aria-hidden="true"><use href="#i-search" /></svg>
-            Find any object or column
-            <span className="kbd" style={{ marginLeft: "auto" }}>⌘K</span>
-          </span>
-        </header>
-        <main className="body">
-          {place === "home" ? (
-            <HomeScreen />
-          ) : place === "new" ? (
-            <NewSchemaScreen />
-          ) : place === "schema" && id ? (
-            <SchemaScreen id={id} />
-          ) : (
-            <div className="empty">
-              <h3>{TITLES[place]}</h3>
-              <p className="muted small">{COMES[place] ?? "Not built yet: this screen comes in its own step of the plan (specs/tasks/SF-208-ui-phases.xml)."}</p>
-              <a className="btn q s" href="#/">Back to Home</a>
-            </div>
-          )}
-        </main>
-      </div>
-    </div>
-  );
+  const [place, id, sub] = path;
+  if (!place) return <HomeScreen />;
+  if (place === "new") return <NewSchemaScreen />;
+  if (place === "schema" && id && !sub) return <SchemaScreen id={id} />;
+  return <NotBuilt what={place === "schema" ? sub ?? "" : place} />;
 }

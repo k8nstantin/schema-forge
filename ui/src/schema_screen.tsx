@@ -1,9 +1,10 @@
-// A schema opened from Home: its databases, and every object in each by kind (in the engine's order) with its columns
-// counted, filtered by name; all from axon's /api/designs/{id}/objects (specs/tasks/SF-208-ui-phases.xml, step 1).
-// A table's own page (its dossier) comes in step 3.
+// A schema opened from Schemas, in the first cut's frame, top bar and list (docs/prototypes/ui_first_cut_screens_v2.html):
+// its databases, and every object in each by kind (in the engine's order) with its columns counted, filtered by name;
+// all from axon's /api/designs/{id}/objects. A table's own page (its dossier) comes in its own step.
 import { useEffect, useMemo, useState } from "react";
 import { Design, Engine, ObjectRow, get } from "./api";
-import { MakeUp, colourOf } from "./home_screen";
+import { colourOf, counted } from "./home_screen";
+import { Topbar } from "./topbar";
 
 const n = (v: number) => v.toLocaleString("en-US");
 
@@ -16,15 +17,20 @@ export function SchemaScreen({ id }: { id: string }) {
 
   useEffect(() => {
     let live = true;
+    setDesign(null);
     setObjects(null);
     setError(null);
     Promise.all([get<Engine[]>("/api/engines"), get<Design[]>("/api/designs"), get<ObjectRow[]>(`/api/designs/${encodeURIComponent(id)}/objects`)])
       .then(([e, ds, objs]) => {
-        if (live) {
-          setEngines(e);
-          setDesign(ds.find((d) => d.id === id) ?? null);
-          setObjects(objs);
+        if (!live) return;
+        const d = ds.find((x) => x.id === id);
+        if (!d) {
+          setError("this schema is no longer in the store");
+          return;
         }
+        setEngines(e);
+        setDesign(d);
+        setObjects(objs);
       })
       .catch((err: Error) => live && setError(err.message));
     return () => {
@@ -45,44 +51,48 @@ export function SchemaScreen({ id }: { id: string }) {
     return out;
   }, [objects, filter]);
 
-  if (error) return <div className="err">This schema could not be opened: {error}</div>;
-  if (!objects || !design) return <span className="small muted">Opening the schema…</span>;
   const shown = groups.reduce((s, g) => s + g.rows.length, 0);
 
   return (
-    <div className="col" style={{ gap: 16 }}>
-      <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
-        <div className="row" style={{ gap: 10 }}>
-          <h2 className="mono" style={{ fontSize: 26 }}>{design.name}</h2>
-          <span className="kindtag">{design.version.name} · {n(design.namespaces)} {design.namespaces === 1 ? "database" : "databases"}</span>
-        </div>
-        <input className="filter" placeholder="Filter by name" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Filter objects by name" />
-      </div>
-      <div className="col" style={{ gap: 6 }}>
-        <MakeUp d={design} engines={engines} height={10} />
-        <div className="legend">
-          {design.kinds.map((k) => (
-            <span key={k.kind}><span className="sw" style={{ background: colourOf(engines, design.engine.id, k.kind) }} />{k.name} <b className="mono" style={{ color: "var(--ink)" }}>{n(k.count)}</b></span>
-          ))}
-          <span style={{ marginLeft: "auto" }}>{filter ? `${n(shown)} of ${n(objects.length)} shown` : `${n(objects.length)} objects`}</span>
-        </div>
-      </div>
-      {groups.length === 0 && <span className="small muted">No object's name holds “{filter}”.</span>}
-      {groups.map((g) => (
-        <div key={g.namespace} className="col" style={{ gap: 6 }}>
-          <h3><span className="mono">{g.namespace}</span> <span className="xs muted">{n(g.rows.length)}</span></h3>
-          <div className="list">
-            {g.rows.map((o) => (
-              <div key={`${o.kind}/${o.name}`} className="li" style={{ gridTemplateColumns: "12px minmax(0,1fr) auto auto" }}>
-                <span className="sw" style={{ background: colourOf(engines, design.engine.id, o.kind) }} />
-                <span className="mono">{o.name}</span>
-                <span className="xs muted">{o.kind_name}</span>
-                <span className="xs muted">{n(o.columns)} {o.columns === 1 ? "column" : "columns"}</span>
-              </div>
-            ))}
+    <div className="frame">
+      <Topbar crumbs={[{ label: "Schemas", href: "#/" }, { label: design?.name ?? "…" }]}>
+        {design && <span className="chip engine"><span className="dot" />{design.version.name}</span>}
+      </Topbar>
+      {design && objects && (
+        <div className="subbar">
+          <div className="input">
+            <span aria-hidden="true">🔎</span>
+            <input type="text" placeholder="Filter by name..." value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Filter objects by name" />
           </div>
+          <span className="muted" style={{ fontSize: 12.5 }}>
+            {design.kinds.map((k) => `${n(k.count)} ${counted(k.count, k.name)}`).join(" · ")} · {n(design.namespaces)} {design.namespaces === 1 ? "database" : "databases"}
+            {filter ? ` · ${n(shown)} of ${n(objects.length)} shown` : ""}
+          </span>
         </div>
-      ))}
+      )}
+      <div className="body">
+        {error && <div className="banner crit">This schema could not be opened: {error}</div>}
+        {!error && (!design || !objects) && <span className="muted">Opening the schema…</span>}
+        {design && objects && groups.length === 0 && <span className="muted">No object's name holds “{filter}”.</span>}
+        {design && groups.map((g) => (
+          <div key={g.namespace} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <h3 style={{ fontSize: 15 }}><span className="mono" style={{ fontSize: 14 }}>{g.namespace}</span> <span className="badge">{n(g.rows.length)}</span></h3>
+            <table className="list">
+              <colgroup><col style={{ width: "60%" }} /><col style={{ width: "25%" }} /><col style={{ width: "15%" }} /></colgroup>
+              <thead><tr><th>Name</th><th>Kind</th><th className="num">Columns</th></tr></thead>
+              <tbody>
+                {g.rows.map((o) => (
+                  <tr key={`${o.kind}/${o.name}`}>
+                    <td className="mono"><span className="sw" style={{ background: colourOf(engines, design.engine.id, o.kind), marginRight: 8 }} />{o.name}</td>
+                    <td>{o.kind_name}</td>
+                    <td className="num">{n(o.columns)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
