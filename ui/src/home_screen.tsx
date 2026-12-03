@@ -50,7 +50,7 @@ export function HomeScreen() {
     <div className="welcome">
       <div className="col" style={{ gap: 8 }}>
         <h1 className="wh1">What do you want to work on?</h1>
-        <p className="lead">Start a schema, or open one you have. Everything here is read from your store.</p>
+        <p className="lead">Start a schema, or open one you have: your schemas are read from your store.</p>
       </div>
       <div className="wgrid">
         <a className="wcard" href="#/new">
