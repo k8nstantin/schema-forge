@@ -186,11 +186,22 @@ DECLARE
   ns text := (SELECT namespace FROM cortex.plugins WHERE id = plugin);
   t  record;
 BEGIN
-  FOR t IN SELECT c.oid, c.relname, pt.name AS registered, pt.extends FROM pg_class c
+  FOR t IN SELECT c.oid, c.relname, pt.name AS registered, pt.extends, pt.global FROM pg_class c
              LEFT JOIN cortex.plugin_tables pt ON pt.plugin = check_plugin.plugin AND pt.name = c.relname
             WHERE c.relnamespace = ns::regnamespace AND c.relkind = 'r' LOOP
     IF t.registered IS NULL THEN
       RAISE EXCEPTION '%.% is not in cortex.plugin_tables', ns, t.relname;
+    END IF;
+    IF t.global THEN
+      IF NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = t.oid AND attname = 'id' AND atttypid = 'uuid'::regtype AND attnotnull)
+         OR EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = t.oid AND attname = 'design' AND NOT attisdropped) THEN
+        RAISE EXCEPTION '%.% is global: it needs id UUID NOT NULL and no design', ns, t.relname;
+      END IF;
+      IF NOT EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conrelid = t.oid AND k.contype = 'p'
+                        AND k.conkey = ARRAY[(SELECT attnum FROM pg_attribute WHERE attrelid = t.oid AND attname = 'id')]::int2[]) THEN
+        RAISE EXCEPTION '%.% is global but is not keyed by id', ns, t.relname;
+      END IF;
+      CONTINUE;
     END IF;
     IF t.extends = 'workspace_connections' THEN
       IF NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = t.oid AND attname = 'id' AND atttypid = 'uuid'::regtype AND attnotnull)
@@ -234,7 +245,7 @@ ALTER FUNCTION cortex.check_plugin(plugin text) OWNER TO cortex_owner;
 -- Name: FUNCTION check_plugin(plugin text); Type: COMMENT; Schema: cortex; Owner: cortex_owner
 --
 
-COMMENT ON FUNCTION cortex.check_plugin(plugin text) IS 'refuses a plugin whose namespace holds a table that is not a plug: unregistered; not of a design keyed (design, id) and extending what it says; or, extending a workspace''s connection, not keyed by id with a foreign key to it ON DELETE CASCADE';
+COMMENT ON FUNCTION cortex.check_plugin(plugin text) IS 'refuses a plugin whose namespace holds a table that is not a plug: unregistered; not of a design keyed (design, id) and extending what it says; extending a workspace''s connection but not keyed by id with a foreign key to it ON DELETE CASCADE; or global but not keyed by id alone, or with a design';
 
 
 --
@@ -394,8 +405,10 @@ CREATE FUNCTION cortex.fit_plugin(plugin text) RETURNS void
     AS $$
 DECLARE
   p     cortex.plugins;
+  o     cortex.plugins;
   tabs  text[];
   conns text[];
+  globs text[];
   t     text;
   mine  text;
 BEGIN
@@ -403,9 +416,10 @@ BEGIN
   IF current_user <> p.namespace || '_owner' THEN
     RAISE EXCEPTION 'fit_plugin %: run it as %, the owner of %', plugin, p.namespace || '_owner', p.namespace;
   END IF;
-  SELECT coalesce(array_agg(name ORDER BY name) FILTER (WHERE extends IS DISTINCT FROM 'workspace_connections'), '{}'),
-         coalesce(array_agg(name ORDER BY name) FILTER (WHERE extends = 'workspace_connections'), '{}')
-    INTO tabs, conns FROM cortex.plugin_tables WHERE plugin_tables.plugin = fit_plugin.plugin;
+  SELECT coalesce(array_agg(name ORDER BY name) FILTER (WHERE NOT global AND extends IS DISTINCT FROM 'workspace_connections'), '{}'),
+         coalesce(array_agg(name ORDER BY name) FILTER (WHERE extends = 'workspace_connections'), '{}'),
+         coalesce(array_agg(name ORDER BY name) FILTER (WHERE global), '{}')
+    INTO tabs, conns, globs FROM cortex.plugin_tables WHERE plugin_tables.plugin = fit_plugin.plugin;
   EXECUTE format('REVOKE ALL ON SCHEMA %I FROM PUBLIC', p.namespace);
   EXECUTE format('GRANT USAGE ON SCHEMA %I TO cortex_service, cortex_agent, cortex_reader, %I', p.namespace, p.account);
   EXECUTE format('REVOKE ALL ON ALL TABLES IN SCHEMA %I FROM PUBLIC', p.namespace);
@@ -419,7 +433,6 @@ BEGIN
     PERFORM cortex.attach_history(p.namespace, tabs);
   END IF;
   PERFORM cortex.fence(p.namespace, tabs);
-  -- a connection's table: its engine's connections alone for its service account, every one for the cortex's accounts
   mine := 'id IN (SELECT id FROM cortex.workspace_connections WHERE engine IN (SELECT cortex.engines_of(current_user)))';
   FOREACH t IN ARRAY conns LOOP
     EXECUTE format('ALTER TABLE %I.%I ENABLE ROW LEVEL SECURITY', p.namespace, t);
@@ -428,6 +441,15 @@ BEGIN
     EXECUTE format('DROP POLICY IF EXISTS own_engine ON %I.%I', p.namespace, t);
     EXECUTE format('CREATE POLICY own_engine ON %I.%I TO PUBLIC USING (%s) WITH CHECK (%s)', p.namespace, t, mine, mine);
   END LOOP;
+  -- a global table: the cortex's owner may pass on reading and referencing it, and passes them now to every plugin
+  -- already plugged in; one plugged in later gets them from cortex.open_to and cortex.plug_in
+  IF cardinality(globs) > 0 THEN
+    EXECUTE format('GRANT USAGE ON SCHEMA %I TO cortex_owner WITH GRANT OPTION', p.namespace);
+    FOREACH t IN ARRAY globs LOOP
+      EXECUTE format('GRANT SELECT, REFERENCES ON %I.%I TO cortex_owner WITH GRANT OPTION', p.namespace, t);
+    END LOOP;
+    PERFORM cortex.share_globals(plugin);
+  END IF;
 END $$;
 
 
@@ -437,7 +459,39 @@ ALTER FUNCTION cortex.fit_plugin(plugin text) OWNER TO cortex_owner;
 -- Name: FUNCTION fit_plugin(plugin text); Type: COMMENT; Schema: cortex; Owner: cortex_owner
 --
 
-COMMENT ON FUNCTION cortex.fit_plugin(plugin text) IS 'the plugin''s side of plugging in, run as its owner, again by a migration that adds a table: its tables written by its service account alone, read by the cortex''s accounts; a design''s fenced by design and logged unless the plugin is derived; a connection''s fenced by engine, never logged';
+COMMENT ON FUNCTION cortex.fit_plugin(plugin text) IS 'the plugin''s side of plugging in, run as its owner, again by a migration that adds a table: its tables written by its service account alone, read by the cortex''s accounts; a design''s fenced by design and logged unless the plugin is derived; a connection''s fenced by engine, never logged; a global one neither, its reading and referencing held by cortex_owner with grant option, to be passed to every plugin';
+
+
+--
+-- Name: grant_global(text, text); Type: FUNCTION; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE FUNCTION cortex.grant_global(ns text, t text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'cortex'
+    AS $$
+DECLARE
+  o cortex.plugins;
+BEGIN
+  FOR o IN SELECT * FROM cortex.plugins WHERE kind <> 'core' AND namespace <> ns ORDER BY kind = 'engine', id LOOP
+    EXECUTE format('REVOKE SELECT, REFERENCES ON %I.%I FROM %I, %I', ns, t, o.owner, o.account);
+    EXECUTE format('REVOKE USAGE ON SCHEMA %I FROM %I, %I', ns, o.owner, o.account);
+  END LOOP;
+  FOR o IN SELECT * FROM cortex.plugins WHERE kind <> 'core' AND namespace <> ns ORDER BY kind = 'engine', id LOOP
+    EXECUTE format('GRANT USAGE ON SCHEMA %I TO %I, %I', ns, o.owner, o.account);
+    EXECUTE format('GRANT REFERENCES ON %I.%I TO %I', ns, t, o.owner);
+    EXECUTE format('GRANT SELECT ON %I.%I TO %I', ns, t, o.account);
+  END LOOP;
+END $$;
+
+
+ALTER FUNCTION cortex.grant_global(ns text, t text) OWNER TO cortex_owner;
+
+--
+-- Name: FUNCTION grant_global(ns text, t text); Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON FUNCTION cortex.grant_global(ns text, t text) IS 'gives one global table to every plugin but its own (REFERENCES to its owner, SELECT to its service account) in one order, features then engines by id, as cortex_owner, taking back what it gave before so the grants read the same on every path';
 
 
 --
@@ -530,6 +584,34 @@ COMMENT ON FUNCTION cortex.notify_turn() IS 'numbers a turn in its design''s com
 
 
 --
+-- Name: open_globals(text); Type: FUNCTION; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE FUNCTION cortex.open_globals(plugin text) RETURNS void
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'cortex'
+    AS $$
+DECLARE
+  g record;
+BEGIN
+  FOR g IN SELECT o.namespace, pt.name FROM cortex.plugin_tables pt JOIN cortex.plugins o ON o.id = pt.plugin
+            WHERE pt.global AND pt.plugin <> open_globals.plugin
+              AND to_regclass(format('%I.%I', o.namespace, pt.name)) IS NOT NULL ORDER BY o.namespace, pt.name LOOP
+    PERFORM cortex.grant_global(g.namespace, g.name);
+  END LOOP;
+END $$;
+
+
+ALTER FUNCTION cortex.open_globals(plugin text) OWNER TO cortex_owner;
+
+--
+-- Name: FUNCTION open_globals(plugin text); Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON FUNCTION cortex.open_globals(plugin text) IS 'gives every other plugin''s global table again, in one order, so this plugin''s owner may reference it and its service account read it';
+
+
+--
 -- Name: open_to(text); Type: FUNCTION; Schema: cortex; Owner: cortex_owner
 --
 
@@ -546,9 +628,12 @@ BEGIN
   EXECUTE format('GRANT REFERENCES ON cortex.designs, cortex.namespaces, cortex.objects, cortex.columns, cortex.indexes, cortex.index_parts, cortex.constraints, cortex.constraint_columns TO %I',
                  p.namespace || '_owner');
   EXECUTE format('GRANT REFERENCES ON cortex.workspace_connections TO %I', p.namespace || '_owner');
+  EXECUTE format('GRANT REFERENCES ON cortex.engines, cortex.engine_versions, cortex.engine_flavors, cortex.object_kinds TO %I', p.namespace || '_owner');
   EXECUTE format('GRANT EXECUTE ON FUNCTION cortex.log_row(), cortex.designs_of(name), cortex.attach_history(text, text[]), cortex.fence(text, text[]), cortex.fit_plugin(text) TO %I',
                  p.namespace || '_owner');
   EXECUTE format('GRANT EXECUTE ON FUNCTION cortex.register_table(text, text, text, text) TO %I', p.namespace || '_owner');
+  EXECUTE format('GRANT EXECUTE ON FUNCTION cortex.register_global_table(text, text, text), cortex.share_globals(text) TO %I', p.namespace || '_owner');
+  PERFORM cortex.open_globals(plugin);
 END $$;
 
 
@@ -558,7 +643,7 @@ ALTER FUNCTION cortex.open_to(plugin text) OWNER TO cortex_owner;
 -- Name: FUNCTION open_to(plugin text); Type: COMMENT; Schema: cortex; Owner: cortex_owner
 --
 
-COMMENT ON FUNCTION cortex.open_to(plugin text) IS 'what a plugin''s owner needs of the cortex to build on it: to see it, to reference the tables its own extend, a workspace''s connection among them, and to register a table its migration adds';
+COMMENT ON FUNCTION cortex.open_to(plugin text) IS 'what a plugin''s owner needs of the cortex to build on it: to see it, to reference the tables its own extend (a workspace''s connection, the engines'' declarations and every other plugin''s global table among them), and to register a table its migration adds';
 
 
 --
@@ -603,13 +688,12 @@ BEGIN
     EXECUTE 'GRANT SELECT ON ' || (SELECT string_agg('cortex.' || m, ', ') FROM unnest(model) m) || format(' TO %I', p.account);
   ELSE
     EXECUTE 'GRANT SELECT, INSERT, UPDATE, DELETE ON ' || (SELECT string_agg('cortex.' || m, ', ') FROM unnest(model) m) || format(' TO %I', p.account);
-    -- its own engine's connections (the fence), written whole with its own table's row; never a connection's id,
-    -- engine or created_at changed
     EXECUTE format('GRANT SELECT, INSERT, DELETE ON cortex.workspace_connections TO %I', p.account);
     EXECUTE format('GRANT UPDATE (name, comment) ON cortex.workspace_connections TO %I', p.account);
   END IF;
   EXECUTE format('GRANT EXECUTE ON FUNCTION cortex.designs_of(name) TO %I', p.account);
   EXECUTE format('GRANT EXECUTE ON FUNCTION cortex.engines_of(name) TO %I', p.account);
+  PERFORM cortex.open_globals(plugin);
 END $$;
 
 
@@ -619,7 +703,40 @@ ALTER FUNCTION cortex.plug_in(plugin text) OWNER TO cortex_owner;
 -- Name: FUNCTION plug_in(plugin text); Type: COMMENT; Schema: cortex; Owner: cortex_owner
 --
 
-COMMENT ON FUNCTION cortex.plug_in(plugin text) IS 'the cortex''s side of plugging in: the cortex''s own grants, history and fence; or a plugin''s tables checked and its service account given its rights on the cortex (a feature''s: the model read, never written; an engine''s: its own engine''s connections written)';
+COMMENT ON FUNCTION cortex.plug_in(plugin text) IS 'the cortex''s side of plugging in: the cortex''s own grants, history and fence; or a plugin''s tables checked and its service account given its rights on the cortex (a feature''s: the model read, never written; an engine''s: its own engine''s connections written) and every other plugin''s global tables to read';
+
+
+--
+-- Name: register_global_table(text, text, text); Type: FUNCTION; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE FUNCTION cortex.register_global_table(plugin text, name text, comment text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'cortex'
+    AS $$
+DECLARE
+  p cortex.plugins;
+BEGIN
+  SELECT * INTO STRICT p FROM cortex.plugins WHERE id = register_global_table.plugin;
+  IF current_setting('role') IS DISTINCT FROM p.owner THEN
+    RAISE EXCEPTION 'register_global_table %: run it as %, the owner of %', plugin, p.owner, p.namespace USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_class c WHERE c.relnamespace = p.namespace::regnamespace AND c.relname = register_global_table.name
+                    AND c.relkind = 'r' AND c.relowner = p.owner::regrole) THEN
+    RAISE EXCEPTION 'register_global_table %: %.% is not a table of %', plugin, p.namespace, name, p.owner USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  INSERT INTO cortex.plugin_tables (plugin, name, extends, global, comment) VALUES (register_global_table.plugin, register_global_table.name, NULL, true, register_global_table.comment);
+  PERFORM cortex.check_plugin(register_global_table.plugin);
+END $$;
+
+
+ALTER FUNCTION cortex.register_global_table(plugin text, name text, comment text) OWNER TO cortex_owner;
+
+--
+-- Name: FUNCTION register_global_table(plugin text, name text, comment text); Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON FUNCTION cortex.register_global_table(plugin text, name text, comment text) IS 'registers a global table a plugin''s migration adds, as a row of cortex.plugin_tables: refused unless run as the plugin''s owner for a table of its namespace it owns, and checked as plug_in checks a plugin''s tables';
 
 
 --
@@ -653,6 +770,36 @@ ALTER FUNCTION cortex.register_table(plugin text, name text, extends text, comme
 --
 
 COMMENT ON FUNCTION cortex.register_table(plugin text, name text, extends text, comment text) IS 'registers a table a plugin''s migration adds, as a row of cortex.plugin_tables: refused unless run as the plugin''s owner for a table of its namespace it owns, and checked as plug_in checks a plugin''s tables';
+
+
+--
+-- Name: share_globals(text); Type: FUNCTION; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE FUNCTION cortex.share_globals(plugin text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'cortex'
+    AS $$
+DECLARE
+  p cortex.plugins;
+  g text;
+BEGIN
+  SELECT * INTO STRICT p FROM cortex.plugins WHERE id = plugin;
+  -- cortex_owner can give only what the tables' owner let it pass on, so a call by anyone else gives nothing more
+  FOR g IN SELECT name FROM cortex.plugin_tables WHERE plugin_tables.plugin = share_globals.plugin AND global
+             AND to_regclass(format('%I.%I', p.namespace, name)) IS NOT NULL ORDER BY name LOOP
+    PERFORM cortex.grant_global(p.namespace, g);
+  END LOOP;
+END $$;
+
+
+ALTER FUNCTION cortex.share_globals(plugin text) OWNER TO cortex_owner;
+
+--
+-- Name: FUNCTION share_globals(plugin text); Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON FUNCTION cortex.share_globals(plugin text) IS 'gives one plugin''s global tables to every other plugin already plugged in (REFERENCES to its owner, SELECT to its service account), as cortex_owner, which holds them with grant option from their owner';
 
 
 --
@@ -2251,8 +2398,10 @@ CREATE TABLE cortex.plugin_tables (
     name text NOT NULL,
     extends text,
     comment text NOT NULL,
+    global boolean DEFAULT false NOT NULL,
     CONSTRAINT plugin_tables_comment_check CHECK ((length(comment) >= 1)),
     CONSTRAINT plugin_tables_extends_check CHECK ((extends = ANY (ARRAY['namespaces'::text, 'objects'::text, 'columns'::text, 'indexes'::text, 'index_parts'::text, 'constraints'::text, 'constraint_columns'::text, 'workspace_connections'::text]))),
+    CONSTRAINT plugin_tables_global_extends CHECK (((NOT global) OR (extends IS NULL))),
     CONSTRAINT plugin_tables_name_check CHECK ((name ~ '^[a-z][a-z0-9_]*$'::text))
 );
 
@@ -2292,6 +2441,13 @@ COMMENT ON COLUMN cortex.plugin_tables.extends IS 'the cortex table whose rows i
 --
 
 COMMENT ON COLUMN cortex.plugin_tables.comment IS 'what it holds';
+
+
+--
+-- Name: COLUMN plugin_tables.global; Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON COLUMN cortex.plugin_tables.global IS 'true for a table of no design (the engine''s knowledge): keyed by id alone, never fenced or logged per design, read by every plugin''s service account and referenced by every plugin''s owner; false for a design''s or a connection''s';
 
 
 --
@@ -5310,6 +5466,13 @@ REVOKE ALL ON FUNCTION cortex.fit_plugin(plugin text) FROM PUBLIC;
 
 
 --
+-- Name: FUNCTION grant_global(ns text, t text); Type: ACL; Schema: cortex; Owner: cortex_owner
+--
+
+REVOKE ALL ON FUNCTION cortex.grant_global(ns text, t text) FROM PUBLIC;
+
+
+--
 -- Name: FUNCTION log_row(); Type: ACL; Schema: cortex; Owner: cortex_owner
 --
 
@@ -5331,6 +5494,13 @@ REVOKE ALL ON FUNCTION cortex.notify_turn() FROM PUBLIC;
 
 
 --
+-- Name: FUNCTION open_globals(plugin text); Type: ACL; Schema: cortex; Owner: cortex_owner
+--
+
+REVOKE ALL ON FUNCTION cortex.open_globals(plugin text) FROM PUBLIC;
+
+
+--
 -- Name: FUNCTION open_to(plugin text); Type: ACL; Schema: cortex; Owner: cortex_owner
 --
 
@@ -5345,10 +5515,24 @@ REVOKE ALL ON FUNCTION cortex.plug_in(plugin text) FROM PUBLIC;
 
 
 --
+-- Name: FUNCTION register_global_table(plugin text, name text, comment text); Type: ACL; Schema: cortex; Owner: cortex_owner
+--
+
+REVOKE ALL ON FUNCTION cortex.register_global_table(plugin text, name text, comment text) FROM PUBLIC;
+
+
+--
 -- Name: FUNCTION register_table(plugin text, name text, extends text, comment text); Type: ACL; Schema: cortex; Owner: cortex_owner
 --
 
 REVOKE ALL ON FUNCTION cortex.register_table(plugin text, name text, extends text, comment text) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION share_globals(plugin text); Type: ACL; Schema: cortex; Owner: cortex_owner
+--
+
+REVOKE ALL ON FUNCTION cortex.share_globals(plugin text) FROM PUBLIC;
 
 
 --

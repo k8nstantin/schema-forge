@@ -499,6 +499,38 @@ COMMENT ON FUNCTION cortex.fit_plugin(plugin text) IS 'the plugin''s side of plu
 
 
 --
+-- Name: grant_global(text, text); Type: FUNCTION; Schema: cortex; Owner: cortex_owner
+--
+
+CREATE FUNCTION cortex.grant_global(ns text, t text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'cortex'
+    AS $$
+DECLARE
+  o cortex.plugins;
+BEGIN
+  FOR o IN SELECT * FROM cortex.plugins WHERE kind <> 'core' AND namespace <> ns ORDER BY kind = 'engine', id LOOP
+    EXECUTE format('REVOKE SELECT, REFERENCES ON %I.%I FROM %I, %I', ns, t, o.owner, o.account);
+    EXECUTE format('REVOKE USAGE ON SCHEMA %I FROM %I, %I', ns, o.owner, o.account);
+  END LOOP;
+  FOR o IN SELECT * FROM cortex.plugins WHERE kind <> 'core' AND namespace <> ns ORDER BY kind = 'engine', id LOOP
+    EXECUTE format('GRANT USAGE ON SCHEMA %I TO %I, %I', ns, o.owner, o.account);
+    EXECUTE format('GRANT REFERENCES ON %I.%I TO %I', ns, t, o.owner);
+    EXECUTE format('GRANT SELECT ON %I.%I TO %I', ns, t, o.account);
+  END LOOP;
+END $$;
+
+
+ALTER FUNCTION cortex.grant_global(ns text, t text) OWNER TO cortex_owner;
+
+--
+-- Name: FUNCTION grant_global(ns text, t text); Type: COMMENT; Schema: cortex; Owner: cortex_owner
+--
+
+COMMENT ON FUNCTION cortex.grant_global(ns text, t text) IS 'gives one global table to every plugin but its own (REFERENCES to its owner, SELECT to its service account) in one order, features then engines by id, as cortex_owner, taking back what it gave before so the grants read the same on every path';
+
+
+--
 -- Name: log_row(); Type: FUNCTION; Schema: cortex; Owner: cortex_owner
 --
 
@@ -596,16 +628,12 @@ CREATE FUNCTION cortex.open_globals(plugin text) RETURNS void
     SET search_path TO 'pg_catalog', 'cortex'
     AS $$
 DECLARE
-  p cortex.plugins;
   g record;
 BEGIN
-  SELECT * INTO STRICT p FROM cortex.plugins WHERE id = plugin;
   FOR g IN SELECT o.namespace, pt.name FROM cortex.plugin_tables pt JOIN cortex.plugins o ON o.id = pt.plugin
             WHERE pt.global AND pt.plugin <> open_globals.plugin
               AND to_regclass(format('%I.%I', o.namespace, pt.name)) IS NOT NULL ORDER BY o.namespace, pt.name LOOP
-    EXECUTE format('GRANT USAGE ON SCHEMA %I TO %I, %I', g.namespace, p.owner, p.account);
-    EXECUTE format('GRANT REFERENCES ON %I.%I TO %I', g.namespace, g.name, p.owner);
-    EXECUTE format('GRANT SELECT ON %I.%I TO %I', g.namespace, g.name, p.account);
+    PERFORM cortex.grant_global(g.namespace, g.name);
   END LOOP;
 END $$;
 
@@ -616,7 +644,7 @@ ALTER FUNCTION cortex.open_globals(plugin text) OWNER TO cortex_owner;
 -- Name: FUNCTION open_globals(plugin text); Type: COMMENT; Schema: cortex; Owner: cortex_owner
 --
 
-COMMENT ON FUNCTION cortex.open_globals(plugin text) IS 'gives one plugin''s owner REFERENCES and its service account SELECT on every other plugin''s global table, as cortex_owner, which holds them with grant option from the tables'' owner';
+COMMENT ON FUNCTION cortex.open_globals(plugin text) IS 'gives every other plugin''s global table again, in one order, so this plugin''s owner may reference it and its service account read it';
 
 
 --
@@ -790,18 +818,13 @@ CREATE FUNCTION cortex.share_globals(plugin text) RETURNS void
     AS $$
 DECLARE
   p cortex.plugins;
-  o cortex.plugins;
   g text;
 BEGIN
   SELECT * INTO STRICT p FROM cortex.plugins WHERE id = plugin;
   -- cortex_owner can give only what the tables' owner let it pass on, so a call by anyone else gives nothing more
-  FOR o IN SELECT * FROM cortex.plugins WHERE kind <> 'core' AND id <> share_globals.plugin ORDER BY kind = 'engine', id LOOP
-    FOR g IN SELECT name FROM cortex.plugin_tables WHERE plugin_tables.plugin = share_globals.plugin AND global
-               AND to_regclass(format('%I.%I', p.namespace, name)) IS NOT NULL ORDER BY name LOOP
-      EXECUTE format('GRANT USAGE ON SCHEMA %I TO %I, %I', p.namespace, o.owner, o.account);
-      EXECUTE format('GRANT REFERENCES ON %I.%I TO %I', p.namespace, g, o.owner);
-      EXECUTE format('GRANT SELECT ON %I.%I TO %I', p.namespace, g, o.account);
-    END LOOP;
+  FOR g IN SELECT name FROM cortex.plugin_tables WHERE plugin_tables.plugin = share_globals.plugin AND global
+             AND to_regclass(format('%I.%I', p.namespace, name)) IS NOT NULL ORDER BY name LOOP
+    PERFORM cortex.grant_global(p.namespace, g);
   END LOOP;
 END $$;
 
@@ -8663,6 +8686,13 @@ COMMENT ON COLUMN knowledge.rules.dimension IS 'the dimension (a tooth) it belon
 
 
 --
+-- Name: COLUMN rules.move; Type: COMMENT; Schema: knowledge; Owner: knowledge_owner
+--
+
+COMMENT ON COLUMN knowledge.rules.move IS 'the move it judges';
+
+
+--
 -- Name: COLUMN rules.verdict; Type: COMMENT; Schema: knowledge; Owner: knowledge_owner
 --
 
@@ -8833,6 +8863,13 @@ COMMENT ON COLUMN knowledge.stage_runs.id IS 'a UUIDv7 made with its row';
 --
 
 COMMENT ON COLUMN knowledge.stage_runs.refresh IS 'the refresh it is part of';
+
+
+--
+-- Name: COLUMN stage_runs.stage; Type: COMMENT; Schema: knowledge; Owner: knowledge_owner
+--
+
+COMMENT ON COLUMN knowledge.stage_runs.stage IS 'which stage';
 
 
 --
@@ -15425,6 +15462,13 @@ GRANT ALL ON FUNCTION cortex.fit_plugin(plugin text) TO engine_mysql_owner;
 GRANT ALL ON FUNCTION cortex.fit_plugin(plugin text) TO insight_owner;
 GRANT ALL ON FUNCTION cortex.fit_plugin(plugin text) TO knowledge_owner;
 GRANT ALL ON FUNCTION cortex.fit_plugin(plugin text) TO ui_owner;
+
+
+--
+-- Name: FUNCTION grant_global(ns text, t text); Type: ACL; Schema: cortex; Owner: cortex_owner
+--
+
+REVOKE ALL ON FUNCTION cortex.grant_global(ns text, t text) FROM PUBLIC;
 
 
 --

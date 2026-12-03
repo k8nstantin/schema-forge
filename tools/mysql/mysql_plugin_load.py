@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Plugs engine_mysql into a fresh store holding the cortex, the five steps every plugin takes, and checks what the
+"""Plugs engine_mysql into a fresh store holding the cortex and the knowledge owner its facts extend, the five steps every plugin takes, and checks what the
 database then holds: every table of engines/mysql/owner.toml made and a plug (cortex.plug_in refuses one that is not),
 every table and column commented, every id a UUIDv7 or its cortex row's, history and the fence on every table, its
 roles named after its namespace, its seeds declared (versions, flavors with their sources, kinds with their tables).
@@ -69,6 +69,9 @@ def main():
     with Store("sf-mysql-load") as store:
         try:
             store.sql(script(cortex_sql()))
+            # engine_mysql's facts (its version 3) extend the knowledge owner's global tables, so it is plugged first,
+            # as the installer plugs every feature before any engine
+            plug_folder(store, "schema/knowledge")
             card = plug_folder(store, "engines/mysql")
         except Failed as e:
             print(f"FAIL  engine_mysql does not plug in: {e}")

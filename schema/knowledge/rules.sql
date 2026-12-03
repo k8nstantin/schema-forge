@@ -4,8 +4,7 @@ CREATE TABLE knowledge.rules (
   engine     TEXT NOT NULL REFERENCES cortex.engines (id) ON DELETE CASCADE,                                               -- the engine whose designs it judges
   key        TEXT NOT NULL CHECK (key ~ '^[a-z][a-z0-9_.]*$'),                                                             -- as tools and screens name it (scheduling.events_stop)
   dimension  UUID NOT NULL REFERENCES knowledge.dimensions (id),                                                           -- the dimension (a tooth) it belongs to
-  move       TEXT NOT NULL CHECK (move IN ('upgrade', 'downgrade', 'set', 'lock', 'drop_account', 'grant', 'revoke',
-                                           'add', 'remove', 'modify', 'rename', 'move_server')),                           -- the move it judges
+  move       TEXT NOT NULL CHECK (move IN ('upgrade', 'downgrade', 'set', 'lock', 'drop_account', 'grant', 'revoke', 'add', 'remove', 'modify', 'rename', 'move_server')),  -- the move it judges
   verdict    TEXT NOT NULL CHECK (verdict IN ('breaks', 'changes', 'clear', 'working')),                                   -- what it says of each object it catches: breaks, changes, clear, or still being worked out
   reach      TEXT NOT NULL CHECK (reach IN ('hard', 'soft')),                                                              -- hard: across versions of one engine; soft: across flavors or engines
   sentence   TEXT NOT NULL CHECK (length(sentence) >= 1),                                                                  -- what it says, as the screens show it (with the Event Scheduler off, no scheduled event runs)

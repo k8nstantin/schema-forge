@@ -11,7 +11,9 @@ knowledge.verifications); a failed check writes no fact and ends the refresh fai
 force with the same values is left as it is; one that changed is superseded by a new row, never edited.
 
   python3 tools/knowledge/knowledge_refresh.py --builds mysql:5.7,mysql:8.0 --asked-by NAME --reason TEXT
-      (--container NAME | --host H --port P --accounts-file FILE)
+      (--container NAME | --host H --port P --accounts-file FILE) [--close-dead]
+
+  --close-dead  a refresh still marked running is closed as failed first; without it this run refuses while one runs
 
   --container  a store in a local container (a test's), written through psql inside it with SET ROLE
   --host, --port, --accounts-file  a real store, each service account signing in with its password from the file
@@ -202,10 +204,17 @@ def main():
         return 2
     t = Target()
     commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip() or "unknown"
-    # a refresh left running by a process that died is closed as failed first, its open stages with it; nothing it
-    # half wrote is a fact (a stage writes its facts only after its checks), so the next refresh starts clean
-    t.run("knowledge_service", "UPDATE knowledge.stage_runs SET outcome = 'failed', ended_at = now(), message = 'its process died part way; closed by the next refresh' "
-          "WHERE outcome = 'running';\nUPDATE knowledge.refreshes SET outcome = 'failed', ended_at = now() WHERE outcome = 'running';")
+    # a refresh still marked running is either alive (another refresher at work: this one refuses, below, by the
+    # one-running index) or left by a process that died; only a person can tell, so it is closed as failed only with
+    # --close-dead, its open stages with it. Nothing it half wrote is a fact (a stage writes its facts after its checks)
+    running = t.value("knowledge_service", "SELECT coalesce(string_agg(id::text || ' (' || reason || ', since ' || started_at::text || ')', ', '), '') FROM knowledge.refreshes WHERE outcome = 'running';")
+    if running and "--close-dead" not in sys.argv[1:]:
+        print(f"FAIL  a refresh is running: {running}. If its process is gone, run again with --close-dead to close it as failed; nothing changed")
+        return 1
+    if running:
+        t.value("knowledge_service", "UPDATE knowledge.stage_runs SET outcome = 'failed', ended_at = now(), message = 'its process died part way; closed with --close-dead' "
+                "WHERE outcome = 'running';\nUPDATE knowledge.refreshes SET outcome = 'failed', ended_at = now() WHERE outcome = 'running';\nSELECT 1;")
+        print(f"  closed as failed: {running}")
     rc, out, err = t.run("knowledge_service", f"INSERT INTO knowledge.refreshes (asked_by, reason, tools) VALUES ({q(asked_by)}, {q(reason)}, {q(commit)}) RETURNING id;")
     if rc:
         print(f"FAIL  a refresh could not open: {err.strip()[:400]}")

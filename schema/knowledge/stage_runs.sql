@@ -2,8 +2,7 @@
 CREATE TABLE knowledge.stage_runs (
   id          UUID NOT NULL PRIMARY KEY DEFAULT uuidv7() CHECK (uuid_extract_version(id) = 7),                     -- a UUIDv7 made with its row
   refresh     UUID NOT NULL REFERENCES knowledge.refreshes (id),                                                   -- the refresh it is part of
-  stage       TEXT NOT NULL CHECK (stage IN ('find_builds', 'harvest', 'probe', 'read_source', 'read_manual',
-                                             'infer', 'prove_whole', 'pack')),                                     -- which stage
+  stage       TEXT NOT NULL CHECK (stage IN ('find_builds', 'harvest', 'probe', 'read_source', 'read_manual', 'infer', 'prove_whole', 'pack')),  -- which stage
   build       UUID REFERENCES knowledge.builds (id),                                                               -- the build it ran on; NULL for a stage of no one build (finding builds, packing)
   tool        TEXT NOT NULL CHECK (tool ~ '^tools/[a-z0-9_/]+\.py( [a-z0-9_:.,-]+)?$'),                             -- the tool and what it was asked for (tools/mysql/variables_harvest.py system_variable)
   started_at  TIMESTAMPTZ NOT NULL DEFAULT now(),                                                                  -- when it began

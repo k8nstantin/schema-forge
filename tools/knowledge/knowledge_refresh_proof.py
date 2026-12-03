@@ -70,6 +70,16 @@ def main(argv):
         check(v("SELECT count(*) FROM engine_mysql.k_variables_at") == facts, "it writes no new fact: the facts in force are the same", v("SELECT count(*) FROM engine_mysql.k_variables_at"))
         check(v("SELECT string_agg(outcome, ' ') FROM knowledge.refreshes") == "stored stored", "the log: two refreshes, both stored")
         check(v("SELECT count(*) FROM knowledge.stage_runs WHERE outcome <> 'passed'") == "0", "the log: every stage passed")
+        # a refresh still marked running (alive elsewhere, or left by a process that died): a new one refuses and
+        # changes nothing; with --close-dead it closes it as failed and runs
+        store.sql("BEGIN; SET ROLE knowledge_service; INSERT INTO knowledge.refreshes (asked_by, reason, tools) VALUES ('another', 'still running', 'x'); COMMIT;")
+        third = refresh("the proof: while another runs")
+        check(third.returncode != 0 and "a refresh is running" in third.stdout and v("SELECT count(*) FROM knowledge.refreshes") == "3",
+              "while a refresh runs, a new one refuses and changes nothing", third.stdout + third.stderr)
+        fourth = subprocess.run([sys.executable, os.path.join(HERE, "knowledge_refresh.py"), "--builds", images[0], "--asked-by", "the proof",
+                                 "--reason", "the proof: the dead one closed", "--container", store.name, "--close-dead"], capture_output=True, text=True)
+        check(fourth.returncode == 0 and v("SELECT outcome FROM knowledge.refreshes WHERE reason = 'still running'") == "failed",
+              "with --close-dead, the one left running is closed as failed and the new refresh is stored", fourth.stdout + fourth.stderr)
     print(f"{'FAIL' if FAILS else 'pass'}  the refresher: {len(FAILS)} findings")
     return 1 if FAILS else 0
 
