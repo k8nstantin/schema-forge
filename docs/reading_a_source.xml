@@ -134,7 +134,12 @@
 
   <section title="Sonar's model: every rule a variable, read from the store">
     <p>The owner, 2026-12-04: model it with variables, so no bad practice is carried over; garbage in, garbage out. Nothing the probe wrote into its code passes into Rust: each rule it held as a constant is a row of the store, which the crates read at run time. A proposal for the owner's review; no table is made before it is agreed.</p>
-    <p><b>Sonar and the harvester are apart</b> (the owner, 2026-12-04: do not mix them). The harvester learns MySQL itself, version by version, on fresh servers: what each version's catalog holds and how each of its tables and columns is classed, which privilege each read needs; it writes that knowledge into engine_mysql, proven, and is its own work, never Sonar's. Sonar reads a person's source and only reads that knowledge, never writes it. Where the knowledge Sonar needs is not harvested yet (the probe held it as code), that is the harvester's work to do first, so Sonar never starts on garbage.</p>
+    <p><b>Sonar and the harvester are apart</b> (the owner, 2026-12-04: do not mix them). Two jobs, two kinds of knowledge:</p>
+    <list>
+      <item><b>The harvester knows the engine, whole.</b> Everything there is to know about the product itself, for every version supported (MySQL 5.7, 8.0, 8.4, 9.7): every catalog and its every detail, every variable, privilege, type, keyword and behaviour, gathered from the servers themselves, the vendor's documentation and, where chosen, the product's own codebase; kept in a database, so the store knows more about MySQL than the vendor does. It writes engine_mysql's knowledge, proven by a probe on the real server. Its own work, never Sonar's.</item>
+      <item><b>Sonar knows the person's schema.</b> It finds the person's own objects, the custom ones, and everything about them, exactly as their server holds them. It reads the little of the engine's knowledge it needs to read a source well (which catalog to ask, what an account may see) and never writes it.</item>
+      <item><b>The app joins the two</b>: each of the person's objects matched against everything known of its engine and version, to say what the object truly is, what a change does and how to patch it.</item>
+    </list>
     <table>
       <head><cell>The probe held it as code</cell><cell>Sonar reads it from</cell><cell>Whose work</cell></head>
       <row><cell>which catalog tables a capture reads</cell><cell>engine_mysql's catalog knowledge per build: each table's class (design, knowledge, live, derived, layer)</cell><cell>the harvester</cell></row>
