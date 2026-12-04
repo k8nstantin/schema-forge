@@ -649,6 +649,80 @@ def populate_steps(cap, d):
     ]
 
 
+def definition_steps(cap, d):
+    """The objects that are definitions (routines, triggers each under its table, events) into the shared model, as
+    cortex_service: [(step, table, statement)], after populate_steps' objects."""
+    rows = lambda source: ROWS.format(cap=cap, source=source)  # noqa: E731
+    pos = f"(SELECT coalesce(max(z.position), 0) FROM cortex.objects z WHERE z.design = '{d}' AND z.namespace = n.id)"
+    return [
+        ("routines", "cortex.objects",
+         f"INSERT INTO cortex.objects (design, engine, namespace, kind, name, position) SELECT '{d}', 'mysql', n.id, lower(x.row->>'ROUTINE_TYPE'), "
+         f"x.row->>'ROUTINE_NAME', {pos} + row_number() OVER (PARTITION BY n.id ORDER BY x.row->>'ROUTINE_TYPE', x.row->>'ROUTINE_NAME' COLLATE \"C\") "
+         f"FROM {rows('information_schema.ROUTINES')} x JOIN cortex.namespaces n ON n.design = '{d}' AND n.name = x.ns;"),
+        ("triggers", "cortex.objects",
+         f"INSERT INTO cortex.objects (design, engine, namespace, kind, name, parent, position) SELECT '{d}', 'mysql', n.id, 'trigger', x.row->>'TRIGGER_NAME', t.id, "
+         f"{pos} + row_number() OVER (PARTITION BY n.id ORDER BY x.row->>'TRIGGER_NAME' COLLATE \"C\") FROM {rows('information_schema.TRIGGERS')} x "
+         f"JOIN cortex.namespaces n ON n.design = '{d}' AND n.name = x.ns "
+         f"JOIN cortex.objects t ON t.design = '{d}' AND t.namespace = n.id AND t.kind = 'table' AND t.name = x.row->>'EVENT_OBJECT_TABLE';"),
+        ("events", "cortex.objects",
+         f"INSERT INTO cortex.objects (design, engine, namespace, kind, name, position) SELECT '{d}', 'mysql', n.id, 'event', x.row->>'EVENT_NAME', "
+         f"{pos} + row_number() OVER (PARTITION BY n.id ORDER BY x.row->>'EVENT_NAME' COLLATE \"C\") FROM {rows('information_schema.EVENTS')} x "
+         f"JOIN cortex.namespaces n ON n.design = '{d}' AND n.name = x.ns;"),
+    ]
+
+
+# a routine's parameter list as its SHOW CREATE writes it: information_schema keeps no raw form of it. The list ends at
+# the first ) followed by whitespace and a clause or body (the probe's rule; verify checks it against a parser that
+# balances parentheses)
+PARAMS = ("substring(sc.row->>{col} from '^CREATE .*?(?:PROCEDURE|FUNCTION) `(?:[^`]|``)+`\\((.*?)\\)\\s+"
+          "(?:RETURNS|COMMENT|LANGUAGE|NOT|DETERMINISTIC|CONTAINS|NO|READS|MODIFIES|SQL|BEGIN|[A-Za-z])')")
+
+
+def engine_steps(cap, d):
+    """What only MySQL keeps of each definition, into engine_mysql as engine_mysql_service under the app's turn:
+    [(step, table, statement)]."""
+    rows = lambda source: ROWS.format(cap=cap, source=source)  # noqa: E731
+    obj = lambda kind, name: (f"JOIN cortex.namespaces n ON n.design = '{d}' AND n.name = x.ns JOIN cortex.objects o ON o.design = '{d}' "  # noqa: E731
+                              f"AND o.namespace = n.id AND o.kind = {kind} AND o.name = {name}")
+    status = ("CASE x.row->>'STATUS' WHEN 'ENABLED' THEN 'ENABLE' WHEN 'DISABLED' THEN 'DISABLE' WHEN 'SLAVESIDE_DISABLED' THEN 'DISABLE ON SLAVE' "
+              "WHEN 'REPLICA_SIDE_DISABLED' THEN 'DISABLE ON REPLICA' END")
+    return [
+        ("view_details", "engine_mysql.views",
+         f"INSERT INTO engine_mysql.views (id, design, definition, algorithm, definer, security, check_option, character_set_client, collation_connection) "
+         f"SELECT o.id, '{d}', x.row->>'VIEW_DEFINITION', coalesce(substring(sc.row->>'Create View' from 'ALGORITHM=(\\w+)'), 'UNDEFINED'), x.row->>'DEFINER', "
+         f"x.row->>'SECURITY_TYPE', NULLIF(x.row->>'CHECK_OPTION', 'NONE'), x.row->>'CHARACTER_SET_CLIENT', x.row->>'COLLATION_CONNECTION' "
+         f"FROM {rows('information_schema.VIEWS')} x " + obj("'view'", "x.row->>'TABLE_NAME'") +
+         f" LEFT JOIN {rows('SHOW CREATE VIEW')} sc ON sc.ns = x.ns AND sc.obj = x.row->>'TABLE_NAME';"),
+        ("routine_details", "engine_mysql.routines",
+         f"INSERT INTO engine_mysql.routines (id, design, parameter_list, returns, deterministic, data_access, security, definer, language, body, sql_mode, "
+         f"character_set_client, collation_connection, database_collation) "
+         f"SELECT o.id, '{d}', coalesce(CASE x.row->>'ROUTINE_TYPE' WHEN 'PROCEDURE' THEN {PARAMS.format(col=chr(39) + 'Create Procedure' + chr(39))} "
+         f"ELSE {PARAMS.format(col=chr(39) + 'Create Function' + chr(39))} END, ''), "
+         f"CASE WHEN x.row->>'ROUTINE_TYPE' = 'FUNCTION' THEN x.row->>'DTD_IDENTIFIER' END, x.row->>'IS_DETERMINISTIC' = 'YES', x.row->>'SQL_DATA_ACCESS', "
+         f"x.row->>'SECURITY_TYPE', x.row->>'DEFINER', coalesce(x.row->>'EXTERNAL_LANGUAGE', 'SQL'), x.row->>'ROUTINE_DEFINITION', x.row->>'SQL_MODE', "
+         f"x.row->>'CHARACTER_SET_CLIENT', x.row->>'COLLATION_CONNECTION', x.row->>'DATABASE_COLLATION' "
+         f"FROM {rows('information_schema.ROUTINES')} x " + obj("lower(x.row->>'ROUTINE_TYPE')", "x.row->>'ROUTINE_NAME'") +
+         f" LEFT JOIN (SELECT ns, obj, row FROM {rows('SHOW CREATE PROCEDURE')} p UNION ALL SELECT ns, obj, row FROM {rows('SHOW CREATE FUNCTION')} f) sc "
+         f"ON sc.ns = x.ns AND sc.obj = x.row->>'ROUTINE_NAME';"),
+        ("routine_parameters", "engine_mysql.routine_parameters",
+         f"INSERT INTO engine_mysql.routine_parameters (design, routine, position, mode, name, type) "
+         f"SELECT '{d}', o.id, (x.row->>'ORDINAL_POSITION')::int, x.row->>'PARAMETER_MODE', x.row->>'PARAMETER_NAME', x.row->>'DTD_IDENTIFIER' "
+         f"FROM {rows('information_schema.PARAMETERS')} x " + obj("lower(x.row->>'ROUTINE_TYPE')", "x.row->>'SPECIFIC_NAME'") +
+         f" WHERE (x.row->>'ORDINAL_POSITION')::int > 0;"),
+        ("trigger_details", "engine_mysql.triggers",
+         f"INSERT INTO engine_mysql.triggers (id, design, timing, event, action_order, body, definer, sql_mode, character_set_client, collation_connection, database_collation) "
+         f"SELECT o.id, '{d}', x.row->>'ACTION_TIMING', x.row->>'EVENT_MANIPULATION', (x.row->>'ACTION_ORDER')::int, x.row->>'ACTION_STATEMENT', x.row->>'DEFINER', "
+         f"x.row->>'SQL_MODE', x.row->>'CHARACTER_SET_CLIENT', x.row->>'COLLATION_CONNECTION', x.row->>'DATABASE_COLLATION' "
+         f"FROM {rows('information_schema.TRIGGERS')} x " + obj("'trigger'", "x.row->>'TRIGGER_NAME'") + ";"),
+        ("event_details", "engine_mysql.events",
+         f"INSERT INTO engine_mysql.events (id, design, execute_at, interval_value, interval_field, starts, ends, on_completion, status, body, definer, time_zone, "
+         f"sql_mode, character_set_client, collation_connection, database_collation) "
+         f"SELECT o.id, '{d}', x.row->>'EXECUTE_AT', x.row->>'INTERVAL_VALUE', x.row->>'INTERVAL_FIELD', x.row->>'STARTS', x.row->>'ENDS', x.row->>'ON_COMPLETION', "
+         f"{status}, x.row->>'EVENT_DEFINITION', x.row->>'DEFINER', x.row->>'TIME_ZONE', x.row->>'SQL_MODE', x.row->>'CHARACTER_SET_CLIENT', "
+         f"x.row->>'COLLATION_CONNECTION', x.row->>'DATABASE_COLLATION' FROM {rows('information_schema.EVENTS')} x " + obj("'event'", "x.row->>'EVENT_NAME'") + ";"),
+    ]
+
+
 def expected_counts(store, cap):
     """What populate is to write, step by step, counted from the capture's rows alone, before anything is written."""
     rows = lambda source: ROWS.format(cap=cap, source=source)  # noqa: E731
@@ -660,8 +734,21 @@ def expected_counts(store, cap):
           "keys": f"SELECT count(*) FROM ({kept}) k",
           "key_columns": f"SELECT count(*) FROM {rows('information_schema.KEY_COLUMN_USAGE')} u JOIN ({kept}) k ON k.ns = u.ns AND k.tab = u.row->>'TABLE_NAME' AND k.name = u.row->>'CONSTRAINT_NAME'",
           "indexes": f"SELECT count(*) FROM (SELECT DISTINCT ns, row->>'TABLE_NAME', row->>'INDEX_NAME' FROM {rows('information_schema.STATISTICS')} s) i",
-          "index_parts": f"SELECT count(*) FROM {rows('information_schema.STATISTICS')} s"}
+          "index_parts": f"SELECT count(*) FROM {rows('information_schema.STATISTICS')} s",
+          # the definitions: each object once in the model, and once again with what only MySQL keeps of it
+          "routines": f"SELECT count(*) FROM {rows('information_schema.ROUTINES')} r",
+          "triggers": f"SELECT count(*) FROM {rows('information_schema.TRIGGERS')} t",
+          "events": f"SELECT count(*) FROM {rows('information_schema.EVENTS')} e",
+          "view_details": f"SELECT count(*) FROM {rows('information_schema.VIEWS')} v",
+          "routine_details": f"SELECT count(*) FROM {rows('information_schema.ROUTINES')} r",
+          "routine_parameters": f"SELECT count(*) FROM {rows('information_schema.PARAMETERS')} p WHERE (p.row->>'ORDINAL_POSITION')::int > 0",
+          "trigger_details": f"SELECT count(*) FROM {rows('information_schema.TRIGGERS')} t",
+          "event_details": f"SELECT count(*) FROM {rows('information_schema.EVENTS')} e"}
     return {step: int(store.value(sql, user="cortex_service")) for step, sql in q_.items()}
+
+
+# what each step wrote, counted in the store; a step writing cortex.objects counts its own kinds
+WRITTEN_KINDS = {"objects": "('table', 'view')", "routines": "('procedure', 'function')", "triggers": "('trigger')", "events": "('event')"}
 
 
 def populate(store, workspace, cap, oracle_server, label):
@@ -686,17 +773,34 @@ def populate(store, workspace, cap, oracle_server, label):
     t1 = time.monotonic()
     pop = store.sql(f"BEGIN; SET ROLE sonar_service; INSERT INTO sonar.populations (workspace, capture, kind, design, expected) VALUES "
                     f"('{workspace}', '{cap}', 'schema', '{d}', '{json.dumps(expected)}') RETURNING id; COMMIT;")[1].split()[0]
-    steps = populate_steps(cap, d)
+    from sf.cortex_test_fixture import plugin_turn
+    model, engine = populate_steps(cap, d) + definition_steps(cap, d), engine_steps(cap, d)
+    steps = model + engine
     items = ",\n".join(f"('{cap}', '{pop}', {i}, '{step}', {pq(sql)}, '{json.dumps({step: expected[step]})}')" for i, (step, _, sql) in enumerate(steps, 1))
     store.sql(f"BEGIN; SET ROLE sonar_service; INSERT INTO sonar.population_items (capture, population, position, step, statement, expected) VALUES\n{items};\n"
               f"UPDATE sonar.populations SET state = 'populating' WHERE id = '{pop}'; COMMIT;")
-    # every step in one import turn as cortex_service, each step's statement as it is kept in its item
-    timed = "\n".join(f"\\echo @@ {step}\nSELECT 'step {step} ' || extract(epoch FROM clock_timestamp());\n{sql}" for step, _, sql in steps)
-    out = store.sql(in_turn(d, b, timed + "\nSELECT 'step end ' || extract(epoch FROM clock_timestamp());", kind="import", op_kind="import"))[1]
+    clocked = lambda part: "\n".join(f"\\echo @@ {step}\nSELECT 'step {step} ' || extract(epoch FROM clock_timestamp());\n{sql}" for step, _, sql in part)  # noqa: E731
+    # the shared model's steps in one import turn as cortex_service; then what only MySQL keeps, as engine_mysql_service
+    # adding its operation to the app's turn (the plugin contract); each step's statement as kept in its item
+    out = store.sql(in_turn(d, b, clocked(model) + "\nSELECT 'step end ' || extract(epoch FROM clock_timestamp());", kind="import", op_kind="import"))[1]
     turn = turn_id(out)
+    # found: the engine's populate needs Sonar's captured rows and the cortex's model at once, and as the store stands
+    # neither of its accounts has both (engine_mysql_owner reads its engine's captures, not the model; the service
+    # reads the model, not the captures). The fix proposed for the store (crate 1): engine_mysql_service SELECT on its
+    # engine's captures, fenced by engine as they already are. The probe grants it in its own container store alone
+    if store.value("SELECT has_table_privilege('engine_mysql_service', 'sonar.capture_rows', 'SELECT')") == "f":
+        # sonar.captures too: the own_engine policy of the captured rows looks their capture's engine up there, and a
+        # policy's subquery runs with the reader's own privileges
+        store.sql("GRANT SELECT ON sonar.captures, sonar.capture_rows, sonar.capture_items TO engine_mysql_service;")
+        say("    note  granted, in the probe's container store alone: engine_mysql_service SELECT on sonar.captures, capture_rows and capture_items "
+            "(the store's fix proposed for crate 1)")
+    rc_e, out_e, err_e = plugin_turn(store, d, b, clocked(engine) + "\nSELECT 'step end2 ' || extract(epoch FROM clock_timestamp());", "engine_mysql_service", check=False)
+    if rc_e:
+        say(f"    FAIL  the engine's details refused by the store: {err_e.strip()[:400]}")
     t2 = time.monotonic()
-    marks = re.findall(r"^step (\w+) (.+)$", out, re.M)
-    written = {step: int(store.value(f"SELECT count(*) FROM {table} WHERE design = '{d}'")) for step, table, _ in steps}
+    marks = re.findall(r"^step (\w+) (.+)$", out + "\n" + out_e, re.M)
+    written = {step: int(store.value(f"SELECT count(*) FROM {table} WHERE design = '{d}'"
+                                     + (f" AND kind IN {WRITTEN_KINDS[step]}" if step in WRITTEN_KINDS else ""))) for step, table, _ in steps}
     # each item done only when written equals expected (the store refuses it otherwise), failed with its difference
     upd = []
     for step, _, _ in steps:
@@ -718,15 +822,16 @@ def populate(store, workspace, cap, oracle_server, label):
     say(f"  populate {label}: a design of {sum(written.values())} rows in one import turn, {t2 - t1:.1f} s; its history: {logged}")
     # each step's time, from the clock the turn read before each step and at its end
     clock = [(s, float(ts)) for s, ts in marks]
-    took = {clock[i][0]: clock[i + 1][1] - clock[i][1] for i in range(len(clock) - 1)}
+    took = {clock[i][0]: clock[i + 1][1] - clock[i][1] for i in range(len(clock) - 1) if not clock[i][0].startswith("end")}
     for step, table, _ in steps:
-        say(f"    {'pass' if written[step] == expected[step] else 'FAIL'}  {step:<12} expected {expected[step]:>7}, written {written[step]:>7} "
+        say(f"    {'pass' if written[step] == expected[step] else 'FAIL'}  {step:<18} expected {expected[step]:>7}, written {written[step]:>7} "
             f"({table}, {took.get(step, 0):.2f} s)")
     state = store.value(f"SELECT state FROM sonar.populations WHERE id = '{pop}'")
     say(f"    {'pass' if state == 'verifying' else 'FAIL'}  the populate written, now {state}: every item's written equal to its expected, the store holding it so")
     # field by field, against the proven reader of the same server
     oracle = drop_outside_keys(mysql_model(oracle_server))
-    diff = differences(oracle, cortex_model(store, d), limit=10)
+    # the proven reader reads tables and views: the design's are compared with it; definitions are verify's
+    diff = differences(oracle, {k: v for k, v in cortex_model(store, d).items() if k[1] in ("table", "view")}, limit=10)
     say(f"    {'pass' if not diff else 'FAIL'}  the design against the proven reader of the same server, field by field "
         f"({len(oracle)} objects; columns, keys and indexes each compared whole)")
     for line in diff:
@@ -807,6 +912,113 @@ def store_shapes(store, d):
     return out
 
 
+def params_of(create):
+    """A routine's parameter list from its SHOW CREATE, by balancing parentheses (quotes and backticks skipped): the
+    independent reading verify holds populate's regular expression to."""
+    m = re.search(r"(?:PROCEDURE|FUNCTION) `(?:[^`]|``)+`\(", create)
+    if not m:
+        return None
+    i, depth, quote = m.end(), 1, None
+    while i < len(create):
+        c = create[i]
+        if quote:
+            if c == quote:
+                quote = None
+        elif c in "'`\"":
+            quote = c
+        elif c == "(":
+            depth += 1
+        elif c == ")":
+            depth -= 1
+            if depth == 0:
+                return create[m.end():i]
+        i += 1
+    return None
+
+
+STATUS = {"ENABLED": "ENABLE", "DISABLED": "DISABLE", "SLAVESIDE_DISABLED": "DISABLE ON SLAVE", "REPLICA_SIDE_DISABLED": "DISABLE ON REPLICA"}
+
+
+def definition_source(src, kind, ns, name):
+    """One definition as the source holds it now, asked again on its own, in the engine table's shape."""
+    one = lambda sql: (src.run(sql)[0] or [None])[0]  # noqa: E731
+    if kind == "view":
+        v = one(f"SELECT * FROM information_schema.VIEWS WHERE TABLE_SCHEMA = {q(ns)} AND TABLE_NAME = {q(name)}")
+        sc = one(f"SHOW CREATE VIEW {ident(ns)}.{ident(name)}")
+        m = re.search(r"ALGORITHM=(\w+)", (sc or {}).get("Create View", ""))
+        return v and {"definition": v["VIEW_DEFINITION"], "algorithm": m.group(1) if m else "UNDEFINED", "definer": v["DEFINER"],
+                      "security": v["SECURITY_TYPE"], "check_option": None if v["CHECK_OPTION"] == "NONE" else v["CHECK_OPTION"],
+                      "character_set_client": v["CHARACTER_SET_CLIENT"], "collation_connection": v["COLLATION_CONNECTION"]}
+    if kind in ("procedure", "function"):
+        r = one(f"SELECT * FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = {q(ns)} AND ROUTINE_NAME = {q(name)} AND ROUTINE_TYPE = {q(kind.upper())}")
+        sc = one(f"SHOW CREATE {kind.upper()} {ident(ns)}.{ident(name)}") or {}
+        create = sc.get(f"Create {kind.capitalize()}") or ""
+        ret = re.search(r"\)\s+RETURNS\s+(.+?)\s*\n", create) if kind == "function" else None
+        params = src.run(f"SELECT ORDINAL_POSITION, PARAMETER_MODE, PARAMETER_NAME, DTD_IDENTIFIER FROM information_schema.PARAMETERS "
+                         f"WHERE SPECIFIC_SCHEMA = {q(ns)} AND SPECIFIC_NAME = {q(name)} AND ROUTINE_TYPE = {q(kind.upper())} AND ORDINAL_POSITION > 0 "
+                         f"ORDER BY ORDINAL_POSITION")[0] or []
+        return r and {"parameter_list": params_of(create) or "", "returns": ret.group(1) if ret else None, "deterministic": r["IS_DETERMINISTIC"] == "YES",
+                      "data_access": r["SQL_DATA_ACCESS"], "security": r["SECURITY_TYPE"], "definer": r["DEFINER"], "language": r.get("EXTERNAL_LANGUAGE") or "SQL",
+                      "body": r["ROUTINE_DEFINITION"], "sql_mode": r["SQL_MODE"], "character_set_client": r["CHARACTER_SET_CLIENT"],
+                      "collation_connection": r["COLLATION_CONNECTION"], "database_collation": r["DATABASE_COLLATION"],
+                      "parameters": [[int(p["ORDINAL_POSITION"]), p["PARAMETER_MODE"], p["PARAMETER_NAME"], p["DTD_IDENTIFIER"]] for p in params]}
+    if kind == "trigger":
+        t = one(f"SELECT * FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = {q(ns)} AND TRIGGER_NAME = {q(name)}")
+        return t and {"table": t["EVENT_OBJECT_TABLE"], "timing": t["ACTION_TIMING"], "event": t["EVENT_MANIPULATION"], "action_order": int(t["ACTION_ORDER"]),
+                      "body": t["ACTION_STATEMENT"], "definer": t["DEFINER"], "sql_mode": t["SQL_MODE"], "character_set_client": t["CHARACTER_SET_CLIENT"],
+                      "collation_connection": t["COLLATION_CONNECTION"], "database_collation": t["DATABASE_COLLATION"]}
+    if kind == "event":
+        e = one(f"SELECT * FROM information_schema.EVENTS WHERE EVENT_SCHEMA = {q(ns)} AND EVENT_NAME = {q(name)}")
+        return e and {"execute_at": e["EXECUTE_AT"], "interval_value": e["INTERVAL_VALUE"], "interval_field": e["INTERVAL_FIELD"], "starts": e["STARTS"],
+                      "ends": e["ENDS"], "on_completion": e["ON_COMPLETION"], "status": STATUS.get(e["STATUS"], e["STATUS"]), "body": e["EVENT_DEFINITION"],
+                      "definer": e["DEFINER"], "time_zone": e["TIME_ZONE"], "sql_mode": e["SQL_MODE"], "character_set_client": e["CHARACTER_SET_CLIENT"],
+                      "collation_connection": e["COLLATION_CONNECTION"], "database_collation": e["DATABASE_COLLATION"]}
+    return None
+
+
+def definition_store(store, d):
+    """Every definition of the design as the store holds it, in the same shape: {(kind, ns, name): fields}."""
+    rows = json.loads(store.value(f"""SELECT json_build_object(
+      'view', (SELECT json_agg(json_build_array(n.name, o.name, json_build_object('definition', v.definition, 'algorithm', v.algorithm, 'definer', v.definer,
+               'security', v.security, 'check_option', v.check_option, 'character_set_client', v.character_set_client, 'collation_connection', v.collation_connection)))
+               FROM engine_mysql.views v JOIN cortex.objects o ON o.id = v.id JOIN cortex.namespaces n ON n.id = o.namespace WHERE v.design = '{d}'),
+      'routine', (SELECT json_agg(json_build_array(o.kind, n.name, o.name, json_build_object('parameter_list', r.parameter_list, 'returns', r.returns,
+               'deterministic', r.deterministic, 'data_access', r.data_access, 'security', r.security, 'definer', r.definer, 'language', r.language, 'body', r.body,
+               'sql_mode', r.sql_mode, 'character_set_client', r.character_set_client, 'collation_connection', r.collation_connection,
+               'database_collation', r.database_collation, 'parameters', coalesce((SELECT json_agg(json_build_array(p.position, p.mode, p.name, p.type) ORDER BY p.position)
+               FROM engine_mysql.routine_parameters p WHERE p.routine = r.id), '[]'::json))))
+               FROM engine_mysql.routines r JOIN cortex.objects o ON o.id = r.id JOIN cortex.namespaces n ON n.id = o.namespace WHERE r.design = '{d}'),
+      'trigger', (SELECT json_agg(json_build_array(n.name, o.name, json_build_object('table', t.name, 'timing', g.timing, 'event', g.event, 'action_order', g.action_order,
+               'body', g.body, 'definer', g.definer, 'sql_mode', g.sql_mode, 'character_set_client', g.character_set_client,
+               'collation_connection', g.collation_connection, 'database_collation', g.database_collation)))
+               FROM engine_mysql.triggers g JOIN cortex.objects o ON o.id = g.id JOIN cortex.objects t ON t.id = o.parent JOIN cortex.namespaces n ON n.id = o.namespace WHERE g.design = '{d}'),
+      'event', (SELECT json_agg(json_build_array(n.name, o.name, json_build_object('execute_at', e.execute_at, 'interval_value', e.interval_value,
+               'interval_field', e.interval_field, 'starts', e.starts, 'ends', e.ends, 'on_completion', e.on_completion, 'status', e.status, 'body', e.body,
+               'definer', e.definer, 'time_zone', e.time_zone, 'sql_mode', e.sql_mode, 'character_set_client', e.character_set_client,
+               'collation_connection', e.collation_connection, 'database_collation', e.database_collation)))
+               FROM engine_mysql.events e JOIN cortex.objects o ON o.id = e.id JOIN cortex.namespaces n ON n.id = o.namespace WHERE e.design = '{d}'))"""))
+    out = {}
+    for ns, name, f in rows["view"] or []:
+        out[("view", ns, name)] = f
+    for kind, ns, name, f in rows["routine"] or []:
+        out[(kind, ns, name)] = f
+    for kind in ("trigger", "event"):
+        for ns, name, f in rows[kind] or []:
+            out[(kind, ns, name)] = f
+    return out
+
+
+def definition_list(src):
+    """Every view, routine, trigger and event the source holds now: [(kind, ns, name)]."""
+    sys_in = ", ".join(map(q, SYSTEM))
+    out = [("view", r["s"], r["n"]) for r in src.run(f"SELECT TABLE_SCHEMA s, TABLE_NAME n FROM information_schema.VIEWS WHERE TABLE_SCHEMA NOT IN ({sys_in})")[0]]
+    out += [(r["k"].lower(), r["s"], r["n"]) for r in src.run(f"SELECT ROUTINE_TYPE k, ROUTINE_SCHEMA s, ROUTINE_NAME n FROM information_schema.ROUTINES "
+                                                              f"WHERE ROUTINE_SCHEMA NOT IN ({sys_in})")[0]]
+    out += [("trigger", r["s"], r["n"]) for r in src.run(f"SELECT TRIGGER_SCHEMA s, TRIGGER_NAME n FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA NOT IN ({sys_in})")[0]]
+    out += [("event", r["s"], r["n"]) for r in src.run(f"SELECT EVENT_SCHEMA s, EVENT_NAME n FROM information_schema.EVENTS WHERE EVENT_SCHEMA NOT IN ({sys_in})")[0]]
+    return out
+
+
 def verify(store, cap, pop, d, src, label):
     """Phase 3: every object asked of the original source again, on its own, and compared whole with what populate
     wrote: match, differs, missing (the source's, not the store's) or extra (the store's, not the source's), each kept
@@ -816,7 +1028,8 @@ def verify(store, cap, pop, d, src, label):
     now = src.run(f"SELECT TABLE_SCHEMA AS s, TABLE_NAME AS n, IF(TABLE_TYPE = 'VIEW', 'view', 'table') AS k FROM information_schema.TABLES "
                   f"WHERE TABLE_SCHEMA NOT IN ({sys_in}) ORDER BY TABLE_SCHEMA, TABLE_NAME")[0]
     source_objects = {(r["s"], r["n"]): r["k"] for r in now}
-    stored = store_shapes(store, d)
+    # tables and views, whole; the definitions (routines, triggers, events) are verified by verify_definitions
+    stored = {k: v for k, v in store_shapes(store, d).items() if v["kind"] in ("table", "view")}
     t0 = time.monotonic()
     with concurrent.futures.ThreadPoolExecutor(SESSIONS) as pool:
         shapes = dict(zip(source_objects, pool.map(lambda key: source_shape(src, key[0], key[1], source_objects), source_objects)))
@@ -836,14 +1049,45 @@ def verify(store, cap, pop, d, src, label):
         rows.append(f"('{cap}', '{pop}', {pos}, {pq(ns)}, '{kind}', {pq(name)}, {pq(shapes[key][1]) if key in shapes else 'NULL'}, "
                     f"{pq(json.dumps(s)) + '::jsonb' if s is not None else 'NULL'}, {pq(json.dumps(st)) + '::jsonb' if st is not None else 'NULL'}, "
                     f"'{result}', {pq(json.dumps(diff)) + '::jsonb' if diff else 'NULL'}, now())")
+    # the definitions, each asked of the source again on its own and compared field by field with the engine's row
+    t2 = time.monotonic()
+    defs_src = definition_list(src)
+    with concurrent.futures.ThreadPoolExecutor(SESSIONS) as pool:
+        def_shapes = dict(zip(defs_src, pool.map(lambda k: definition_source(src, *k), defs_src)))
+    def_stored = definition_store(store, d)
+    def_results, first_diff = {}, None
+    for key in sorted(set(def_shapes) | set(def_stored)):
+        kind, ns, name = key
+        s, st = def_shapes.get(key), def_stored.get(key)
+        if s is not None and st is not None:
+            result = "match" if s == st else "differs"
+            diff = None if result == "match" else {f: {"source": s[f], "store": st.get(f)} for f in s if s[f] != st.get(f)}
+            if diff and first_diff is None:
+                first_diff = (kind, ns, name, diff)
+        else:
+            result, diff = ("missing" if s is not None else "extra"), None
+        def_results[result] = def_results.get(result, 0) + 1
+        results[result] = results.get(result, 0) + 1
+        rows.append(f"('{cap}', '{pop}', {len(rows) + 1}, {pq(ns)}, '{'view_definition' if kind == 'view' else kind}', {pq(name)}, NULL, "
+                    f"{pq(json.dumps(s)) + '::jsonb' if s is not None else 'NULL'}, {pq(json.dumps(st)) + '::jsonb' if st is not None else 'NULL'}, "
+                    f"'{result}', {pq(json.dumps(diff)) + '::jsonb' if diff else 'NULL'}, now())")
+    say(f"  verify the definitions: {len(defs_src)} views, routines, triggers and events asked of the source again, one by one, in {time.monotonic() - t2:.1f} s; "
+        + ", ".join(f"{n} {r}" for r, n in sorted(def_results.items())))
+    if first_diff:
+        kind, ns, name, diff = first_diff
+        for field, v in list(diff.items())[:3]:
+            shown = v if not MASK["on"] else {"source": "(the private schema's)", "store": "(the private schema's)"}
+            say(f"      differs: a {kind} {nm(ns)}.{nm(name, 'an object')}, {field}: {json.dumps(shown)[:300]}")
     parts = ["BEGIN; SET ROLE sonar_service;"]
     for i in range(0, len(rows), 500):
         parts.append("INSERT INTO sonar.population_checks (capture, population, position, namespace, kind, object_name, statement, source, store, result, "
                      "difference, checked_at) VALUES\n" + ",\n".join(rows[i:i + 500]) + ";")
     every = len(rows) == results.get("match", 0)
     expected = store.value(f"SELECT expected FROM sonar.populations WHERE id = '{pop}'")
+    # only a populate written whole (verifying) is made populated or failed by verify; one already failed stays so
     parts.append(f"UPDATE sonar.populations SET " + (f"state = 'populated', verified = '{expected}'" if every else
-                 "state = 'failed', why = 'an object differs from the source, or is missing or extra'") + f", ended_at = now() WHERE id = '{pop}'; COMMIT;")
+                 "state = 'failed', why = 'an object differs from the source, or is missing or extra'") + f", ended_at = now() "
+                 f"WHERE id = '{pop}' AND state = 'verifying'; COMMIT;")
     store.sql("\n".join(parts))
     state = store.value(f"SELECT state FROM sonar.populations WHERE id = '{pop}'")
     say(f"  verify {label}: {len(source_objects)} objects asked of the source again, one by one, {3 * len(source_objects)} statements on {SESSIONS} sessions in "
