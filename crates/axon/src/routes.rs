@@ -21,7 +21,10 @@ pub fn router(state: AppState, port: u16) -> Router {
         .route("/api/health", get(health))
         .route("/api/engines", get(engines))
         .route("/api/designs", get(designs))
+        .route("/api/designs/{id}", axum::routing::delete(delete_design))
         .route("/api/designs/{id}/objects", get(design_objects))
+        .route("/api/designs/{id}/workspace", get(workspace))
+        .route("/api/find", get(find))
         .route("/api/engines/{engine}/form", get(engine_form))
         .route("/api/connections", get(connections).post(add_connection))
         .route("/api/connections/{id}/test", post(test_connection))
@@ -226,6 +229,258 @@ async fn design_objects(State(s): State<AppState>, Path(id): Path<String>) -> Re
         .map(|r| ObjectRow { namespace: r.get(0), kind: r.get(1), kind_name: r.get(2), name: r.get(3), columns: r.get(4) })
         .collect();
     Ok(Json(rows).into_response())
+}
+
+#[derive(Serialize)]
+struct Group {
+    /// the engine's group of kinds, as cortex.object_kinds names the table of their details (tables, routines...)
+    id: String,
+    count: i64,
+}
+
+#[derive(Serialize)]
+struct ForeignKey {
+    name: String,
+    columns: String,
+    /// the table it reaches: in this design by its name, or another database's by namespace.name
+    to: String,
+    to_columns: String,
+    outside: bool,
+    on_delete: Option<String>,
+}
+
+#[derive(Serialize)]
+struct WorkspaceRow {
+    id: String,
+    namespace: String,
+    name: String,
+    kind: String,
+    columns: i64,
+    primary: i64,
+    unique: i64,
+    foreign: i64,
+    check: i64,
+    indexes: i64,
+    triggers: i64,
+    foreign_keys: Vec<ForeignKey>,
+    referenced_by: Vec<String>,
+    /// the others of this design with exactly its columns (names and types in order)
+    copies: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct WorkspaceQuery {
+    group: Option<String>,
+}
+
+/// A design's workspace (the first cut's screen 14): the design, its last read, its groups of kinds counted, and one
+/// group's objects (the first group by the engine's order when none is asked) with their columns, keys, indexes and
+/// triggers counted, their foreign keys, what reaches them, and the objects whose columns are the same.
+async fn workspace(State(s): State<AppState>, Path(id): Path<String>, axum::extract::Query(q): axum::extract::Query<WorkspaceQuery>) -> Result<Response, ApiError> {
+    if !is_uuid(&id) {
+        return Ok(said(StatusCode::BAD_REQUEST, "not a design's id"));
+    }
+    let db = s.pool.get().await?;
+    let Some(d) = db
+        .query_opt(
+            "SELECT d.name, e.name, v.name, d.engine
+             FROM cortex.designs d JOIN cortex.engines e ON e.id = d.engine
+             JOIN cortex.engine_versions v ON v.engine = d.engine AND v.version = d.engine_version
+             WHERE d.id = $1::text::uuid",
+            &[&id],
+        )
+        .await?
+    else {
+        return Ok(said(StatusCode::NOT_FOUND, format!("no design {id}")));
+    };
+    let last_read = db
+        .query_opt(
+            "SELECT r.id::text, r.outcome, r.source_version, c.id::text, c.name,
+                    to_char(coalesce(r.ended_at, r.started_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')
+             FROM cortex.source_reads r LEFT JOIN cortex.workspace_connections c ON c.id = r.connection
+             WHERE r.design = $1::text::uuid ORDER BY r.started_at DESC LIMIT 1",
+            &[&id],
+        )
+        .await?
+        .map(|r| {
+            json!({"id": r.get::<_, String>(0), "outcome": r.get::<_, String>(1), "source_version": r.get::<_, Option<String>>(2),
+                   "connection": r.get::<_, Option<String>>(3).map(|c| json!({"id": c, "name": r.get::<_, Option<String>>(4)})), "at": r.get::<_, String>(5)})
+        });
+    let groups: Vec<Group> = db
+        .query(
+            "SELECT coalesce(k.details, k.kind), count(o.id) FROM cortex.object_kinds k
+             LEFT JOIN cortex.objects o ON o.engine = k.engine AND o.kind = k.kind AND o.design = $1::text::uuid
+             WHERE k.engine = $2 GROUP BY coalesce(k.details, k.kind) ORDER BY min(k.position)",
+            &[&id, &d.get::<_, String>(3)],
+        )
+        .await?
+        .iter()
+        .map(|r| Group { id: r.get(0), count: r.get(1) })
+        .collect();
+    let group = q.group.or_else(|| groups.first().map(|g| g.id.clone())).unwrap_or_default();
+    let mut rows: Vec<WorkspaceRow> = db
+        .query(
+            "SELECT o.id::text, n.name, o.name, o.kind,
+                    (SELECT count(*) FROM cortex.columns c WHERE c.object = o.id),
+                    (SELECT count(*) FROM cortex.constraints k WHERE k.object = o.id AND k.kind = 'primary'),
+                    (SELECT count(*) FROM cortex.constraints k WHERE k.object = o.id AND k.kind = 'unique'),
+                    (SELECT count(*) FROM cortex.constraints k WHERE k.object = o.id AND k.kind = 'foreign'),
+                    (SELECT count(*) FROM cortex.constraints k WHERE k.object = o.id AND k.kind = 'check'),
+                    (SELECT count(*) FROM cortex.indexes i WHERE i.object = o.id),
+                    (SELECT count(*) FROM cortex.objects t WHERE t.parent = o.id)
+             FROM cortex.objects o JOIN cortex.namespaces n ON n.id = o.namespace
+             JOIN cortex.object_kinds k ON k.engine = o.engine AND k.kind = o.kind
+             WHERE o.design = $1::text::uuid AND coalesce(k.details, k.kind) = $2
+             ORDER BY n.position, o.name",
+            &[&id, &group],
+        )
+        .await?
+        .iter()
+        .map(|r| WorkspaceRow {
+            id: r.get(0),
+            namespace: r.get(1),
+            name: r.get(2),
+            kind: r.get(3),
+            columns: r.get(4),
+            primary: r.get(5),
+            unique: r.get(6),
+            foreign: r.get(7),
+            check: r.get(8),
+            indexes: r.get(9),
+            triggers: r.get(10),
+            foreign_keys: vec![],
+            referenced_by: vec![],
+            copies: vec![],
+        })
+        .collect();
+    let at: std::collections::HashMap<String, usize> = rows.iter().enumerate().map(|(i, r)| (r.id.clone(), i)).collect();
+    for r in db
+        .query(
+            "SELECT k.object::text, k.name,
+                    (SELECT string_agg(c.name, ', ' ORDER BY cc.position) FROM cortex.constraint_columns cc JOIN cortex.columns c ON c.id = cc.\"column\" WHERE cc.\"constraint\" = k.id),
+                    coalesce(t.name, k.to_namespace || '.' || k.to_name, k.to_name), k.to_object::text,
+                    (SELECT string_agg(coalesce(tc.name, cc.to_column_name), ', ' ORDER BY cc.position) FROM cortex.constraint_columns cc
+                     LEFT JOIN cortex.columns tc ON tc.id = cc.to_column WHERE cc.\"constraint\" = k.id),
+                    k.on_delete, src.name
+             FROM cortex.constraints k JOIN cortex.objects src ON src.id = k.object
+             LEFT JOIN cortex.objects t ON t.id = k.to_object
+             WHERE k.design = $1::text::uuid AND k.kind = 'foreign' ORDER BY src.name, k.position",
+            &[&id],
+        )
+        .await?
+    {
+        let (from, to_object): (String, Option<String>) = (r.get(0), r.get(4));
+        if let Some(&i) = at.get(&from) {
+            rows[i].foreign_keys.push(ForeignKey {
+                name: r.get(1),
+                columns: r.get::<_, Option<String>>(2).unwrap_or_default(),
+                to: r.get::<_, Option<String>>(3).unwrap_or_default(),
+                to_columns: r.get::<_, Option<String>>(5).unwrap_or_default(),
+                outside: to_object.is_none(),
+                on_delete: r.get(6),
+            });
+        }
+        if let Some(i) = to_object.and_then(|t| at.get(&t).copied()) {
+            let src: String = r.get(7);
+            if !rows[i].referenced_by.contains(&src) {
+                rows[i].referenced_by.push(src);
+            }
+        }
+    }
+    // objects whose columns, names and types in order, are the same
+    let mut by_shape: std::collections::HashMap<String, Vec<usize>> = std::collections::HashMap::new();
+    for r in db
+        .query(
+            "SELECT o.id::text, string_agg(c.name || ' ' || c.type, ',' ORDER BY c.position) FROM cortex.objects o
+             JOIN cortex.columns c ON c.object = o.id WHERE o.design = $1::text::uuid GROUP BY o.id",
+            &[&id],
+        )
+        .await?
+    {
+        if let Some(&i) = at.get(&r.get::<_, String>(0)) {
+            by_shape.entry(r.get(1)).or_default().push(i);
+        }
+    }
+    for same in by_shape.values().filter(|v| v.len() > 1) {
+        for &i in same {
+            rows[i].copies = same.iter().filter(|&&j| j != i).map(|&j| rows[j].name.clone()).collect();
+        }
+    }
+    Ok(Json(json!({
+        "design": {"id": id, "name": d.get::<_, String>(0), "engine": d.get::<_, String>(1), "version": d.get::<_, String>(2)},
+        "last_read": last_read, "groups": groups, "group": group, "rows": rows,
+    }))
+    .into_response())
+}
+
+/// Deletes a design from the store as cortex_service, every row of it going with it by its foreign keys; the source
+/// it was read from is never touched. 409 while a read into it runs.
+async fn delete_design(State(s): State<AppState>, Path(id): Path<String>) -> Result<Response, ApiError> {
+    if !is_uuid(&id) {
+        return Ok(said(StatusCode::BAD_REQUEST, "not a design's id"));
+    }
+    let mut db = s.service.get().await?;
+    let tx = db.transaction().await?;
+    let Some(r) = tx
+        .query_opt(
+            "SELECT (SELECT count(*) FROM cortex.source_reads r WHERE r.design = d.id AND r.outcome = 'running')
+             FROM cortex.designs d WHERE d.id = $1::text::uuid FOR UPDATE",
+            &[&id],
+        )
+        .await?
+    else {
+        return Ok(said(StatusCode::NOT_FOUND, format!("no design {id}")));
+    };
+    if r.get::<_, i64>(0) > 0 {
+        return Ok(said(StatusCode::CONFLICT, "a read into this schema is running: cancel it first"));
+    }
+    tx.execute("DELETE FROM cortex.designs WHERE id = $1::text::uuid", &[&id]).await?;
+    tx.commit().await?;
+    Ok(Json(json!({"deleted": id})).into_response())
+}
+
+#[derive(Deserialize)]
+struct FindQuery {
+    q: String,
+}
+
+/// Names across the store (the first cut's command palette): schemas, objects and columns whose name holds the
+/// words asked, at most 40, each with where it lives.
+async fn find(State(s): State<AppState>, axum::extract::Query(f): axum::extract::Query<FindQuery>) -> Result<Response, ApiError> {
+    let q = f.q.trim();
+    if q.is_empty() {
+        return Ok(Json(json!([])).into_response());
+    }
+    let pattern = format!("%{}%", q.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
+    let rows = s
+        .pool
+        .get()
+        .await?
+        .query(
+            "(SELECT 'schema', 'Schema', d.id::text, d.name, NULL::text, d.name, NULL::text, false FROM cortex.designs d WHERE d.name ILIKE $1 ORDER BY d.name LIMIT 10)
+             UNION ALL
+             (SELECT o.kind, k.name, d.id::text, d.name, o.id::text, n.name || '.' || o.name, coalesce(k.details, k.kind), k.has_columns FROM cortex.objects o
+              JOIN cortex.designs d ON d.id = o.design JOIN cortex.namespaces n ON n.id = o.namespace
+              JOIN cortex.object_kinds k ON k.engine = o.engine AND k.kind = o.kind
+              WHERE o.name ILIKE $1 ORDER BY length(o.name), o.name LIMIT 20)
+             UNION ALL
+             (SELECT 'column', 'Column', d.id::text, d.name, o.id::text, n.name || '.' || o.name || '.' || c.name, coalesce(k.details, k.kind), true FROM cortex.columns c
+              JOIN cortex.objects o ON o.id = c.object JOIN cortex.designs d ON d.id = c.design JOIN cortex.namespaces n ON n.id = o.namespace
+              JOIN cortex.object_kinds k ON k.engine = o.engine AND k.kind = o.kind
+              WHERE c.name ILIKE $1 ORDER BY length(c.name), c.name LIMIT 10)",
+            &[&pattern],
+        )
+        .await?;
+    Ok(Json(
+        rows.iter()
+            .map(|r| {
+                json!({"kind": r.get::<_, String>(0), "kind_name": r.get::<_, String>(1), "design": {"id": r.get::<_, String>(2), "name": r.get::<_, String>(3)},
+                       "object": r.get::<_, Option<String>>(4), "label": r.get::<_, String>(5), "group": r.get::<_, Option<String>>(6),
+                       "has_columns": r.get::<_, bool>(7)})
+            })
+            .collect::<Vec<_>>(),
+    )
+    .into_response())
 }
 
 fn said(status: StatusCode, what: impl Into<String>) -> Response {

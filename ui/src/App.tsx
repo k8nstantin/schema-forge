@@ -9,16 +9,19 @@ import { AddConnectionScreen, ConnectionsScreen, TestConnectionScreen } from "./
 import { ChooseScreen, ExtractScreen, SourceScreen } from "./extract_screens";
 import { HomeScreen } from "./home_screen";
 import { NewSchemaScreen } from "./new_schema_screen";
-import { SchemaScreen } from "./schema_screen";
+import { CommandPalette, DeleteScreen, WorkspaceScreen } from "./workspace_screens";
 import { Topbar } from "./topbar";
 
 // what each place not built yet is, and what it waits for
 const NOT_BUILT: Record<string, string> = {
-  edit: "Editing a connection comes in its own step.",
-  scratch: "A schema from scratch, its tables built by hand, comes with the engine's writer.",
-  sql: "A schema's SQL comes with the engine's writer.",
-  map: "A schema's map comes after the insight builder.",
-  delete: "Deleting a schema comes with axon's first write.",
+  edit: "Editing a connection comes with step 9 of the plan.",
+  scratch: "A schema from scratch, its tables built by hand, comes with step 9 of the plan (the engine's writer).",
+  sql: "A schema's SQL comes with step 7 of the plan (the engine's writer).",
+  map: "A schema's map comes with step 6 of the plan.",
+  table: "A table's links and columns come with step 6 of the plan.",
+  category: "Views, routines, triggers and events, each with what the engine keeps of it, come with step 5 of the plan.",
+  refresh: "Refreshing a schema from its source comes with step 8 of the plan.",
+  build: "Building a table comes with step 9 of the plan.",
 };
 
 function NotBuilt({ what }: { what: string }) {
@@ -46,13 +49,19 @@ export function App() {
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
 
-  return <main className="page">{screen(path)}</main>;
+  return (
+    <main className="page">
+      {screen(path)}
+      <CommandPalette />
+    </main>
+  );
 }
 
 function screen([place, id, sub]: string[]) {
   if (!place) return <HomeScreen />;
   if (place === "new") return <NewSchemaScreen />;
-  if (place === "schema" && id && !sub) return <SchemaScreen id={id} />;
+  if (place === "schema" && id && !sub) return <WorkspaceScreen key={id} id={id} />;
+  if (place === "schema" && id && sub === "delete") return <DeleteScreen key={id} id={id} />;
   if (place === "connections" && !id) return <ConnectionsScreen />;
   if (place === "connections" && id === "new") return <AddConnectionScreen />;
   if (place === "connections" && id && sub === "test") return <TestConnectionScreen key={id} id={id} />;

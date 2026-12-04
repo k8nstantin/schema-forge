@@ -90,6 +90,8 @@
       <tool path="tools/spec_tools_check.py">The tools against the spec</tool>
       <tool path="tools/app/connections_proof.py">Proves Connections (specs/tasks/SF-208-ui-phases.xml, step 2) before it touches the owner's store</tool>
       <tool path="tools/app/extract_proof.py">Proves From a database (specs/tasks/SF-208-ui-phases.xml, step 3) before it touches the owner's store</tool>
+      <tool path="tools/app/app_proof_stack.py">The stack the app's proofs run on, made for one run and removed after</tool>
+      <tool path="tools/app/workspace_proof.py">Proves the workspace (specs/tasks/SF-208-ui-phases.xml, step 4) on the stack tools/app/app_proof_stack.py makes</tool>
       <tool path="tools/ui/design_image_gallery.py">Every picture of the app the project ever kept, on one page, for the owner to find a design by eye</tool>
       <tool path="tools/ui/design_snapshot.py">Copies a design page and the data files it reads (inventory.json, variables.json...) into a folder outside the repository, named by date, so a design that holds the owner's private schema is kept for internal testing and never committed</tool>
       <tool path="tools/ui/home_design_history.py">Every design Home has had, oldest first, set on one page for the owner to choose from</tool>

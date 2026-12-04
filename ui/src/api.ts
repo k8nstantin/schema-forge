@@ -46,6 +46,18 @@ export type Read = {
   refused: { statement: string; errno: number; sqlstate: string; message: string; remedy: string | null } | null;
 };
 
+export type ForeignKey = { name: string; columns: string; to: string; to_columns: string; outside: boolean; on_delete: string | null };
+export type WorkspaceRow = {
+  id: string; namespace: string; name: string; kind: string; columns: number; primary: number; unique: number; foreign: number;
+  check: number; indexes: number; triggers: number; foreign_keys: ForeignKey[]; referenced_by: string[]; copies: string[];
+};
+export type Workspace = {
+  design: { id: string; name: string; engine: string; version: string };
+  last_read: { id: string; outcome: string; source_version: string | null; connection: { id: string; name: string | null } | null; at: string } | null;
+  groups: { id: string; count: number }[]; group: string; rows: WorkspaceRow[];
+};
+export type Found = { kind: string; kind_name: string; design: Named; object: string | null; label: string; group: string | null; has_columns: boolean };
+
 /** The HTTP status of a failed call, as call() writes it into its error; 0 when it never got one. */
 export function statusOf(e: Error): number {
   const m = / (\d{3}) /.exec(e.message);
@@ -55,6 +67,11 @@ export function statusOf(e: Error): number {
 /** What axon said, without the path and status call() put before it. */
 export function saidOf(e: Error): string {
   return e.message.replace(/^\S+: \d{3} /, "");
+}
+
+/** A DELETE to axon; answers what axon answered, or throws with what it said. */
+export async function del<T>(path: string): Promise<T> {
+  return call<T>(path, { method: "DELETE", headers: { Accept: "application/json" } });
 }
 
 export async function get<T>(path: string): Promise<T> {
