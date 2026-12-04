@@ -805,7 +805,7 @@ def against_source(after):
     object of after is compared with its own there, field by field, and after's whole schema-only dump with its.
     Answers whether every object and the dump are the source's."""
     say("== the store against the source itself: schema/ installed afresh into a container of its own")
-    files = source_loader.files()  # stops the run on any ALTER but row security's
+    files = source_loader.manifest()  # [(file, sql)]; stops the run on any ALTER but row security's
     alters = sum(1 for _, sql in files for l in sql.splitlines() if l.lstrip().upper().startswith("ALTER "))
     say(f"  pass  the source is definitions alone: {len(files)} files of schema/schema_load_order.txt, every one a CREATE; "
         f"no ALTER but the {alters} that turn row security on, which CREATE TABLE cannot")
