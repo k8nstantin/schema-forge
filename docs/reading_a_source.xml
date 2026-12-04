@@ -484,6 +484,8 @@ CREATE TABLE cortex.workspace_populations (
     CONSTRAINT workspace_populations_expected_check CHECK ((jsonb_typeof(expected) = 'object'::text)),
     CONSTRAINT workspace_populations_verified_check CHECK ((jsonb_typeof(verified) = 'object'::text)),
     CONSTRAINT workspace_populations_check3 CHECK (((state = 'populated'::text) = (verified IS NOT NULL))),
+    CONSTRAINT workspace_populations_check4 CHECK (((state <> 'populated'::text) OR (verified = expected))),
+    CONSTRAINT workspace_populations_capture_id_key UNIQUE (capture, id),
     CONSTRAINT workspace_populations_pkey PRIMARY KEY (id),
     CONSTRAINT workspace_populations_workspace_fkey FOREIGN KEY (workspace) REFERENCES cortex.workspaces(id) ON DELETE CASCADE,
     CONSTRAINT workspace_populations_capture_fkey FOREIGN KEY (capture) REFERENCES cortex.workspace_captures(id) ON DELETE SET NULL,
@@ -558,7 +560,7 @@ CREATE TABLE cortex.workspace_population_items (
     CONSTRAINT workspace_population_items_check2 CHECK (((state = ANY (ARRAY['planned'::text, 'skipped'::text])) = (done_at IS NULL))),
     CONSTRAINT workspace_population_items_capture_population_position_key UNIQUE (capture, population, "position"),
     CONSTRAINT workspace_population_items_pkey PRIMARY KEY (capture, id),
-    CONSTRAINT workspace_population_items_population_fkey FOREIGN KEY (population) REFERENCES cortex.workspace_populations(id) ON DELETE CASCADE
+    CONSTRAINT workspace_population_items_capture_population_fkey FOREIGN KEY (capture, population) REFERENCES cortex.workspace_populations(capture, id) ON DELETE CASCADE
 ) PARTITION BY LIST (capture);
 
 COMMENT ON TABLE cortex.workspace_population_items IS 'the list of a populate, an item a row: one object (or one step''s rows), the statement that writes it, the counts it is to have and what was written, verified; what the terminal types and the gears turn by. Partitioned by capture, as the capture''s rows are: cortex.open_capture makes its table, cortex.drop_capture drops it';
@@ -625,7 +627,7 @@ CREATE TABLE cortex.workspace_population_checks (
     CONSTRAINT workspace_population_checks_check4 CHECK (((result <> 'differs'::text) OR ((source IS NOT NULL) AND (store IS NOT NULL) AND (difference IS NOT NULL)))),
     CONSTRAINT workspace_population_checks_capture_population_position_key UNIQUE (capture, population, "position"),
     CONSTRAINT workspace_population_checks_pkey PRIMARY KEY (capture, id),
-    CONSTRAINT workspace_population_checks_population_fkey FOREIGN KEY (population) REFERENCES cortex.workspace_populations(id) ON DELETE CASCADE
+    CONSTRAINT workspace_population_checks_capture_population_fkey FOREIGN KEY (capture, population) REFERENCES cortex.workspace_populations(capture, id) ON DELETE CASCADE
 ) PARTITION BY LIST (capture);
 
 COMMENT ON TABLE cortex.workspace_population_checks IS 'the check after a populate: every object of the source, asked again, and of the schema, each against the other, a row each, in the order checked; what the terminal types for the last stage. Partitioned by capture: cortex.open_capture makes its table, cortex.drop_capture drops it';
@@ -658,6 +660,22 @@ RESET ROLE;]]></code>
     <part title="cortex.open_capture and cortex.drop_capture">
       <code><![CDATA[SET ROLE cortex_owner;
 
+CREATE FUNCTION cortex.capture_partitioned() RETURNS SETOF text
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'cortex'
+    AS $$
+  SELECT c.relname::text FROM pg_partitioned_table pt
+    JOIN pg_class c ON c.oid = pt.partrelid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = pt.partattrs[0]
+   WHERE n.nspname = 'cortex' AND pt.partstrat = 'l' AND pt.partnatts = 1 AND a.attname = 'capture'
+   ORDER BY c.relname
+$$;
+
+COMMENT ON FUNCTION cortex.capture_partitioned() IS 'the cortex''s tables kept a capture to a table: every one declared PARTITION BY LIST (capture), read from the catalog, so open_capture and drop_capture name none';
+
+REVOKE ALL ON FUNCTION cortex.capture_partitioned() FROM PUBLIC;
+
 CREATE FUNCTION cortex.open_capture(capture uuid) RETURNS text
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'cortex'
@@ -669,8 +687,9 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM cortex.workspace_captures c WHERE c.id = open_capture.capture) THEN
     RAISE EXCEPTION 'open_capture: no capture %', capture USING ERRCODE = 'foreign_key_violation';
   END IF;
-  -- IF NOT EXISTS: two calls at once make each once
-  FOREACH part IN ARRAY ARRAY['workspace_capture_rows', 'workspace_population_items', 'workspace_population_checks'] LOOP
+  -- every table of the cortex partitioned by a capture's id, found in the catalog, never listed here: a new one is
+  -- a table declared PARTITION BY LIST (capture) in its file; IF NOT EXISTS: two calls at once make each once
+  FOR part IN SELECT p FROM cortex.capture_partitioned() p LOOP
     EXECUTE format('CREATE TABLE IF NOT EXISTS cortex.%I PARTITION OF cortex.%I FOR VALUES IN (%L)', part || '_' || hex, part, capture);
   END LOOP;
   RETURN 'workspace_capture_rows_' || hex;
@@ -691,15 +710,16 @@ BEGIN
   IF st IN ('probing', 'listed', 'reading', 'paused') THEN
     RAISE EXCEPTION 'drop_capture: capture % is %: cancel it first', capture, st USING ERRCODE = 'object_in_use';
   END IF;
-  -- its populates are kept, marked: their capture gone, and when (both in one statement, as their check asks)
-  UPDATE cortex.workspace_populations p SET capture = NULL, capture_dropped_at = now() WHERE p.capture = drop_capture.capture;
-  -- dropping a partition locks its parent for a moment (DETACH ... CONCURRENTLY cannot run in a function)
-  FOREACH part IN ARRAY ARRAY['workspace_capture_rows', 'workspace_population_items', 'workspace_population_checks'] LOOP
+  -- its own tables first (its populates' items and checks name their populate by the capture too); dropping a
+  -- partition locks its parent for a moment (DETACH ... CONCURRENTLY cannot run in a function)
+  FOR part IN SELECT p FROM cortex.capture_partitioned() p LOOP
     IF to_regclass(format('cortex.%I', part || '_' || hex)) IS NOT NULL THEN
       EXECUTE format('ALTER TABLE cortex.%I DETACH PARTITION cortex.%I', part, part || '_' || hex);
       EXECUTE format('DROP TABLE cortex.%I', part || '_' || hex);
     END IF;
   END LOOP;
+  -- its populates are kept, marked: their capture gone, and when (both in one statement, as their check asks)
+  UPDATE cortex.workspace_populations p SET capture = NULL, capture_dropped_at = now() WHERE p.capture = drop_capture.capture;
   DELETE FROM cortex.workspace_captures c WHERE c.id = drop_capture.capture;
 END $$;
 

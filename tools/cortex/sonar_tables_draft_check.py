@@ -139,6 +139,20 @@ def main():
         rc, _, err = as_service(f"UPDATE cortex.workspace_population_items SET state = 'failed', written = '{{\"columns\": 2}}', difference = '{{\"columns\": [1, 2]}}' WHERE population = '{pop}';")
         check(rc == 0, "an item whose counts differ is failed, what was written and the difference both kept", err)
 
+        # a second capture: an item of the first's populate filed under it is refused
+        rc, out, err = as_service(f"INSERT INTO cortex.workspace_captures (workspace, kind, engine, source) VALUES ('{ws}', 'schema', 'mysql', 'connection') RETURNING id;")
+        other = out.split()[0] if rc == 0 and out.split() else None
+        as_service(f"SELECT cortex.open_capture('{other}');")
+        rc, _, err = as_service(f"INSERT INTO cortex.workspace_population_items (capture, population, position, step, statement, expected) VALUES "
+                                f"('{other}', '{pop}', 1, 'objects', 'SELECT 1', '{{}}');")
+        check(rc != 0 and "workspace_population_items_capture_population_fkey" in err, "a populate's item filed under another capture is refused", err)
+        rc, _, err = as_service(f"UPDATE cortex.workspace_populations SET state = 'populated', verified = '{{\"objects\": 0}}', ended_at = now() WHERE id = '{pop}';")
+        check(rc != 0 and "workspace_populations_check4" in err, "a populate whose verified totals differ from the expected is never populated", err)
+        as_service(f"UPDATE cortex.workspace_captures SET state = 'cancelled', why = 'the check''s own', ended_at = now() WHERE id = '{other}'; SELECT cortex.drop_capture('{other}');")
+        found = store.value("SELECT string_agg(p, ',') FROM cortex.capture_partitioned() p")
+        check(found == "workspace_capture_rows,workspace_population_checks,workspace_population_items",
+              f"the tables kept a capture to a table are read from the catalog, none listed in a function: {found}", found)
+
         # the check after the load: the source asked again, each object against the store
         checks_part = f"workspace_population_checks_{cap.replace('-', '')}"
         rc, _, err = as_service(f"INSERT INTO cortex.workspace_population_checks (capture, population, position, namespace, kind, object) VALUES "
