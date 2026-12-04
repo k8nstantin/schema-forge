@@ -673,6 +673,15 @@ def populate(store, workspace, cap, oracle_server, label):
     version = store.value(f"SELECT source_version FROM sonar.captures WHERE id = '{cap}'")
     t0 = time.monotonic()
     d, b = new_design(store, f"probe_{cap[-12:]}", "mysql", ".".join(version.split(".")[:2]), "mysql")
+    if "--analyze" in ARGS:
+        # the experiment: a capture's partition is new, its statistics never gathered, so the planner joins blind.
+        # First as sonar_service, the account Sonar populates through, to learn whether it may; then as the owner
+        hexid = cap.replace("-", "")
+        rc, _, err = store.sql(f"SET ROLE sonar_service; ANALYZE sonar.capture_rows_{hexid}; ANALYZE sonar.capture_items;", check=False)
+        say(f"    ANALYZE of the capture's partition as sonar_service: {'done' if rc == 0 and 'skipping' not in err else 'not allowed: ' + err.strip()[:160]}")
+        t_a = time.monotonic()
+        store.sql(f"ANALYZE sonar.capture_rows_{hexid}; ANALYZE sonar.capture_items;")
+        say(f"    ANALYZE of the capture's partition as its owner: {time.monotonic() - t_a:.2f} s")
     expected = expected_counts(store, cap)
     t1 = time.monotonic()
     pop = store.sql(f"BEGIN; SET ROLE sonar_service; INSERT INTO sonar.populations (workspace, capture, kind, design, expected) VALUES "
