@@ -28,15 +28,20 @@ seed or a deployment writes.
                                                   never stored or printed. The first run only copies the local store
                                                   into before; every later run proves the local store is before still,
                                                   deploys the commit tested (it asks to type drop), copies
-                                                  the store into after and compares it with tested
-  python3 tools/local/schema_update.py --test     Claude, on main after a merge: before copied into tested, deployed
+                                                  the store into after and compares it with tested, then verifies
+  python3 tools/local/schema_update.py --test    Claude, on main after a merge: before copied into tested, deployed
                                                   to, the commit recorded
   python3 tools/local/schema_update.py --copy     the owner: the local store copied into before afresh (reads the
                                                   store only, applies nothing); tested and after dropped
   python3 tools/local/schema_update.py --status   the containers, their ports and what each was made from
-  python3 tools/local/schema_update.py --verify   the owner, any time: a fresh dump of the local store into after,
-                                                  compared with before in every way, then after's schema QA and
-                                                  the spec; deploys nothing, keeps both containers
+  python3 tools/local/schema_update.py --circle   the owner, the whole circle in one run, the dba password asked once
+                                                  and drop typed once: the local store copied into before, the change
+                                                  tested on a copy, deployed to the local store, then verified
+  python3 tools/local/schema_update.py --verify   the owner, any time (and the last step of every deploy): a fresh
+                                                  dump of the local store into after, identical to before; the local
+                                                  store exactly the source files (store_drift_check); after's schema
+                                                  QA; last, the spec against the schema, advisory; deploys nothing,
+                                                  keeps both containers
 
 For its proof only (tools/local/test_schema_update.py): --local-host H --local-port P (another store as the local
 one, its dba password from SF_LOCAL_PASSWORD, SF_CONFIRM=DROP for its install), --state DIR, --prefix NAME,
@@ -149,7 +154,8 @@ SELECT format('SELECT %L || ''|'' || coalesce(last_value::text, ''-'') FROM pg_s
 
 LOG_DIR = os.path.join(STATE_DIR, "logs")
 RUN = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-" + ("test" if "--test" in ARGS else "copy" if "--copy" in ARGS else
-                                                             "status" if "--status" in ARGS else "verify" if "--verify" in ARGS else "deploy")
+                                                             "status" if "--status" in ARGS else "verify" if "--verify" in ARGS else
+                                                             "circle" if "--circle" in ARGS else "deploy")
 LOG = None
 
 
@@ -647,15 +653,16 @@ def git(*a):
 
 
 def on_main_clean():
-    """The commit applied: main's, clean and the same as origin's (or any branch's, for the proof only)."""
+    """The commit applied: main's, clean and the same as origin's (or, with --any-branch, any branch's, clean)."""
     head = git("rev-parse", "HEAD")
+    # what is deployed is the committed source alone, on any branch: an edit not committed is never installed
+    if git("status", "--porcelain", "--untracked-files=no"):
+        raise SystemExit("FAIL  this checkout has changes not committed: nothing changed")
     if "--any-branch" in ARGS:
         return head
     branch = git("rev-parse", "--abbrev-ref", "HEAD")
     if branch != "main":
         raise SystemExit(f"FAIL  run it from main after the merge; this checkout is on {branch}: nothing changed")
-    if git("status", "--porcelain", "--untracked-files=no"):
-        raise SystemExit("FAIL  this checkout has changes not committed: nothing changed")
     git("fetch", "-q", "origin", "main")
     if git("rev-parse", "origin/main") != head:
         raise SystemExit("FAIL  main is not origin's main: git pull first: nothing changed")
@@ -691,6 +698,69 @@ def promote(state):
     save_state(state)
 
 
+def copy_before(state, local):
+    """The local store copied into before, afresh, proved identical; tested and after dropped. Reads the store only."""
+    if "--local-port" not in ARGS:
+        # the owner's own server: the image can be made it in every way that can be set, checked before anything is
+        # made (its proof stands a container in for the local store, so the Homebrew install is not its local one)
+        say("== the container's server against the local one (tools/local/server_match_check.py)")
+        if program([sys.executable, os.path.join(HERE, "server_match_check.py")], dict(os.environ)):
+            raise SystemExit("FAIL  the container cannot be made the local server: nothing copied")
+    drop(state, "tested")
+    drop(state, "after")
+    copy(local, "before", state)
+
+
+def test_change(state, head):
+    """The change tested on a copy of before, behind two gates: the source's schema QA before any copy is made, and
+    the tested copy's after the deployment to it, before the owner's store is touched. Marks tested with the commit."""
+    before = container(state, "before")
+    # the circle's first gate: the source itself, installed into a container of its own, before any copy is made
+    if not schema_qa("the source", ["--source"]):
+        raise SystemExit("FAIL  the source has schema QA findings open: nothing copied, nothing deployed. Fix the source, or the owner "
+                         "accepts a finding, with its reason, in schema/schema_consistency_accepted.toml")
+    drop(state, "tested")
+    tested = copy(before, "tested", state)
+    apply(tested, confirm=True)
+    # the second gate: the tested copy, as its own reader, before the owner's store is touched
+    t = state["tested"]
+    if not schema_qa(t["name"], ["--host", "127.0.0.1", "--port", str(t["port"]), "--accounts-file", t["accounts"]]):
+        raise SystemExit(f"FAIL  {t['name']} has schema QA findings open: it is not marked tested, the owner's run refuses to deploy")
+    state["tested"].update(applied=True, commit=head)
+    save_state(state)
+
+
+def verify(state, local, before):
+    """The circle's last step (the owner's run ends with it) and the owner's check any time, deploying nothing:
+      1. a fresh dump of the local store into after, compared with before in every way (identical, or it fails);
+      2. the local store against the source files, object by object (tools/local/store_drift_check.py against the lock
+         written from schema/: exact, or it fails);
+      3. after read by the same deep QA (schema QA and the product against the spec: clean, or it fails);
+      4. last, the spec's words against the schema (tools/spec_schema_check.py): advisory, printed, never failing a
+         store already deployed: a finding there is the spec's to fix.
+    Both containers kept, to read. Answers whether steps 1 to 3 passed."""
+    drop(state, "after")
+    after = copy(local, "after", state)
+    b, f = fingerprint(before), fingerprint(after)
+    differ, named = compare(b, f, before["name"], after["name"])
+    same = report(differ, named, before["name"], after["name"])
+    say(f"== the local store against the source files (tools/local/store_drift_check.py)")
+    exact = program([sys.executable, os.path.join(HERE, "store_drift_check.py"), "--host", local["host"], "--port", str(local["port"]), "--user", "dba"],
+                    dict({k: v for k, v in os.environ.items() if k not in ("SF_ROOT_PASSWORD", "SF_LOCAL_PASSWORD")}, PGPASSWORD=local["password"])) == 0
+    qa_ok = schema_qa(after["name"], ["--host", "127.0.0.1", "--port", str(after["port"]), "--accounts-file", after["accounts"]])
+    say("== advisory: the spec against the schema (tools/spec_schema_check.py)")
+    spec_ok = program([sys.executable, os.path.join(os.path.dirname(HERE), "spec_schema_check.py")], dict(os.environ)) == 0
+    save_state(state)
+    ok = same and exact and qa_ok
+    say(f"{'pass' if ok else 'FAIL'}  verify: {after['name']}, a fresh dump of the local store, "
+        f"{'identical to' if same else 'NOT identical to'} {before['name']}; the local store {'exactly' if exact else 'NOT'} the source files; "
+        f"schema QA {'clean' if qa_ok else 'FAIL'}; both containers kept ({before['name']} 127.0.0.1:{before['port']}, "
+        f"{after['name']} 127.0.0.1:{after['port']})")
+    say(f"{'pass' if spec_ok else 'ADVISORY'}  the spec against the schema: "
+        + ("every name and count the spec gives is the store's" if spec_ok else "the spec says what the store does not hold: the spec is to fix, the store stands"))
+    return ok
+
+
 def main():
     os.makedirs(STATE_DIR, mode=0o700, exist_ok=True)
     state = load_state()
@@ -702,56 +772,28 @@ def main():
         return 0
     if "--test" in ARGS:
         head = on_main_clean()
-        before = container(state, "before")
-        if not before:
+        if not container(state, "before"):
             raise SystemExit("FAIL  no before container: the owner's first run of python3 tools/local/schema_update.py makes it")
-        # the circle's first gate: the source itself, installed into a container of its own, before any copy is made
-        if not schema_qa("the source", ["--source"]):
-            raise SystemExit("FAIL  the source has schema QA findings open: nothing copied, nothing deployed. Fix the source, or the owner "
-                             "accepts a finding, with its reason, in schema/schema_consistency_accepted.toml")
-        drop(state, "tested")
-        tested = copy(before, "tested", state)
-        apply(tested, confirm=True)
-        # the second gate: the tested copy, as its own reader, before the owner's store is touched
-        t = state["tested"]
-        if not schema_qa(t["name"], ["--host", "127.0.0.1", "--port", str(t["port"]), "--accounts-file", t["accounts"]]):
-            raise SystemExit(f"FAIL  {t['name']} has schema QA findings open: it is not marked tested, the owner's run refuses to deploy")
-        state["tested"].update(applied=True, commit=head)
-        save_state(state)
+        test_change(state, head)
         say(f"pass  tested: before with the change of {head[:7]} applied, every check passed; the owner may run python3 tools/local/schema_update.py")
         return 0
     head = on_main_clean()
     local = local_store()
     before = container(state, "before")
     if "--verify" in ARGS:
-        # the owner's check, any time, deploying nothing: a fresh dump of the local store into after, compared with
-        # before in every way, then after read by the same deep QA and against the spec; both containers kept
         if not before:
             raise SystemExit("FAIL  no before container to compare with: the owner's first run of python3 tools/local/schema_update.py makes it")
-        drop(state, "after")
-        after = copy(local, "after", state)
-        b, f = fingerprint(before), fingerprint(after)
-        differ, named = compare(b, f, before["name"], after["name"])
-        same = report(differ, named, before["name"], after["name"])
-        qa_ok = schema_qa(after["name"], ["--host", "127.0.0.1", "--port", str(after["port"]), "--accounts-file", after["accounts"]])
-        say("== the spec against the schema (tools/spec_schema_check.py)")
-        spec_ok = program([sys.executable, os.path.join(os.path.dirname(HERE), "spec_schema_check.py")], dict(os.environ)) == 0
-        save_state(state)
-        ok = same and qa_ok and spec_ok
-        say(f"{'pass' if ok else 'FAIL'}  verify: {after['name']} is a fresh dump of the local store; "
-            f"{'identical to' if same else 'NOT identical to'} {before['name']}; schema QA and the spec {'pass' if qa_ok and spec_ok else 'FAIL'}; "
-            f"both containers kept ({before['name']} 127.0.0.1:{before['port']}, {after['name']} 127.0.0.1:{after['port']})")
-        return 0 if ok else 1
-    if not before or "--copy" in ARGS:
-        if "--local-port" not in ARGS:
-            # the owner's own server: the image can be made it in every way that can be set, checked before anything is
-            # made (its proof stands a container in for the local store, so the Homebrew install is not its local one)
-            say("== the container's server against the local one (tools/local/server_match_check.py)")
-            if program([sys.executable, os.path.join(HERE, "server_match_check.py")], dict(os.environ)):
-                raise SystemExit("FAIL  the container cannot be made the local server: nothing copied")
-        drop(state, "tested")
-        drop(state, "after")
-        copy(local, "before", state)
+        return 0 if verify(state, local, before) else 1
+    if "--circle" in ARGS:
+        # the whole circle in one run, the dba password given once and drop typed once: before copied afresh from the
+        # local store, the change tested on a copy of it, then deployed to the local store and verified (below)
+        copy_before(state, local)
+        say("pass  before: the local store copied and proved identical; nothing was applied to it")
+        test_change(state, head)
+        say(f"pass  tested: before with the change of {head[:7]} applied, every check passed; the local store next")
+        before = container(state, "before")
+    elif not before or "--copy" in ARGS:
+        copy_before(state, local)
         say("pass  before: the local store copied and proved identical; nothing was applied to it. Next: python3 tools/local/schema_update.py --test")
         return 0
     tested = container(state, "tested")
@@ -805,16 +847,15 @@ def main():
     if not schema_qa(after["name"], ["--host", "127.0.0.1", "--port", str(after["port"]), "--accounts-file", after["accounts"]]):
         raise SystemExit(f"FAIL  {after['name']} has schema QA findings open: it is not made before; every container kept to read")
     promote(state)
-    # the chain's last link: the spec against the schema the store now holds (it is the source's: the drift check
-    # proved the store the lock, and the copy proved identical to it)
-    say("== the spec against the schema (tools/spec_schema_check.py)")
-    if program([sys.executable, os.path.join(os.path.dirname(HERE), "spec_schema_check.py")], dict(os.environ)):
-        raise SystemExit("FAIL  the spec says of the schema what the store does not hold: the store is deployed, the spec is not right; fix the spec")
-    # the last gate: the owner's store itself, as its own reader (it passed on tested; this proves the store too)
+    # the owner's store itself, as its own reader (it passed on tested; this proves the store too)
     if not schema_qa(local["name"], ["--host", local["host"], "--port", str(local["port"]), "--accounts-file", local["accounts"]]):
         raise SystemExit("FAIL  the local store is deployed and identical to the tested copy, but has schema QA findings open the tested copy did not")
-    say(f"pass  the local store has the change of {head[:7]}, identical to the tested copy, to the spec and clean of schema QA; "
+    say(f"pass  the local store has the change of {head[:7]}, identical to the tested copy and clean of schema QA; "
         f"{PREFIX}before is it now, for the next change")
+    # the circle's last step: the verify, on the store as deployed (before is it now)
+    say("== the circle's last step: verify")
+    if not verify(state, local, state["before"]):
+        raise SystemExit("FAIL  the verify after the deployment failed: every container kept to read")
     return 0
 
 
