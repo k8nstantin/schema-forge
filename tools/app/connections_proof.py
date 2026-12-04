@@ -7,8 +7,8 @@ macOS keychain, its entry removed after); each tested through the five steps; a 
 a certificate that cannot be verified failing at secure, the steps after skipped; a form post, a name taken twice and
 another Host refused. Then the UI in a browser (tools/ui/connections_click_through.mjs): a connection added through
 the form and tested, its five steps on the page, its row on the list, the same name refused on the form, and one test
-kept for one opening of the test page. The password is looked for in every row of the store, every answer and axon's output, and must
-be in none. Everything made is removed after: the containers, the accounts file, the keychain entry.
+kept for one opening of the test page. The password is looked for in every row of the store, every answer and axon's
+output, and must be in none. Everything made is removed after: the containers, the accounts file, the keychain entry.
 
   python3 tools/app/connections_proof.py
 """
@@ -166,7 +166,9 @@ def main():
                         break
                     except OSError:
                         time.sleep(0.2)
-                run = subprocess.run(["node", os.path.join(ROOT, "tools", "ui", "connections_click_through.mjs"), f"http://127.0.0.1:{ui_port}",
+                else:
+                    raise SystemExit(f"FAIL  the UI's development server did not answer on 127.0.0.1:{ui_port}")
+                run =subprocess.run(["node", os.path.join(ROOT, "tools", "ui", "connections_click_through.mjs"), f"http://127.0.0.1:{ui_port}",
                                       str(my.port), "sf_tester", "SF_PROOF_MYSQL_PASSWORD", "proof-ui"], capture_output=True, text=True, timeout=180)
             finally:
                 ui.terminate()
@@ -178,7 +180,9 @@ def main():
             check(run.returncode == 0 and seen, "the browser: Add connection, the form filled, ⚡ Test connection pressed", run.stderr[-700:])
             if seen:
                 outcomes = [o for _, o in seen["steps"]]
-                check(seen["banner"].startswith("✅ Connected to MySQL 8.0") and outcomes == ["passed", "warned", "passed", "passed", "passed"],
+                named = [t.split(":")[0] for t, _ in seen["steps"]]
+                check(seen["banner"].startswith("✅ Connected to MySQL 8.0") and outcomes == ["passed", "warned", "passed", "passed", "passed"]
+                      and named == [f"{i}. {s.replace('_', ' ')}" for i, s in enumerate(STEPS, 1)],
                       f"the browser: the test page shows the five steps as the server answered: {seen['banner'][:80]}", seen)
                 check("proof-ui" in seen["row"] and f"127.0.0.1:{my.port}" in seen["row"] and "passed" in seen["row"],
                       f"the browser: the list shows the connection and its last test: {seen['row']}", seen)
