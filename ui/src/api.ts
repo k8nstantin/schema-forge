@@ -33,6 +33,30 @@ export type Connection = {
   points_to: string; user: string; security: string; last_test: Test | null;
 };
 
+export type Namespaces = { shown: { name: string; charset: string | null; tables: number }[]; hidden: string[] };
+export type ReadStep = {
+  step: string; name: string; state: "running" | "done" | "skipped" | "failed"; why: string | null;
+  statements: number; last_statement: string | null; counts: { label: string; value: number }[];
+};
+export type Read = {
+  id: string; design: Named; engine: Named; plan: { step: string; name: string; short: string }[];
+  connection: { id: string; name: string | null } | null; namespace: string | null;
+  outcome: "running" | "stored" | "failed"; error: string | null; source_version: string | null; flavor: string | null;
+  account: string | null; statements: number; objects: number | null; steps: ReadStep[];
+  refused: { statement: string; errno: number; sqlstate: string; message: string; remedy: string | null } | null;
+};
+
+/** The HTTP status of a failed call, as call() writes it into its error; 0 when it never got one. */
+export function statusOf(e: Error): number {
+  const m = / (\d{3}) /.exec(e.message);
+  return m ? Number(m[1]) : 0;
+}
+
+/** What axon said, without the path and status call() put before it. */
+export function saidOf(e: Error): string {
+  return e.message.replace(/^\S+: \d{3} /, "");
+}
+
 export async function get<T>(path: string): Promise<T> {
   return call<T>(path, { headers: { Accept: "application/json" } });
 }

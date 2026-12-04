@@ -10,20 +10,24 @@ taken name refused; a server that cannot be reached refused before any design is
 refused at the first view (errno 1142), the design holding no object, the engine's grant offered, and the read again,
 after the grant, storing it whole; a cancelled read storing no object; the password in no row, answer or output.
 
-  python3 tools/app/extract_proof.py
+  python3 tools/app/extract_proof.py [--shots <folder>]      (--shots: each screen captured there as the browser sees it)
+  python3 tools/app/extract_proof.py --private               (the owner's private schema the same way; counts alone printed)
+  python3 tools/app/extract_proof.py --image mysql:5.7       (an earlier server: the 5.7 sample read and compared)
 """
 import json
 import os
 import secrets
+import shutil
 import subprocess
 import sys
 import tempfile
 import time
+import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from app.connections_proof import ACCOUNTS, BIN, Axon, free_port  # noqa: E402
 from sf.server_containers import MySQL  # noqa: E402
-from sf.shared_model_catalog import cortex_model, differences, drop_outside_keys, mysql_model  # noqa: E402
+from sf.shared_model_catalog import PRIVATE, cortex_model, differences, drop_outside_keys, mysql_model  # noqa: E402
 from sf.source_loader import ROOT, install_all  # noqa: E402
 from sf.store_container import Store  # noqa: E402
 
@@ -62,7 +66,177 @@ def only_shared(objs):
     return out
 
 
+def browser(axon_port, script, plan):
+    """The UI's development server pointed at axon, and a Playwright script of tools/ui run on it: what it saw (its
+    last line, JSON) and how it ran."""
+    ui_port = free_port()
+    ui = subprocess.Popen([shutil.which("npx"), "vite", "--host", "127.0.0.1", "--port", str(ui_port), "--strictPort"], cwd=os.path.join(ROOT, "ui"),
+                          env=dict(os.environ, SF_API=f"http://127.0.0.1:{axon_port}"), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    shots = sys.argv[sys.argv.index("--shots") + 1] if "--shots" in sys.argv[1:-1] else None
+    try:
+        for _ in range(150):
+            try:
+                urllib.request.urlopen(f"http://127.0.0.1:{ui_port}/", timeout=2)
+                break
+            except OSError:
+                time.sleep(0.2)
+        else:
+            raise SystemExit(f"FAIL  the UI's development server did not answer on 127.0.0.1:{ui_port}")
+        run = subprocess.run(["node", os.path.join(ROOT, "tools", "ui", script), f"http://127.0.0.1:{ui_port}", plan], capture_output=True, text=True, timeout=300,
+                             env=dict(os.environ, SF_SHOTS=os.path.abspath(shots)) if shots else None)
+    finally:
+        ui.terminate()
+        ui.wait(timeout=10)
+    try:
+        return json.loads(run.stdout.strip().splitlines()[-1]), run
+    except (ValueError, IndexError):
+        return {}, run
+
+
+def start_axon(store, accounts_file, extra_env):
+    port = free_port()
+    env = dict(os.environ, SF_STORE_PORT=str(store.port), SF_ACCOUNTS_FILE=accounts_file, **extra_env)
+    env.pop("SF_STORE_PASSWORD", None)
+    proc = subprocess.Popen([BIN, "serve", "--port", str(port)], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    axon = Axon(port)
+    for _ in range(150):
+        try:
+            axon.call("GET", "/api/health")
+            return proc, axon, port
+        except OSError:
+            if proc.poll() is not None:
+                raise SystemExit(f"FAIL  axon stopped: {proc.stdout.read()}")
+            time.sleep(0.1)
+    raise SystemExit("FAIL  axon did not answer")
+
+
+def prove_private():
+    """The owner's private schema read the same way through axon (~/schema-forge-lab-private/mysql-baseline.sql, its
+    server with InnoDB's strict mode off as the schema was written for). Only counts are printed: never a name."""
+    path = os.path.join(PRIVATE, "mysql-baseline.sql")
+    if not os.path.exists(path):
+        raise SystemExit(f"FAIL  {path} is not on this machine")
+    bad = []
+
+    def check(ok, what):
+        print(f"  {'pass' if ok else 'FAIL'}  {what}", flush=True)
+        if not ok:
+            bad.append(what)
+
+    passwords = {a: secrets.token_urlsafe(18) for a in ACCOUNTS}
+    reader_pw = secrets.token_urlsafe(18)
+    accounts = tempfile.NamedTemporaryFile("w", suffix=".env", delete=False)
+    os.chmod(accounts.name, 0o600)
+    accounts.write("".join(f"{a.upper()}_PASSWORD={p}\n" for a, p in passwords.items()))
+    accounts.close()
+    store, proc, out = Store("sf-extract-private", published=True).__enter__(), None, ""
+    try:
+        install_all(store, passwords)
+        with MySQL("mysql:8.0", name="sf-extract-private-mysql", options=["--innodb-strict-mode=OFF"], publish=True) as my:
+            my.load(path)
+            my.sql(f"CREATE USER 'sf_reader'@'%' IDENTIFIED BY '{reader_pw}';\nGRANT SELECT, SHOW VIEW, TRIGGER, EVENT, SHOW_ROUTINE ON *.* TO 'sf_reader'@'%';\n")
+            source = mysql_model(my)
+            proc, axon, _ = start_axon(store, accounts.name, {"SF_PROOF_READER": reader_pw})
+            status, made = axon.call("POST", "/api/connections", {"engine": "mysql", "name": "private", "secret_env": "SF_PROOF_READER",
+                                                                  "values": {"host": "127.0.0.1", "port": my.port, "user_name": "sf_reader", "tls": "required"}})
+            status, ns = axon.call("GET", f"/api/connections/{made['id']}/namespaces")
+            names = [n["name"] for n in ns["shown"]]
+            server_dbs = my.json("SELECT JSON_ARRAYAGG(SCHEMA_NAME) FROM information_schema.SCHEMATA "
+                                 "WHERE SCHEMA_NAME NOT IN ('mysql', 'sys', 'information_schema', 'performance_schema')")
+            check(sorted(names) == sorted(server_dbs), f"the private server's databases listed: {len(names)} of {len(server_dbs)} (system ones hidden)")
+            for i, db in enumerate(names, 1):
+                status, started = axon.call("POST", "/api/reads", {"connection": made["id"], "namespace": db})
+                status, r = wait_read(axon, started["read"], limit=600)
+                stored = cortex_model(store, started["design"])
+                want = {k: dict(v, constraints=[c for c in v["constraints"] if not c[4] or c[4][0] == db]) for k, v in source.items() if k[0] == db}
+                diff = differences(want, only_shared(stored), limit=10**6)
+                kinds = {k: sum(1 for (_, kind, _) in stored if kind == k) for k in ("procedure", "function", "trigger", "event")}
+                d = lit(db)
+                server = {
+                    "procedure": my.json(f"SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = {d} AND ROUTINE_TYPE = 'PROCEDURE'"),
+                    "function": my.json(f"SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = {d} AND ROUTINE_TYPE = 'FUNCTION'"),
+                    "trigger": my.json(f"SELECT COUNT(*) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = {d}"),
+                    "event": my.json(f"SELECT COUNT(*) FROM information_schema.EVENTS WHERE EVENT_SCHEMA = {d}"),
+                }
+                check(r["outcome"] == "stored" and not diff and kinds == server,
+                      f"database {i} of {len(names)}: {r['outcome']}, {r.get('objects')} objects in {r.get('statements')} statements; "
+                      f"{len(want)} tables and views, {len(diff)} differing; routines, triggers and events {sum(kinds.values())} of {sum(server.values())}")
+    finally:
+        if proc:
+            proc.terminate()
+            out = proc.communicate(timeout=10)[0]
+        store.__exit__(None, None, None)
+        os.unlink(accounts.name)
+    check(reader_pw not in out, "the password is not in axon's output")
+    print(f"{'pass' if not bad else 'FAIL'}  extract, the private schema: {len(bad)} findings")
+    return 1 if bad else 0
+
+
+def prove_image(image):
+    """The read on an earlier server (--image, e.g. mysql:5.7), where the catalog lacks what 8.0 added
+    (STATISTICS.EXPRESSION, CHECK_CONSTRAINTS, SHOW_ROUTINE): the 5.7 sample read and compared with the proven reader."""
+    bad = []
+
+    def check(ok, what, detail=""):
+        print(f"  {'pass' if ok else 'FAIL'}  {what}" + ("" if ok else f": {str(detail)[:900]}"), flush=True)
+        if not ok:
+            bad.append(what)
+
+    passwords = {a: secrets.token_urlsafe(18) for a in ACCOUNTS}
+    reader_pw = secrets.token_urlsafe(18)
+    accounts = tempfile.NamedTemporaryFile("w", suffix=".env", delete=False)
+    os.chmod(accounts.name, 0o600)
+    accounts.write("".join(f"{a.upper()}_PASSWORD={p}\n" for a, p in passwords.items()))
+    accounts.close()
+    store, proc, out = Store("sf-extract-image", published=True).__enter__(), None, ""
+    try:
+        install_all(store, passwords)
+        with MySQL(image, name="sf-extract-image-mysql", publish=True) as my:
+            my.load(os.path.join(SAMPLES, "schema-objects-mysql-5.7.sql"))
+            my.sql(f"CREATE USER 'sf_reader'@'%' IDENTIFIED BY '{reader_pw}';\nGRANT SELECT, SHOW VIEW, TRIGGER, EVENT ON *.* TO 'sf_reader'@'%';\n")
+            source = drop_outside_keys(mysql_model(my))
+            # the proven reader's NULLIF(COLUMN_COMMENT, '') inside JSON_OBJECT comes back false on 5.7 (seen
+            # 2026-12-04: shop.customers.id, whose comment is 'the customer'): each column's comment taken from the
+            # server as it is instead
+            # (the same for a generated column's expression, NULLIF(GENERATION_EXPRESSION, ''))
+            server_cols = {(ns, t, c): (cm or None, gen or None, "STORED GENERATED" in (extra or "")) for ns, t, c, cm, gen, extra in my.json(
+                "SELECT JSON_ARRAYAGG(JSON_ARRAY(TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, COLUMN_COMMENT, GENERATION_EXPRESSION, EXTRA)) FROM information_schema.COLUMNS "
+                "WHERE TABLE_SCHEMA NOT IN ('mysql', 'sys', 'information_schema', 'performance_schema')")}
+            fixed = sum(1 for o in source.values() for col in o["columns"] if col[8] is False or col[5] is False)
+            for (ns, _, t), o in source.items():
+                for col in o["columns"]:
+                    comment, gen, stored = server_cols[(ns, t, col[1])]
+                    col[8], col[5], col[6] = comment, gen, (stored if gen else None)
+            print(f"  note  {fixed} columns' comments or generated expressions the proven reader gave as false on {image}, taken from the server instead", flush=True)
+            proc, axon, _ = start_axon(store, accounts.name, {"SF_PROOF_READER": reader_pw})
+            # TLS off: the mysql:5.7 image and the driver's rustls share no cipher (HandshakeFailure, seen 2026-12-04), a
+            # finding of its own; the read is what is proved here
+            status, made = axon.call("POST", "/api/connections", {"engine": "mysql", "name": "older", "secret_env": "SF_PROOF_READER",
+                                                                  "values": {"host": "127.0.0.1", "port": my.port, "user_name": "sf_reader", "tls": "off"}})
+            for db in sorted({k[0] for k in source}):
+                status, started = axon.call("POST", "/api/reads", {"connection": made["id"], "namespace": db})
+                status, r = wait_read(axon, started["read"]) if status == 202 else (status, started)
+                stored = cortex_model(store, started.get("design")) if r.get("outcome") == "stored" else {}
+                want = {k: dict(v, constraints=[c for c in v["constraints"] if not c[4] or c[4][0] == db]) for k, v in source.items() if k[0] == db}
+                diff = differences(want, only_shared(stored))
+                check(r.get("outcome") == "stored" and not diff, f"{image} {db}: {r.get('outcome')} ({r.get('source_version')}, {r.get('objects')} objects), 0 differences",
+                      (r.get("error"), diff))
+    finally:
+        if proc:
+            proc.terminate()
+            out = proc.communicate(timeout=10)[0]
+        store.__exit__(None, None, None)
+        os.unlink(accounts.name)
+    check(reader_pw not in out, "the password is not in axon's output")
+    print(f"{'pass' if not bad else 'FAIL'}  extract on {image}: {len(bad)} findings")
+    return 1 if bad else 0
+
+
 def main():
+    if "--private" in sys.argv[1:]:
+        return prove_private()
+    if "--image" in sys.argv[1:-1]:
+        return prove_image(sys.argv[sys.argv.index("--image") + 1])
     if not os.path.exists(BIN):
         raise SystemExit(f"FAIL  {BIN} is not built: python3 tools/app/app_build.py --server")
     bad = []
@@ -73,7 +247,7 @@ def main():
             bad.append(what)
 
     passwords = {a: secrets.token_urlsafe(18) for a in ACCOUNTS}
-    reader_pw, noview_pw = secrets.token_urlsafe(18), secrets.token_urlsafe(18)
+    reader_pw, noview_pw, ui_noview_pw = secrets.token_urlsafe(18), secrets.token_urlsafe(18), secrets.token_urlsafe(18)
     proc, out = None, ""
     accounts = tempfile.NamedTemporaryFile("w", suffix=".env", delete=False)
     os.chmod(accounts.name, 0o600)
@@ -94,7 +268,8 @@ def main():
             source = drop_outside_keys(mysql_model(my))
             print(f"  ready  MySQL 8.0 on 127.0.0.1:{my.port} with the samples ({', '.join(SAMPLE_DBS)}); accounts sf_reader and sf_noview", flush=True)
             port = free_port()
-            env = dict(os.environ, SF_STORE_PORT=str(store.port), SF_ACCOUNTS_FILE=accounts.name, SF_PROOF_READER=reader_pw, SF_PROOF_NOVIEW=noview_pw)
+            env = dict(os.environ, SF_STORE_PORT=str(store.port), SF_ACCOUNTS_FILE=accounts.name, SF_PROOF_READER=reader_pw, SF_PROOF_NOVIEW=noview_pw,
+                       SF_PROOF_UINOVIEW=ui_noview_pw)
             env.pop("SF_STORE_PASSWORD", None)
             proc = subprocess.Popen([BIN, "serve", "--port", str(port)], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             axon = Axon(port)
@@ -198,9 +373,39 @@ def main():
             check(status_c == 200 and r["outcome"] == "failed" and r["error"] == "cancelled" and objects == "0",
                   f"a cancelled read stores no object (cancel {status_c}, outcome {r['outcome']}, {objects} objects)", (cancelled, r))
 
+            # the same through the UI in a browser: a database extracted, a read refused, a server not reached
+            store.sql("DELETE FROM cortex.designs WHERE name IN ('archive_ro', 'shop');", user="postgres")
+            my.sql(f"CREATE USER 'sf_ui_noview'@'%' IDENTIFIED BY '{ui_noview_pw}';\nGRANT SELECT, TRIGGER, EVENT, SHOW_ROUTINE ON *.* TO 'sf_ui_noview'@'%';\n")
+            ui_noview = connection("proof-ui-noview", "sf_ui_noview", "SF_PROOF_UINOVIEW")
+            seen, run = browser(port, "extract_click_through.mjs", json.dumps({
+                "extract": {"connection": "proof-reader", "database": "archive_ro"}, "fail": {"id": ui_noview, "database": "shop"}, "refused": {"id": closed}}))
+            check(run.returncode == 0 and seen, "the browser: New schema, From a database, a connection, a database, Extract", run.stderr[-900:])
+            if seen:
+                check(seen["source_heading"] == "Pick a MySQL connection" and seen["databases"] == SAMPLE_DBS and seen["hidden_chip"].startswith("4 system schemas hidden"),
+                      f"the browser: 06 {seen['source_heading']!r}; 07 the databases {seen['databases']}, {seen['hidden_chip']}", seen)
+                stored_ui = store.value("SELECT count(*) FROM cortex.objects o JOIN cortex.designs d ON d.id = o.design WHERE d.name = 'archive_ro'").strip()
+                check(seen["gears"] == 5 and "archive_ro" in seen["schema_crumb"] and stored_ui == str(sum(1 for k in source if k[0] == "archive_ro")),
+                      f"the browser: 08 five gears, then the schema opened ({seen['schema_crumb']}), {stored_ui} objects stored", seen)
+                check(not seen["extract_errors"] and not seen["fail_errors"], "the browser: no error in the console while extracting and while refused", seen)
+                check(seen["broken_gear"] >= 1 and "Error 1142 (42000)" in seen["red_ticker"],
+                      f"the browser: 08 refused, its gear broken and the server's error in the ticker: {seen['red_ticker'][:90]}", seen)
+                code = seen["failed_code"]
+                check("Error 1142 (42000)" in seen["failed_banner"] and len(code) == 2 and code[0].startswith("SHOW CREATE VIEW `shop`.")
+                      and "GRANT SELECT, SHOW VIEW, TRIGGER, EVENT ON `shop`.* TO 'sf_ui_noview'@'%';" in code[1]
+                      and {"Retry extraction", "Edit connection", "📋 Copy GRANT Fix SQL"} <= set(seen["failed_buttons"]),
+                      f"the browser: 09 the error, the statement, the grant, Copy, Edit connection and Retry: {seen['failed_banner'][:80]}", seen)
+                check(seen["refused_banner"].startswith("🔌 Could not reach") or seen["refused_banner"].startswith("Could not reach"), f"the browser: 10 {seen['refused_banner'][:90]}", seen)
+                reach = next((line for line in seen["checklist"] if " reach:" in line), "")
+                check(reach.startswith("❌") and any("Not reached" in line for line in seen["checklist"]),
+                      f"the browser: 10 the checklist: {' | '.join(seen['checklist'])[:160]}", seen)
+                # development mounts the page twice (React's checks), so the databases are asked for twice: a read, 422 each time
+                check(seen["refused_errors"] and all("status of 422" in e for e in seen["refused_errors"]), "the browser: 10 logs the server's 422 and nothing else", seen["refused_errors"])
+                tests = store.value(f"SELECT count(*) FROM cortex.connection_tests WHERE connection = '{closed}'").strip()
+                check(tests == "1", f"10 opened once keeps one test, though React's checks mount it twice: {tests}", tests)
+
             data = store.data()
-            check(reader_pw not in data and noview_pw not in data, "the password is in no row of the store", "found in the store's rows")
-            check(not any(reader_pw in a or noview_pw in a for a in axon.answers), "the password is in no answer of axon", "found in an answer")
+            check(reader_pw not in data and noview_pw not in data and ui_noview_pw not in data, "the password is in no row of the store", "found in the store's rows")
+            check(not any(p in a for p in (reader_pw, noview_pw, ui_noview_pw) for a in axon.answers), "the password is in no answer of axon", "found in an answer")
     finally:
         if proc:
             proc.terminate()
@@ -210,7 +415,7 @@ def main():
                 print("  axon said:\n" + "\n".join("    " + line for line in out.strip().splitlines()[-30:]), flush=True)
         store.__exit__(None, None, None)
         os.unlink(accounts.name)
-    check(reader_pw not in out and noview_pw not in out, "the password is not in axon's output", "found in axon's output")
+    check(all(p not in out for p in (reader_pw, noview_pw, ui_noview_pw)), "the password is not in axon's output", "found in axon's output")
     print(f"{'pass' if not bad else 'FAIL'}  extract: {len(bad)} findings")
     return 1 if bad else 0
 

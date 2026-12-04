@@ -68,6 +68,14 @@ pub async fn read(engine: &str, reader: &Pool, id: &str, namespace: &str, events
     }
 }
 
+/// The steps of the engine's read in order, each its id, its name in words and its short name.
+pub fn read_steps(engine: &str) -> &'static [(&'static str, &'static str, &'static str)] {
+    match engine {
+        engine_mysql::ENGINE => &engine_mysql::schema_reader::STEPS,
+        _ => &[],
+    }
+}
+
 /// The grant, as the engine writes it, that lets `account` read every definition in `namespace`, when the source's
 /// refusal (errno) was a missing privilege.
 pub fn remedy(engine: &str, account: &str, namespace: &str, errno: u16, source_version: &str) -> Option<String> {

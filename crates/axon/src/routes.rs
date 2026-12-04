@@ -491,8 +491,8 @@ async fn read_state(State(s): State<AppState>, Path(id): Path<String>) -> Result
     let Some(r) = db
         .query_opt(
             "SELECT r.design::text, d.name, d.engine, r.connection::text, c.name, o.namespace, r.outcome, r.error, r.source_version, r.flavor,
-                    r.account, r.statements, r.objects
-             FROM cortex.source_reads r JOIN cortex.designs d ON d.id = r.design
+                    r.account, r.statements, r.objects, e.name
+             FROM cortex.source_reads r JOIN cortex.designs d ON d.id = r.design JOIN cortex.engines e ON e.id = d.engine
              LEFT JOIN cortex.workspace_connections c ON c.id = r.connection
              LEFT JOIN cortex.read_scope_objects o ON o.scope = r.scope
              WHERE r.id = $1::text::uuid",
@@ -545,7 +545,8 @@ async fn read_state(State(s): State<AppState>, Path(id): Path<String>) -> Result
     Ok(Json(json!({
         "id": id,
         "design": {"id": r.get::<_, String>(0), "name": r.get::<_, String>(1)},
-        "engine": engine,
+        "engine": {"id": engine, "name": r.get::<_, String>(13)},
+        "plan": engines_installed::read_steps(&engine).iter().map(|(step, name, short)| json!({"step": step, "name": name, "short": short})).collect::<Vec<_>>(),
         "connection": r.get::<_, Option<String>>(3).map(|c| json!({"id": c, "name": r.get::<_, Option<String>>(4)})),
         "namespace": namespace,
         "outcome": r.get::<_, String>(6),

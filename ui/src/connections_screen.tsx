@@ -251,7 +251,7 @@ export function TestConnectionScreen({ id }: { id: string }) {
         )}
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
           <a className="btn" href="#/connections">Back to Connections</a>
-          {test?.passed && <a className="btn primary" href="#/source">Extract a schema from {conn?.name} →</a>}
+          {test?.passed && <a className="btn primary" href={`#/source/${id}`}>Extract a schema from {conn?.name} →</a>}
         </div>
       </div>
     </div>

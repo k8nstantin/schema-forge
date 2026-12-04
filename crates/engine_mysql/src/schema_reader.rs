@@ -19,6 +19,20 @@ use crate::{ENGINE, shows_routines, sign_in};
 pub const SYSTEM: [&str; 4] = ["mysql", "sys", "information_schema", "performance_schema"];
 const STATEMENT_WAIT: Duration = Duration::from_secs(120);
 
+/// A read's steps in order, each its id, its name in words and its short name (the design's gear labels), as the
+/// page draws them before they run.
+pub const STEPS: [(&str, &str, &str); 5] = [
+    ("settings", "Connect & Settings", "Connect"),
+    ("tables", "Tables", "Tables"),
+    ("views_routines", "Views & Routines", "Views/Proc"),
+    ("triggers_events", "Triggers & Events", "Triggers"),
+    ("keys", "Keys & Cross-Links", "Keys"),
+];
+
+fn step((step, name, _): (&'static str, &'static str, &'static str)) -> ReadEvent {
+    ReadEvent::Step { step, name }
+}
+
 /// A read's session, set before anything is read; each statement is reported as the others are.
 pub const SESSION: [&str; 5] = [
     "SET SESSION TRANSACTION READ ONLY",
@@ -162,7 +176,8 @@ fn rule(r: Option<String>) -> Option<String> {
 /// on `events`. Stops at the first statement the server refuses, saying which.
 pub async fn read(reader: &Pool, id: &str, namespace: &str, events: &Sender<ReadEvent>) -> Result<Model, ReadFailure> {
     let fail = |why: String| ReadFailure { why, refused: false };
-    events.send(ReadEvent::Step { step: "settings", name: "Connect & settings" }).await.map_err(|_| fail("the read was stopped".into()))?;
+    let [settings, tables_step, views_step, triggers_step, keys_step] = STEPS;
+    events.send(step(settings)).await.map_err(|_| fail("the read was stopped".into()))?;
     let (conn, _) = sign_in(reader, id).await.map_err(fail)?;
     let mut s = Session { conn, events };
 
@@ -182,7 +197,6 @@ pub async fn read(reader: &Pool, id: &str, namespace: &str, events: &Sender<Read
     .await?;
     s.say(ReadEvent::StepDone).await?;
     let db = lit(namespace);
-    let modern = shows_routines(&version) || version.starts_with("8.") || version.starts_with('9');
     let mut objects: BTreeMap<(String, String), Object> = BTreeMap::new();
     let object = |kind: &str, name: String, comment: Option<String>, parent: Option<(String, String)>| Object {
         namespace: namespace.to_string(),
@@ -194,7 +208,7 @@ pub async fn read(reader: &Pool, id: &str, namespace: &str, events: &Sender<Read
     };
 
     // 2. tables and their columns (a view's columns are read with the tables)
-    s.say(ReadEvent::Step { step: "tables", name: "Tables" }).await?;
+    s.say(step(tables_step)).await?;
     let mut views = vec![];
     for r in s.rows(format!("SELECT TABLE_NAME, TABLE_TYPE, TABLE_COMMENT FROM information_schema.TABLES WHERE TABLE_SCHEMA = {db} ORDER BY TABLE_NAME")).await? {
         let name = text(&r, 0).unwrap_or_default();
@@ -237,7 +251,7 @@ pub async fn read(reader: &Pool, id: &str, namespace: &str, events: &Sender<Read
     s.say(ReadEvent::StepDone).await?;
 
     // 3. views and routines, each definition asked for as the server shows it (a view's needs SHOW VIEW)
-    s.say(ReadEvent::Step { step: "views_routines", name: "Views & Routines" }).await?;
+    s.say(step(views_step)).await?;
     for v in &views {
         s.rows(format!("SHOW CREATE VIEW {}.{}", ident(namespace), ident(v))).await?;
     }
@@ -256,7 +270,7 @@ pub async fn read(reader: &Pool, id: &str, namespace: &str, events: &Sender<Read
     s.say(ReadEvent::StepDone).await?;
 
     // 4. triggers (each its table's) and events
-    s.say(ReadEvent::Step { step: "triggers_events", name: "Triggers & Events" }).await?;
+    s.say(step(triggers_step)).await?;
     let mut triggers = 0;
     for r in s
         .rows(format!("SELECT TRIGGER_NAME, EVENT_OBJECT_TABLE FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = {db} ORDER BY TRIGGER_NAME"))
@@ -280,7 +294,7 @@ pub async fn read(reader: &Pool, id: &str, namespace: &str, events: &Sender<Read
     s.say(ReadEvent::StepDone).await?;
 
     // 5. keys and indexes: primary, unique, foreign (a table outside this database kept by its name) and check keys
-    s.say(ReadEvent::Step { step: "keys", name: "Keys & Cross-Links" }).await?;
+    s.say(step(keys_step)).await?;
     struct Key {
         kind: String,
         cols: Vec<(i64, String, Option<String>)>,
@@ -316,8 +330,8 @@ pub async fn read(reader: &Pool, id: &str, namespace: &str, events: &Sender<Read
         key.cols.push((num(&r, 4), text(&r, 3).unwrap_or_default(), text(&r, 7)));
     }
     let mut checks: Vec<(String, String, String, bool)> = vec![];
-    if modern {
-        // CHECK constraints are kept from MySQL 8.0.16 (information_schema.CHECK_CONSTRAINTS)
+    {
+        // CHECK constraints are kept from MySQL 8.0.16 (information_schema.CHECK_CONSTRAINTS): asked, not guessed
         let has_checks: Vec<MyRow> = s
             .rows("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = 'information_schema' AND TABLE_NAME = 'CHECK_CONSTRAINTS'".into())
             .await?;
@@ -356,7 +370,15 @@ pub async fn read(reader: &Pool, id: &str, namespace: &str, events: &Sender<Read
         o.constraints.push(Constraint { name, kind: "check".into(), expression: Some(clause), enforced, ..Default::default() });
         key_count += 1;
     }
-    let expression = if modern { "EXPRESSION" } else { "NULL" };
+    // an index part's expression is kept from MySQL 8.0.13 (information_schema.STATISTICS.EXPRESSION): asked, not guessed
+    let has_expression: Vec<MyRow> = s
+        .rows(
+            "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = 'information_schema' AND TABLE_NAME = 'STATISTICS' \
+             AND COLUMN_NAME = 'EXPRESSION'"
+                .into(),
+        )
+        .await?;
+    let expression = if has_expression.first().map(|r| num(r, 0)).unwrap_or_default() > 0 { "EXPRESSION" } else { "NULL" };
     struct Idx {
         unique: bool,
         method: Option<String>,

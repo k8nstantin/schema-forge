@@ -69,6 +69,8 @@ p { margin: 0; }
 .btn.ghost { background: transparent; border-color: transparent; color: var(--ink-2); }
 .btn.ghost:hover { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
 .btn.sm { padding: 4px 9px; font-size: 12px; border-radius: 6px; }
+/* a link drawn as a button that cannot be followed yet (the design's buttons are links here) */
+.btn.disabled { opacity: 0.5; pointer-events: none; }
 
 .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 500; background: var(--raised); color: var(--ink-2); border: 1px solid var(--border); }
 .chip .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--engine); }
@@ -112,6 +114,10 @@ table.list td.num, table.list th.num { text-align: right; font-variant-numeric: 
 .banner.warn { border-color: var(--log); background: var(--log-soft); }
 .banner.crit { border-color: var(--crit); background: var(--crit-soft); }
 .banner.ok { border-color: var(--ok); background: var(--ok-soft); }
+/* the first cut's code blocks and SQL colours (its section 8) */
+pre.code { margin: 0; padding: 16px 18px; background: var(--raised); border: 1px solid var(--border); border-radius: 10px; overflow: auto; font: 12.5px/1.65 'JetBrains Mono', monospace; color: var(--ink); white-space: pre-wrap; word-break: break-word; }
+.sql-kw { color: var(--accent); font-weight: 600; }
+.sql-str { color: var(--ok); }
 
 .field { display: flex; flex-direction: column; gap: 5px; }
 .field label { font-size: 12px; color: var(--ink-2); font-weight: 600; }
