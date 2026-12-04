@@ -43,7 +43,8 @@ seed or a deployment writes.
                                                   installed afresh (definitions alone, every object, the whole dump);
                                                   after's schema QA; the deep QA through each service account, the
                                                   store left as it was; last, the spec, advisory; deploys nothing,
-                                                  keeps both containers
+                                                  on a pass keeps before alone (after dropped),
+                                                  on a failure both, to read
 
 For its proof only (tools/local/test_schema_update.py): --local-host H --local-port P (another store as the local
 one, its dba password from SF_LOCAL_PASSWORD, SF_CONFIRM=DROP for its install), --state DIR, --prefix NAME,
@@ -850,7 +851,7 @@ def verify(state, local, before):
          store proved left as it was after it;
       6. last, the spec's words against the schema (tools/spec_schema_check.py): advisory, printed, never failing a
          store already deployed: a finding there is the spec's to fix.
-    Steps 1 to 5 each pass, or the verify fails. Both containers kept, to read."""
+    Steps 1 to 5 each pass, or the verify fails. A pass keeps before alone, rotating forward; a failure keeps both."""
     drop(state, "after")
     after = copy(local, "after", state)
     b, f = fingerprint(before), fingerprint(after)
@@ -877,10 +878,18 @@ def verify(state, local, before):
     say(f"{'pass' if ok else 'FAIL'}  verify: {after['name']}, a fresh dump of the local store, "
         f"{'identical to' if same else 'NOT identical to'} {before['name']}; the local store {'exactly' if exact else 'NOT'} the lock; "
         f"{after['name']} {'exactly' if source_ok else 'NOT'} the source installed afresh; schema QA {'clean' if qa_ok else 'FAIL'}; "
-        f"the deep QA {'pass' if deep_ok else 'FAIL'}, the store {'left as it was' if left_ok else 'NOT left as it was'}; "
-        f"both containers kept ({before['name']} 127.0.0.1:{before['port']}, {after['name']} 127.0.0.1:{after['port']})")
+        f"the deep QA {'pass' if deep_ok else 'FAIL'}, the store {'left as it was' if left_ok else 'NOT left as it was'}")
     say(f"{'pass' if spec_ok else 'ADVISORY'}  the spec against the schema: "
         + ("every name and count the spec gives is the store's" if spec_ok else "the spec says what the store does not hold: the spec is to fix, the store stands"))
+    # rotate forward: a verify that passed leaves before alone (the store as deployed, the next run's starting point);
+    # after, identical to it, goes. A verify that failed keeps both, to read
+    if ok:
+        drop(state, "after")
+        save_state(state)
+        say(f"  kept  {before['name']} (127.0.0.1:{before['port']}), the store as it is, for the next run; {after['name']} dropped, "
+            f"identical to it; every log kept in {LOG_DIR}")
+    else:
+        say(f"  kept  {before['name']} and {after['name']}, to read what differs")
     return ok
 
 

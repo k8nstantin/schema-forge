@@ -174,8 +174,8 @@ def main():
                        and "pass  the seed:" in said and "the deep QA pass, the store left as it was" in said)
                 check(ran, f"2. circle {n}: the owner's run: deployed to the local store, after identical to tested, after made before, then verified", said)
                 names = sorted(x for x in docker("ps", "-a", "--format", "{{.Names}}").stdout.split() if x.startswith(PREFIX))
-                # after is the verify's fresh dump, kept to read
-                check(ran and names == [f"{PREFIX}after", f"{PREFIX}before", f"{PREFIX}local"], f"2. circle {n}: the containers roll: {names}")
+                # rotated forward: before alone (the store as deployed); tested, the old before and the verify's after gone
+                check(ran and names == [f"{PREFIX}before", f"{PREFIX}local"], f"2. circle {n}: the containers roll forward, before alone kept: {names}")
                 check(local_sql(seed_rows).stdout.strip() == kept, f"2. circle {n}: the seed's rows the same in the local store, ids included")
             out, said = step()
             check(out.returncode != 0 and "is not tested yet" in said and "nothing changed" in said,
@@ -202,12 +202,13 @@ def main():
                   and "pass  every object of" in said and "schema-only dump is the source's, line for line" in said
                   and "the deep QA pass, the store left as it was" in said
                   and f"== schema QA of {PREFIX}after" in said and f"== {PREFIX}after against the spec" in said and "== advisory: the spec against the schema" in said
-                  and f"{PREFIX}before" in docker("ps", "--format", "{{.Names}}").stdout and f"{PREFIX}after" in docker("ps", "--format", "{{.Names}}").stdout,
-                  "7. --verify: a fresh dump of the local store into after, identical to before, exactly the lock and the source installed afresh, its QA and the deep QA pass, the spec advisory, both kept", said)
+                  and f"{PREFIX}before" in docker("ps", "--format", "{{.Names}}").stdout and f"{PREFIX}after" not in docker("ps", "-a", "--format", "{{.Names}}").stdout,
+                  "7. --verify: a fresh dump of the local store into after, identical to before, exactly the lock and the source installed afresh, its QA and the deep QA pass, the spec advisory; passed, before alone kept", said)
             local_sql("GRANT INSERT ON cortex.designs TO cortex_reader;")
             out, said = step(["--verify"])
-            check(out.returncode != 0 and "NOT identical to" in said and "cortex.designs" in said,
-                  "7. --verify with the local store changed by hand (a grant): after differs from before, named, and the run fails", said)
+            check(out.returncode != 0 and "NOT identical to" in said and "cortex.designs" in said
+                  and f"{PREFIX}after" in docker("ps", "--format", "{{.Names}}").stdout,
+                  "7. --verify with the local store changed by hand (a grant): after differs from before, named, the run fails, both kept to read", said)
             local_sql("REVOKE INSERT ON cortex.designs FROM cortex_reader;")
             # 9. a file under schema/ git does not track is never deployed: the run refuses, nothing changed
             probe = os.path.join(ROOT, "schema", "untracked_probe_of_the_proof.sql")
