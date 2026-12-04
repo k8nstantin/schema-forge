@@ -5,8 +5,10 @@
 use std::collections::HashMap;
 
 use deadpool_postgres::Pool;
-pub use engine_live::{Form, SecretKept, Summary, TestResult};
+pub use engine_live::model::Model;
+pub use engine_live::{Form, Namespaces, Probe, ReadEvent, ReadFailure, SecretKept, Summary, TestResult};
 use serde_json::{Map, Value};
+use tokio::sync::mpsc::Sender;
 
 /// An installed engine with a live part: its id in the store and the account that writes its connections.
 pub struct Installed {
@@ -40,6 +42,39 @@ pub async fn list(reader: &Pool) -> Result<Vec<(&'static str, Summary)>, String>
     let mut out = Vec::new();
     out.extend(engine_mysql::list(reader).await?.into_iter().map(|s| (engine_mysql::ENGINE, s)));
     Ok(out)
+}
+
+/// What a design read from the connection is made for, found by signing in (before any design is made).
+pub async fn probe(engine: &str, reader: &Pool, id: &str) -> Result<Probe, String> {
+    match engine {
+        engine_mysql::ENGINE => engine_mysql::schema_reader::probe(reader, id).await,
+        _ => Err(format!("no installed engine {engine} can read")),
+    }
+}
+
+/// The namespaces the connection can read, and the system ones its engine hides.
+pub async fn namespaces(engine: &str, reader: &Pool, id: &str) -> Result<Namespaces, String> {
+    match engine {
+        engine_mysql::ENGINE => engine_mysql::schema_reader::namespaces(reader, id).await,
+        _ => Err(format!("no installed engine {engine} can read")),
+    }
+}
+
+/// One namespace read whole into the shared model, every step and statement reported on `events`.
+pub async fn read(engine: &str, reader: &Pool, id: &str, namespace: &str, events: &Sender<ReadEvent>) -> Result<Model, ReadFailure> {
+    match engine {
+        engine_mysql::ENGINE => engine_mysql::schema_reader::read(reader, id, namespace, events).await,
+        _ => Err(ReadFailure { why: format!("no installed engine {engine} can read"), refused: false }),
+    }
+}
+
+/// The grant, as the engine writes it, that lets `account` read every definition in `namespace`, when the source's
+/// refusal (errno) was a missing privilege.
+pub fn remedy(engine: &str, account: &str, namespace: &str, errno: u16, source_version: &str) -> Option<String> {
+    match engine {
+        engine_mysql::ENGINE => engine_mysql::schema_reader::remedy(account, namespace, errno, source_version),
+        _ => None,
+    }
 }
 
 /// The engine's test of one of its connections.

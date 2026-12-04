@@ -627,6 +627,7 @@ dependencies = [
  "engine-live",
  "engine-mysql",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]

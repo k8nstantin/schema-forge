@@ -111,6 +111,129 @@ pub fn skip_after(steps: &mut Vec<Step>, stopped_at: &'static str) {
     }
 }
 
+/// A namespace a connection can read (MySQL: a database), as its engine lists it.
+#[derive(Serialize, Clone, Debug)]
+pub struct Namespace {
+    pub name: String,
+    /// the namespace's default character set, as the source names it, when it has one
+    pub charset: Option<String>,
+    /// how many tables it holds, as the source counts them for this account
+    pub tables: i64,
+}
+
+/// What a design read from a connection is made for, found by signing in before the design is made: the version as
+/// cortex.engine_versions declares it, the flavour the engine found, and the version as the source gave it.
+#[derive(Serialize, Clone, Debug)]
+pub struct Probe {
+    pub version: String,
+    pub flavor: String,
+    pub source_version: String,
+    /// the account the source signed it in as, as the source names it
+    pub account: String,
+}
+
+/// What a connection can read: the namespaces shown, and the system ones the engine hides, by name.
+#[derive(Serialize, Clone, Debug)]
+pub struct Namespaces {
+    pub shown: Vec<Namespace>,
+    pub hidden: Vec<String>,
+}
+
+/// The model every engine shares (cortex.namespaces, objects, columns, constraints, indexes and their parts), as a
+/// read gives it: each list in the source's order, every field as the source writes it.
+pub mod model {
+    use serde::Serialize;
+
+    #[derive(Serialize, Clone, Debug, Default)]
+    pub struct Model {
+        pub namespaces: Vec<String>,
+        pub objects: Vec<Object>,
+    }
+
+    #[derive(Serialize, Clone, Debug, Default)]
+    pub struct Object {
+        pub namespace: String,
+        /// the kind as cortex.object_kinds declares it for the engine (its kind column: table, view, ...)
+        pub kind: String,
+        pub name: String,
+        /// the object it belongs to in the same namespace (a trigger's table), by kind and name
+        pub parent: Option<(String, String)>,
+        pub comment: Option<String>,
+        pub columns: Vec<Column>,
+        pub constraints: Vec<Constraint>,
+        pub indexes: Vec<Index>,
+    }
+
+    #[derive(Serialize, Clone, Debug, Default, PartialEq)]
+    pub struct Column {
+        pub position: i32,
+        pub name: String,
+        pub r#type: String,
+        pub nullable: bool,
+        pub default: Option<String>,
+        pub generated: Option<String>,
+        pub stored: Option<bool>,
+        pub collation: Option<String>,
+        pub comment: Option<String>,
+    }
+
+    #[derive(Serialize, Clone, Debug, Default, PartialEq)]
+    pub struct Constraint {
+        pub name: String,
+        /// primary, unique, foreign or check (cortex.constraints, its kind check)
+        pub kind: String,
+        pub expression: Option<String>,
+        pub columns: Vec<String>,
+        /// a foreign key's table, by namespace and name
+        pub to: Option<(String, String)>,
+        pub to_columns: Vec<String>,
+        pub on_delete: Option<String>,
+        pub on_update: Option<String>,
+        /// whether the source enforces it (a check may be kept and not enforced)
+        pub enforced: bool,
+    }
+
+    #[derive(Serialize, Clone, Debug, Default, PartialEq)]
+    pub struct Index {
+        pub name: String,
+        pub unique: bool,
+        pub method: Option<String>,
+        pub parts: Vec<IndexPart>,
+    }
+
+    /// One part of an index: a column, or an expression when the source keeps none, and its order.
+    #[derive(Serialize, Clone, Debug, Default, PartialEq)]
+    pub struct IndexPart {
+        pub column: Option<String>,
+        pub expression: Option<String>,
+        pub descending: bool,
+    }
+}
+
+/// What a read reports as it runs, in order, for the app to keep (cortex.source_reads and its steps, counts and
+/// statements). A statement is reported as sent before it is answered, so the page shows the one running.
+#[derive(Clone, Debug)]
+pub enum ReadEvent {
+    /// the source as it named itself: its version, the flavour the engine found, its own identity, the account
+    Source { version: String, flavor: String, identity: Option<String>, account: String },
+    /// a step begins: the engine's id for it and its name in words
+    Step { step: &'static str, name: &'static str },
+    Sent { statement: String },
+    Answered { rows: u64 },
+    /// the source refused the statement just sent: its error as it gave it
+    Refused { errno: u16, sqlstate: String, message: String },
+    /// a count of the step running, by its label
+    Counted { label: &'static str, value: i64 },
+    StepDone,
+}
+
+/// Why a read stopped: where, and what was said (never a secret). `refused` when the source refused a statement.
+#[derive(Clone, Debug)]
+pub struct ReadFailure {
+    pub why: String,
+    pub refused: bool,
+}
+
 /// The app's keeping of secrets (docs/live_database_connections.xml, Secrets): the keychain entry of a connection's
 /// secret is service "schema-forge", account "<connection id>/<secret>".
 pub mod secrets {

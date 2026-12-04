@@ -25,6 +25,10 @@ pub fn router(state: AppState, port: u16) -> Router {
         .route("/api/engines/{engine}/form", get(engine_form))
         .route("/api/connections", get(connections).post(add_connection))
         .route("/api/connections/{id}/test", post(test_connection))
+        .route("/api/connections/{id}/namespaces", get(connection_namespaces))
+        .route("/api/reads", post(start_read))
+        .route("/api/reads/{id}", get(read_state))
+        .route("/api/reads/{id}/cancel", post(cancel_read))
         .with_state(state)
         .layer(middleware::from_fn(move |req: Request, next: Next| host_check(req, next, port)))
 }
@@ -397,6 +401,176 @@ async fn test_connection(State(s): State<AppState>, Path(id): Path<String>) -> R
         "steps": result.steps, "rights": result.rights,
     }))
     .into_response())
+}
+
+/// The engine of a connection, read as the reader; None when there is no such connection.
+async fn engine_of(s: &AppState, connection: &str) -> Result<Option<String>, ApiError> {
+    Ok(s.pool
+        .get()
+        .await?
+        .query_opt("SELECT engine FROM cortex.workspace_connections WHERE id = $1::text::uuid", &[&connection])
+        .await?
+        .map(|r| r.get(0)))
+}
+
+/// The namespaces a connection can read, listed live by its engine; the system ones it hides, by name.
+async fn connection_namespaces(State(s): State<AppState>, Path(id): Path<String>) -> Result<Response, ApiError> {
+    if !is_uuid(&id) {
+        return Ok(said(StatusCode::BAD_REQUEST, "not a connection's id"));
+    }
+    let Some(engine) = engine_of(&s, &id).await? else {
+        return Ok(said(StatusCode::NOT_FOUND, format!("no connection {id}")));
+    };
+    Ok(match engines_installed::namespaces(&engine, &s.pool, &id).await {
+        Ok(n) => Json(n).into_response(),
+        Err(e) => said(StatusCode::UNPROCESSABLE_ENTITY, e),
+    })
+}
+
+#[derive(Deserialize)]
+struct NewRead {
+    connection: String,
+    namespace: String,
+    /// a design to read again into (one holding no object), instead of a new one named after the namespace
+    into: Option<String>,
+}
+
+/// Starts a read (source_reads.rs): 202 with the read's id and the design's; 422 when the source cannot be reached or
+/// signed in to, 409 when what is asked cannot be done (a name taken, a design holding objects).
+async fn start_read(State(s): State<AppState>, Json(r): Json<NewRead>) -> Response {
+    if !is_uuid(&r.connection) || r.into.as_deref().is_some_and(|d| !is_uuid(d)) {
+        return said(StatusCode::BAD_REQUEST, "not a connection's or a design's id");
+    }
+    if r.namespace.is_empty() || r.namespace.chars().count() > 100 {
+        return said(StatusCode::BAD_REQUEST, "a namespace's name is 1 to 100 characters (a design is named after it)");
+    }
+    use crate::source_reads::NotStarted;
+    match crate::source_reads::start(&s, &r.connection, &r.namespace, r.into.as_deref()).await {
+        Ok((read, design)) => (StatusCode::ACCEPTED, Json(json!({"read": read, "design": design}))).into_response(),
+        Err(NotStarted::Missing(e)) => said(StatusCode::NOT_FOUND, e),
+        Err(NotStarted::Unreachable(e)) => said(StatusCode::UNPROCESSABLE_ENTITY, e),
+        Err(NotStarted::Refused(e)) => said(StatusCode::CONFLICT, e),
+        Err(NotStarted::Store(e)) => said(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+#[derive(Serialize)]
+struct ReadCount {
+    label: String,
+    value: i32,
+}
+
+#[derive(Serialize)]
+struct ReadStep {
+    step: String,
+    name: String,
+    state: String,
+    why: Option<String>,
+    statements: i32,
+    last_statement: Option<String>,
+    counts: Vec<ReadCount>,
+}
+
+#[derive(Serialize)]
+struct Refusal {
+    statement: String,
+    errno: i32,
+    sqlstate: String,
+    message: String,
+    /// the grant that would let the account read it, as the engine writes it
+    remedy: Option<String>,
+}
+
+/// A read as it stands: its steps with their counts and last statements, and, when the source refused a statement,
+/// that statement, what the source said and the engine's grant for it.
+async fn read_state(State(s): State<AppState>, Path(id): Path<String>) -> Result<Response, ApiError> {
+    if !is_uuid(&id) {
+        return Ok(said(StatusCode::BAD_REQUEST, "not a read's id"));
+    }
+    let db = s.pool.get().await?;
+    let Some(r) = db
+        .query_opt(
+            "SELECT r.design::text, d.name, d.engine, r.connection::text, c.name, o.namespace, r.outcome, r.error, r.source_version, r.flavor,
+                    r.account, r.statements, r.objects
+             FROM cortex.source_reads r JOIN cortex.designs d ON d.id = r.design
+             LEFT JOIN cortex.workspace_connections c ON c.id = r.connection
+             LEFT JOIN cortex.read_scope_objects o ON o.scope = r.scope
+             WHERE r.id = $1::text::uuid",
+            &[&id],
+        )
+        .await?
+    else {
+        return Ok(said(StatusCode::NOT_FOUND, format!("no read {id}")));
+    };
+    let (engine, namespace, account, version): (String, Option<String>, Option<String>, Option<String>) = (r.get(2), r.get(5), r.get(10), r.get(8));
+    let mut steps: Vec<ReadStep> = Vec::new();
+    let mut ids: Vec<String> = Vec::new();
+    for row in db
+        .query(
+            "SELECT id::text, step, name, state, why, statements, last_statement FROM cortex.source_read_steps WHERE read = $1::text::uuid ORDER BY position",
+            &[&id],
+        )
+        .await?
+    {
+        ids.push(row.get(0));
+        steps.push(ReadStep { step: row.get(1), name: row.get(2), state: row.get(3), why: row.get(4), statements: row.get(5), last_statement: row.get(6), counts: vec![] });
+    }
+    for row in db
+        .query(
+            "SELECT step::text, label, value FROM cortex.source_read_counts WHERE step = ANY($1::text[]::uuid[]) ORDER BY step, position",
+            &[&ids],
+        )
+        .await?
+    {
+        let step: String = row.get(0);
+        if let Some(i) = ids.iter().position(|x| *x == step) {
+            steps[i].counts.push(ReadCount { label: row.get(1), value: row.get(2) });
+        }
+    }
+    let refused = db
+        .query_opt(
+            "SELECT statement, errno, sqlstate, message FROM cortex.source_read_statements
+             WHERE read = $1::text::uuid AND outcome = 'refused' ORDER BY position DESC LIMIT 1",
+            &[&id],
+        )
+        .await?
+        .map(|row| {
+            let errno: i32 = row.get(1);
+            let remedy = match (&account, &namespace, &version) {
+                (Some(a), Some(n), Some(v)) => engines_installed::remedy(&engine, a, n, errno as u16, v),
+                _ => None,
+            };
+            Refusal { statement: row.get(0), errno, sqlstate: row.get(2), message: row.get(3), remedy }
+        });
+    Ok(Json(json!({
+        "id": id,
+        "design": {"id": r.get::<_, String>(0), "name": r.get::<_, String>(1)},
+        "engine": engine,
+        "connection": r.get::<_, Option<String>>(3).map(|c| json!({"id": c, "name": r.get::<_, Option<String>>(4)})),
+        "namespace": namespace,
+        "outcome": r.get::<_, String>(6),
+        "error": r.get::<_, Option<String>>(7),
+        "source_version": version,
+        "flavor": r.get::<_, Option<String>>(9),
+        "account": account,
+        "statements": r.get::<_, Option<i32>>(11).unwrap_or(0),
+        "objects": r.get::<_, Option<i32>>(12),
+        "steps": steps,
+        "refused": refused,
+    }))
+    .into_response())
+}
+
+/// Stops a running read of this process; 404 when none of that id runs.
+async fn cancel_read(State(s): State<AppState>, Path(id): Path<String>) -> Response {
+    if !is_uuid(&id) {
+        return said(StatusCode::BAD_REQUEST, "not a read's id");
+    }
+    match crate::source_reads::cancel(&s, &id).await {
+        Ok(true) => Json(json!({"cancelled": id})).into_response(),
+        Ok(false) => said(StatusCode::NOT_FOUND, format!("no read {id} is running")),
+        Err(e) => said(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
 }
 
 /// The UUID's written form: 8-4-4-4-12 hex digits.

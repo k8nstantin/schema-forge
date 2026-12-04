@@ -10,6 +10,8 @@ use engine_live::{Choice, Field, FieldKind, Form, Outcome, SecretKept, Step, Sum
 use mysql_async::{Conn, OptsBuilder, SslOpts, prelude::Queryable};
 use serde_json::{Map, Value};
 
+pub mod schema_reader;
+
 pub const ENGINE: &str = "mysql";
 pub const ACCOUNT: &str = "engine_mysql_service";
 
@@ -149,10 +151,8 @@ struct Row {
     ca_file: Option<String>,
 }
 
-/// The test's five steps against the server (docs/live_database_connections.xml, The test), run in order; a failed
-/// step stops the test and the steps after it are skipped. Reads the connection's row as `reader`; the version step
-/// names the version a design read from it is made for, as cortex.engine_versions declares.
-pub async fn test(reader: &Pool, id: &str) -> Result<TestResult, String> {
+/// A connection's row, read as `reader`; the store's client goes back to the pool before the server is reached.
+async fn load_row(reader: &Pool, id: &str) -> Result<Row, String> {
     let db = reader.get().await.map_err(|e| format!("the store: {e}"))?;
     let row = db
         .query_opt(
@@ -162,9 +162,56 @@ pub async fn test(reader: &Pool, id: &str) -> Result<TestResult, String> {
         .await
         .map_err(|e| format!("the store: {e}"))?
         .ok_or("no such connection")?;
-    let c = Row { host: row.get(0), port: row.get(1), socket: row.get(2), user: row.get(3), kept: row.get(4), env: row.get(5), tls: row.get(6), ca_file: row.get(7) };
-    // the store's connection goes back to the pool while the server is tested (seconds, up to the waits below)
-    drop(db);
+    Ok(Row { host: row.get(0), port: row.get(1), socket: row.get(2), user: row.get(3), kept: row.get(4), env: row.get(5), tls: row.get(6), ca_file: row.get(7) })
+}
+
+/// The connection's password, from where the app keeps it: the variable named, or the keychain, read off the async
+/// workers (macOS may wait on the person to allow access).
+async fn secret_of(c: &Row, id: &str) -> Result<String, String> {
+    match (c.kept.as_str(), &c.env) {
+        ("env", Some(var)) => secrets::from_env(var),
+        _ => {
+            let id = id.to_string();
+            tokio::task::spawn_blocking(move || secrets::read(&id, "password")).await.unwrap_or_else(|e| Err(format!("the keychain: {e}")))
+        }
+    }
+}
+
+/// The driver's options for the connection: where, who, and TLS as the connection asks.
+fn opts_of(c: &Row, secret: String) -> OptsBuilder {
+    let mut opts = OptsBuilder::default().user(Some(c.user.clone())).pass(Some(secret)).prefer_socket(false);
+    opts = match (&c.socket, &c.host, c.port) {
+        (Some(path), _, _) => opts.socket(Some(path.clone())),
+        (None, Some(host), Some(port)) => opts.ip_or_hostname(host.clone()).tcp_port(port as u16),
+        _ => opts,
+    };
+    match c.tls.as_str() {
+        "off" => opts.ssl_opts(None::<SslOpts>),
+        "required" => opts.ssl_opts(SslOpts::default().with_danger_accept_invalid_certs(true).with_danger_skip_domain_validation(true)),
+        _ => match &c.ca_file {
+            Some(ca) => opts.ssl_opts(SslOpts::default().with_root_certs(vec![std::path::PathBuf::from(ca).into()])),
+            None => opts.ssl_opts(SslOpts::default()),
+        },
+    }
+}
+
+/// Signs in as the connection's account, as its test does, for a read: the session, or what stopped it.
+async fn sign_in(reader: &Pool, id: &str) -> Result<(Conn, Row), String> {
+    let c = load_row(reader, id).await?;
+    let secret = secret_of(&c, id).await?;
+    match tokio::time::timeout(SIGN_IN_WAIT, Conn::new(opts_of(&c, secret))).await {
+        Ok(Ok(conn)) => Ok((conn, c)),
+        Ok(Err(mysql_async::Error::Server(e))) => Err(format!("the server refused the account {}: {} (error {})", c.user, e.message, e.code)),
+        Ok(Err(e)) => Err(format!("could not sign in: {e}")),
+        Err(_) => Err(format!("no answer within {} s", SIGN_IN_WAIT.as_secs())),
+    }
+}
+
+/// The test's five steps against the server (docs/live_database_connections.xml, The test), run in order; a failed
+/// step stops the test and the steps after it are skipped. Reads the connection's row as `reader`; the version step
+/// names the version a design read from it is made for, as cortex.engine_versions declares.
+pub async fn test(reader: &Pool, id: &str) -> Result<TestResult, String> {
+    let c = load_row(reader, id).await?;
     let mut steps = Vec::with_capacity(5);
     let mut result = TestResult { steps: vec![], source_version: None, rights: vec![] };
 
@@ -182,16 +229,7 @@ pub async fn test(reader: &Pool, id: &str) -> Result<TestResult, String> {
         Err(_) => return Ok(stop(steps, result, "reach", format!("{place} did not answer within {} s", REACH_WAIT.as_secs()))),
     }
 
-    // the secret, from where the app keeps it
-    let secret = match (c.kept.as_str(), &c.env) {
-        ("env", Some(var)) => secrets::from_env(var),
-        _ => {
-            // the keychain may wait on the person (macOS asks to allow access): off the async workers
-            let id = id.to_string();
-            tokio::task::spawn_blocking(move || secrets::read(&id, "password")).await.unwrap_or_else(|e| Err(format!("the keychain: {e}")))
-        }
-    };
-    let secret = match secret {
+    let secret = match secret_of(&c, id).await {
         Ok(s) => s,
         Err(e) => {
             steps.push(Step { step: "secure", outcome: Outcome::Skipped, said: "not run: the secret could not be read".into() });
@@ -199,22 +237,7 @@ pub async fn test(reader: &Pool, id: &str) -> Result<TestResult, String> {
         }
     };
 
-    let mut opts = OptsBuilder::default().user(Some(c.user.clone())).pass(Some(secret)).prefer_socket(false);
-    opts = match (&c.socket, &c.host, c.port) {
-        (Some(path), _, _) => opts.socket(Some(path.clone())),
-        (None, Some(host), Some(port)) => opts.ip_or_hostname(host.clone()).tcp_port(port as u16),
-        _ => opts,
-    };
-    opts = match c.tls.as_str() {
-        "off" => opts.ssl_opts(None::<SslOpts>),
-        "required" => opts.ssl_opts(SslOpts::default().with_danger_accept_invalid_certs(true).with_danger_skip_domain_validation(true)),
-        _ => match &c.ca_file {
-            Some(ca) => opts.ssl_opts(SslOpts::default().with_root_certs(vec![std::path::PathBuf::from(ca).into()])),
-            None => opts.ssl_opts(SslOpts::default()),
-        },
-    };
-
-    let mut conn = match tokio::time::timeout(SIGN_IN_WAIT, Conn::new(opts)).await {
+    let mut conn = match tokio::time::timeout(SIGN_IN_WAIT, Conn::new(opts_of(&c, secret))).await {
         Ok(Ok(conn)) => conn,
         Ok(Err(mysql_async::Error::Server(e))) => {
             // TLS is settled before the account is: the server refusing the account means the channel stood

@@ -11,7 +11,7 @@ deadpool-postgres = "0.14"
 engine-live = { path = "../engine_live" }
 mysql_async = { version = "0.37.1", default-features = false, features = ["default-rustls-ring"] }
 serde_json = "1"
-tokio = { version = "1", features = ["net", "time", "rt"] }
+tokio = { version = "1", features = ["net", "time", "rt", "sync"] }
 tokio-postgres = "0.7"
 
 [lints]
