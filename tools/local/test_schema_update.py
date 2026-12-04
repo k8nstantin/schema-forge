@@ -19,6 +19,7 @@ changed from its default, an extension the image does not package, as the owner'
      changed by hand, which --verify names and fails on
   8. --circle: the whole circle in one run, the password given once and drop typed once: copy, test, deploy, verify
   9. a file under schema/ git does not track: the circle refuses it, nothing changed (the committed source alone)
+ 10. the deep QA on a store with a grant changed by hand: it fails, and the probe the grant lets through leaves nothing
   0. (after 1) the schema QA's gate: with no finding accepted (an empty accepted file), the source has findings open
      and --test copies nothing; the circle then runs with the repository's accepted file, as the owner's runs do,
      through every gate (schema QA and the product against the spec)
@@ -210,6 +211,19 @@ def main():
                   and f"{PREFIX}after" in docker("ps", "--format", "{{.Names}}").stdout,
                   "7. --verify with the local store changed by hand (a grant): after differs from before, named, the run fails, both kept to read", said)
             local_sql("REVOKE INSERT ON cortex.designs FROM cortex_reader;")
+            # 10. the deep QA on a store whose grant was changed by hand: a probe the grant lets through (cortex_reader
+            # making a design) is rolled back, so the QA fails and leaves the store's designs exactly as they were (before
+            # its probes were rolled back, this left one behind: the proof's run of 2026-12-04T17:18Z)
+            local_sql("GRANT INSERT ON cortex.designs TO cortex_reader;")
+            designs_before = local_sql("SELECT string_agg(id::text, ',' ORDER BY id) FROM cortex.designs;").stdout.strip()
+            qa_run = subprocess.run([sys.executable, os.path.join(HERE, "installed_schema_qa.py"), "--host", "127.0.0.1", "--port", port,
+                                     "--accounts-file", accounts], capture_output=True, text=True, env=env)
+            say("    " + (qa_run.stdout + qa_run.stderr).rstrip().replace("\n", "\n    "))
+            designs_after = local_sql("SELECT string_agg(id::text, ',' ORDER BY id) FROM cortex.designs;").stdout.strip()
+            local_sql("REVOKE INSERT ON cortex.designs FROM cortex_reader;")
+            check(qa_run.returncode != 0 and "FAIL  cortex_reader may not make a design" in qa_run.stdout and designs_after == designs_before,
+                  "10. the deep QA on a store with a grant changed by hand: it fails, and its probe let through leaves nothing behind",
+                  f"designs before {designs_before}, after {designs_after}")
             # 9. a file under schema/ git does not track is never deployed: the run refuses, nothing changed
             probe = os.path.join(ROOT, "schema", "untracked_probe_of_the_proof.sql")
             try:
