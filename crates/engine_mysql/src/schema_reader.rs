@@ -195,8 +195,13 @@ pub async fn read(reader: &Pool, id: &str, namespace: &str, events: &Sender<Read
         account: text(r, 3).unwrap_or_default(),
     })
     .await?;
-    s.say(ReadEvent::StepDone).await?;
     let db = lit(namespace);
+    // a database the server does not have, or the account cannot see, is not read as an empty one
+    let found = s.rows(format!("SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = {db}")).await?;
+    if found.first().map(|r| num(r, 0)).unwrap_or_default() == 0 {
+        return Err(fail(format!("the server has no database {namespace} this account can see")));
+    }
+    s.say(ReadEvent::StepDone).await?;
     let mut objects: BTreeMap<(String, String), Object> = BTreeMap::new();
     let object = |kind: &str, name: String, comment: Option<String>, parent: Option<(String, String)>| Object {
         namespace: namespace.to_string(),

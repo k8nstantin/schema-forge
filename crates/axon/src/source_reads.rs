@@ -120,14 +120,14 @@ pub async fn start(s: &AppState, connection: &str, namespace: &str, into: Option
 }
 
 /// Stops a running read: its task ended where it is (a turn not committed is rolled back with its transaction), the
-/// read and its running step marked failed. False when no read of that id runs in this process.
+/// read and its running step marked failed. False when no read of that id runs in this process, or when it ended
+/// (stored or failed) before the cancel reached it: what it ended as stands.
 pub async fn cancel(s: &AppState, read: &str) -> Result<bool, String> {
     let handle = s.running.lock().expect("the running reads' lock").remove(read);
     match handle {
         Some(h) => {
             h.abort();
-            fail(&s.service, read, "cancelled").await?;
-            Ok(true)
+            Ok(fail(&s.service, read, "cancelled").await? > 0)
         }
         None => Ok(false),
     }
@@ -146,8 +146,9 @@ pub async fn fail_abandoned(service: &Pool) -> Result<u64, String> {
         .map_err(|e| e.to_string())
 }
 
-/// The read failed: its running step and the read itself, saying why (never a secret: the engine's words).
-async fn fail(service: &Pool, read: &str, why: &str) -> Result<(), String> {
+/// The read failed: its running step and the read itself, saying why (never a secret: the engine's words). Returns
+/// 1 when the read was running and is now failed, 0 when it had ended already.
+async fn fail(service: &Pool, read: &str, why: &str) -> Result<u64, String> {
     let db = service.get().await.map_err(|e| e.to_string())?;
     db.execute(
         "UPDATE cortex.source_read_steps SET state = 'failed', why = $2, ended_at = now() WHERE read = $1::text::uuid AND state = 'running'",
@@ -160,8 +161,7 @@ async fn fail(service: &Pool, read: &str, why: &str) -> Result<(), String> {
         &[&read, &why],
     )
     .await
-    .map_err(|e| e.to_string())?;
-    Ok(())
+    .map_err(|e| e.to_string())
 }
 
 struct Job {

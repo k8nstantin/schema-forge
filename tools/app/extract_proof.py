@@ -337,6 +337,12 @@ def main():
             status, said = axon.call("POST", "/api/reads", {"connection": conn, "namespace": "shop"})
             check(status == 409 and "exists already" in str(said), "a database read again under a taken name is refused, said plainly", said)
 
+            status, started = axon.call("POST", "/api/reads", {"connection": conn, "namespace": "no_such_database"})
+            status, r = wait_read(axon, started["read"]) if status == 202 else (status, started)
+            objects = store.value(f"SELECT count(*) FROM cortex.objects WHERE design = '{started.get('design')}'").strip()
+            check(r.get("outcome") == "failed" and "has no database no_such_database" in (r.get("error") or "") and objects == "0",
+                  f"a database the server does not have is not read as an empty one: {r.get('outcome')}, {r.get('error')}", r)
+
             closed = connection("proof-closed", "sf_reader", "SF_PROOF_READER", port_=free_port())
             designs_before = store.value("SELECT count(*) FROM cortex.designs").strip()
             status, said = axon.call("POST", "/api/reads", {"connection": closed, "namespace": "nothing"})
