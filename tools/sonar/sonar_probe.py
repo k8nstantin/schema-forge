@@ -1086,6 +1086,29 @@ def verify(store, cap, pop, d, src, label):
         for field, v in list(diff.items())[:3]:
             shown = v if not MASK["on"] else {"source": "(the private schema's)", "store": "(the private schema's)"}
             say(f"      differs: a {kind} {nm(ns)}.{nm(name, 'an object')}, {field}: {json.dumps(shown)[:300]}")
+    # the shape of each kind of difference, every one counted: where one side is the other with text added, the text
+    # added (a clause such as CHARSET utf8, never a name of the schema), so the cause is seen without the schema's names
+    shapes = {}
+    # of the private schema, the added text is shown only for fields that hold no name and no code of it; otherwise
+    # its length alone
+    plain_fields = {"returns", "sql_mode", "character_set_client", "collation_connection", "database_collation", "data_access", "security",
+                    "language", "algorithm", "check_option", "status", "on_completion", "interval_field", "timing", "event"}
+    for key in def_shapes:
+        s, st = def_shapes.get(key), def_stored.get(key)
+        if s and st:
+            for field in s:
+                a_, b_ = s[field], st.get(field)
+                if a_ != b_:
+                    show = lambda t: repr(t) if not MASK["on"] or field in plain_fields else f"{len(t)} characters"  # noqa: E731
+                    if isinstance(a_, str) and isinstance(b_, str) and a_.startswith(b_):
+                        shape = f"{field}: the source's is the store's and then {show(a_[len(b_):])}"
+                    elif isinstance(a_, str) and isinstance(b_, str) and b_.startswith(a_):
+                        shape = f"{field}: the store's is the source's and then {show(b_[len(a_):])}"
+                    else:
+                        shape = f"{field}: neither is the other with text added"
+                    shapes[shape] = shapes.get(shape, 0) + 1
+    for shape, n in sorted(shapes.items(), key=lambda kv: -kv[1]):
+        say(f"      the difference, {n} times: {shape[:200]}")
     parts = ["BEGIN; SET ROLE sonar_service;"]
     for i in range(0, len(rows), 500):
         parts.append("INSERT INTO sonar.population_checks (capture, population, position, namespace, kind, object_name, statement, source, store, result, "
