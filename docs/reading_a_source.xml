@@ -71,7 +71,7 @@
       <row><cell>cortex.workspace_capture_items</cell><cell>one item of a capture's plan: a catalog batch or one SHOW CREATE</cell></row>
       <row><cell>cortex.workspace_capture_rows</cell><cell>one row the server answered to an item</cell></row>
     </table>
-    <note>Being redrawn (the owner, 2026-12-04): Sonar is an extract, transform and load; a capture's rows can grow very large (every object, its metadata, later the statistics), so each read is to be kept in a table of its own, to be preserved and compared, with one table over them all. The builder's proposal: cortex.workspace_capture_rows (and the statistics' rows) partitioned by capture, a partition a capture, made and dropped only by functions in the source; the definitions below are the version before that change, not yet proven.</note>
+    <note>Decided with the owner on 2026-12-04: Sonar is an extract, transform and load, and a capture's rows grow large (every object and its metadata, later the statistics), so each read is kept in a table of its own: cortex.workspace_capture_rows is partitioned by capture, a partition a capture, the structure the same and the separation physical. A read is preserved, compared with another and dropped whole by its partition; the parent table is the one table over every read. A statistics capture is a capture like any other, its rows a partition of the same table. Partitions are made and dropped only by cortex.open_capture and cortex.drop_capture, in the source: the schema rule (specs/spec_root.xml, schema) is amended to say so, nothing else making or dropping a table.</note>
     <p>Each is written below as its file in schema/cortex/tables/ would hold it: made as cortex_owner, every key and check named as PostgreSQL names its own, a comment on every column, an index for each foreign key, row security, its grants, and the rows the install writes. These are workspace tables, not a design's: they carry no design column (decision database-per-schema names the workspace's tables among those without one, and gains these); a capture names the design populated from it.</p>
     <part title="cortex.workspaces">
       <code><![CDATA[SET ROLE cortex_owner;
@@ -371,7 +371,7 @@ CREATE TABLE cortex.workspace_capture_items (
     CONSTRAINT workspace_capture_items_rows_returned_check CHECK ((rows_returned >= 0)),
     CONSTRAINT workspace_capture_items_check CHECK (((state = 'done'::text) = (rows_returned IS NOT NULL))),
     CONSTRAINT workspace_capture_items_check1 CHECK (((state = 'refused'::text) = ((errno IS NOT NULL) AND (message IS NOT NULL)))),
-    CONSTRAINT workspace_capture_items_errno_check CHECK (((errno IS NULL) = (sqlstate IS NULL))),
+    CONSTRAINT workspace_capture_items_check3 CHECK (((errno IS NULL) = (sqlstate IS NULL))),
     CONSTRAINT workspace_capture_items_sqlstate_check CHECK ((sqlstate ~ '^[0-9A-Z]{5}$'::text)),
     CONSTRAINT workspace_capture_items_message_check CHECK ((length(message) >= 1)),
     CONSTRAINT workspace_capture_items_check2 CHECK (((state = ANY (ARRAY['planned'::text, 'skipped'::text])) = (read_at IS NULL))),
@@ -429,12 +429,12 @@ CREATE TABLE cortex.workspace_capture_rows (
     CONSTRAINT workspace_capture_rows_part_check CHECK ((length(part) >= 1)),
     CONSTRAINT workspace_capture_rows_check CHECK (((part IS NULL) OR (object IS NOT NULL))),
     CONSTRAINT workspace_capture_rows_row_check CHECK ((jsonb_typeof("row") = 'object'::text)),
-    CONSTRAINT workspace_capture_rows_item_position_key UNIQUE (item, "position"),
-    CONSTRAINT workspace_capture_rows_pkey PRIMARY KEY (id),
+    CONSTRAINT workspace_capture_rows_capture_item_position_key UNIQUE (capture, item, "position"),
+    CONSTRAINT workspace_capture_rows_pkey PRIMARY KEY (capture, id),
     CONSTRAINT workspace_capture_rows_capture_item_fkey FOREIGN KEY (capture, item) REFERENCES cortex.workspace_capture_items(capture, id) ON DELETE CASCADE
-);
+) PARTITION BY LIST (capture);
 
-COMMENT ON TABLE cortex.workspace_capture_rows IS 'what the source answered, a row of its answer a row here: the server''s row exactly as it came (jsonb: its columns differ between versions and engines), with what it is of, typed, to find it; the evidence a schema is populated from, never the model the app reads';
+COMMENT ON TABLE cortex.workspace_capture_rows IS 'what the source answered, a row of its answer a row here: the server''s row exactly as it came (jsonb: its columns differ between versions and engines), with what it is of, typed, to find it; the evidence a schema is populated from, never the model the app reads. Partitioned by capture: each capture''s rows are a table of their own (cortex.open_capture makes it, cortex.drop_capture drops it), this table the one over them all; its keys hold the capture, as a partitioned table''s must';
 COMMENT ON COLUMN cortex.workspace_capture_rows.id IS 'a UUIDv7 made with its row';
 COMMENT ON COLUMN cortex.workspace_capture_rows.capture IS 'the capture';
 COMMENT ON COLUMN cortex.workspace_capture_rows.item IS 'the item whose answer it is';
@@ -445,17 +445,79 @@ COMMENT ON COLUMN cortex.workspace_capture_rows.part IS 'the part of the object 
 COMMENT ON COLUMN cortex.workspace_capture_rows."row" IS 'the row, exactly as the source returned it: each column by the name the source gave it, its value as the source wrote it (text, number or null)';
 
 CREATE INDEX workspace_capture_rows_object ON cortex.workspace_capture_rows USING btree (capture, namespace, object, part);
-CREATE INDEX workspace_capture_rows_capture_item ON cortex.workspace_capture_rows USING btree (capture, item);
 
 ALTER TABLE cortex.workspace_capture_rows ENABLE ROW LEVEL SECURITY;
 CREATE POLICY everyone ON cortex.workspace_capture_rows TO cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
 CREATE POLICY own_engine ON cortex.workspace_capture_rows USING ((capture IN ( SELECT c.id FROM cortex.workspace_captures c WHERE c.engine IN ( SELECT cortex.engines_of(CURRENT_USER) AS engines_of)))) WITH CHECK ((capture IN ( SELECT c.id FROM cortex.workspace_captures c WHERE c.engine IN ( SELECT cortex.engines_of(CURRENT_USER) AS engines_of))));
 
 GRANT SELECT ON TABLE cortex.workspace_capture_rows TO cortex_service, cortex_agent, cortex_reader, engine_mysql_owner;
-GRANT INSERT, DELETE ON TABLE cortex.workspace_capture_rows TO cortex_service;
+GRANT INSERT ON TABLE cortex.workspace_capture_rows TO cortex_service;
 
 RESET ROLE;]]></code>
     </part>
+    <part title="cortex.open_capture and cortex.drop_capture">
+      <code><![CDATA[SET ROLE cortex_owner;
+
+CREATE FUNCTION cortex.open_capture(capture uuid) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'cortex'
+    AS $$
+DECLARE
+  part text := 'workspace_capture_rows_' || replace(capture::text, '-', '');
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM cortex.workspace_captures c WHERE c.id = open_capture.capture) THEN
+    RAISE EXCEPTION 'open_capture: no capture %', capture USING ERRCODE = 'foreign_key_violation';
+  END IF;
+  IF to_regclass(format('cortex.%I', part)) IS NULL THEN
+    EXECUTE format('CREATE TABLE cortex.%I PARTITION OF cortex.workspace_capture_rows FOR VALUES IN (%L)', part, capture);
+  END IF;
+  RETURN part;
+END $$;
+
+COMMENT ON FUNCTION cortex.open_capture(capture uuid) IS 'makes the table a capture''s rows are kept in, a partition of cortex.workspace_capture_rows named for the capture (workspace_capture_rows_<its id, hex>); the one way a table is made outside the source''s files; a second call finds it made';
+
+CREATE FUNCTION cortex.drop_capture(capture uuid) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'cortex'
+    AS $$
+DECLARE
+  part text := 'workspace_capture_rows_' || replace(capture::text, '-', '');
+BEGIN
+  IF to_regclass(format('cortex.%I', part)) IS NOT NULL THEN
+    EXECUTE format('ALTER TABLE cortex.workspace_capture_rows DETACH PARTITION cortex.%I', part);
+    EXECUTE format('DROP TABLE cortex.%I', part);
+  END IF;
+  DELETE FROM cortex.workspace_captures c WHERE c.id = drop_capture.capture;
+END $$;
+
+COMMENT ON FUNCTION cortex.drop_capture(capture uuid) IS 'drops a capture whole: its rows'' table, then the capture, its items and the settings it ran with going with it by their keys; the one way such a table is dropped';
+
+REVOKE ALL ON FUNCTION cortex.open_capture(capture uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION cortex.drop_capture(capture uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION cortex.open_capture(capture uuid) TO cortex_service;
+GRANT EXECUTE ON FUNCTION cortex.drop_capture(capture uuid) TO cortex_service;
+
+RESET ROLE;]]></code>
+    </part>
+    <part title="cortex.engines_of, changed">
+      <p>An engine's populate function runs as the engine's owner (SECURITY DEFINER, engine_mysql_owner); the fence of an engine's captures asks cortex.engines_of, which named a plugin's service account alone, so the owner read nothing (seen in tools/cortex/sonar_tables_draft_check.py: "permission denied for function engines_of"). The change: a plugin's owner is its engines' too, and may ask.</p>
+      <code><![CDATA[SET ROLE cortex_owner;
+
+CREATE OR REPLACE FUNCTION cortex.engines_of(asking name) RETURNS SETOF text
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'cortex'
+    AS $$
+  SELECT e.id FROM cortex.engines e JOIN cortex.plugins p ON p.id = e.plugin
+   WHERE p.account = engines_of.asking OR (p.namespace || '_owner') = engines_of.asking
+$$;
+
+COMMENT ON FUNCTION cortex.engines_of(asking name) IS 'the engines whose plugin''s service account or owner is asking: the fence of a workspace''s connections and captures, worked out once per statement (the owner asks from an engine''s populate function, which runs as it)';
+
+GRANT ALL ON FUNCTION cortex.engines_of(asking name) TO engine_mysql_owner;
+
+RESET ROLE;]]></code>
+    </part>
+    <p>Proved on 2026-12-04 by tools/cortex/sonar_tables_draft_check.py, on a store installed from the source in a container, 0 findings: every part loads as written; every constraint is named as PostgreSQL names its own (it caught one, workspace_capture_items_check3, written first as _errno_check; the same deviation stands in cortex.source_read_statements, source_read_statements_errno_check, for the circle's QA); a workspace has one default per setting; a value is of its setting's declared type; a capture from a dump names its file; cortex.open_capture makes a capture's own table once; its rows land there, each a JSON object; cortex.drop_capture drops the table, the capture, its items and its settings; cortex_reader reads and writes none; engine_mysql_owner reads its engine's captures, after cortex.engines_of's change, and writes none. Not yet proved: an engine's owner seeing none of another engine's captures (only MySQL is installed; the cortex tools' test PostgreSQL plugin proves it when the change enters schema/).</p>
     <p>What these definitions do not settle yet, for the owner and for the circle of trust: the load order (cortex.workspace_sonar_settings names cortex.workspace_captures, so it loads after it, in schema/schema_load_order.txt); decision database-per-schema's list of tables without a design column gains these seven, and tools/local/spec_product_check.py with it; schema QA's checks run on them as on every table; an engine's populate function reads them as its owner (the own_engine policies and the SELECT grants to engine_mysql_owner above), which the container proves first.</p>
     <p>The read rows step 3 built (cortex.source_reads, source_read_steps, source_read_statements, source_read_counts, and read_scopes with its kinds and objects) are a design's, made for a read straight into a design. With Sonar a read is a capture first and a design is populated from it, so for the owner to decide: those tables are replaced by the capture tables (a populate is then recorded on the design's import turn alone), or they stay as the record of each populate. The builder's lean: replaced, one record of a read, not two.</p>
   </section>

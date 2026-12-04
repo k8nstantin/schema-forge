@@ -36,6 +36,7 @@
       <tool path="tools/app/app_preview.py">Starts the app for the owner to open</tool>
       <tool path="tools/app/server_proof.py">Proves axon (crates/axon), SchemaForge's server, on the owner's store, read as cortex_reader with its password from the accounts file</tool>
       <tool path="tools/build_site.py">Builds the site (site/), AGENTS.md, CLAUDE.md and the Copilot instructions from the spec and the owners' folders, with docs/pages/build_site_pages.py; tools/repository_rules_check.py then checks they are committed as built</tool>
+      <tool path="tools/cortex/sonar_tables_draft_check.py">Proves Sonar's store change as docs/reading_a_source.xml drafts it, before it enters schema/</tool>
       <tool path="tools/cortex/connections_reads_refusals_proof.py">What the cortex and engine_mysql refuse and keep of connections and reads (task SF-88, step 1), on a store installed as the installer installs it (the whole source, tools/sf/source_loader.py)</tool>
       <tool path="tools/cortex/cortex_load_proof.py">Installs the source into a fresh PostgreSQL 18 store and checks what the database holds of the cortex</tool>
       <tool path="tools/cortex/cortex_proofs.py">Every proof of the cortex, in order, each in its own fresh containers</tool>
