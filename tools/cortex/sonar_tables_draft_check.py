@@ -120,6 +120,10 @@ def main():
         check(rc != 0 and "permission denied" in err, "engine_mysql_owner writes no capture", err.strip())
 
         rc, _, err = as_service(f"SELECT cortex.drop_capture('{cap}');")
+        check(rc != 0 and "cancel it first" in err, "drop_capture refuses a capture still reading", err)
+        rc, _, err = as_service(f"UPDATE cortex.workspace_captures SET state = 'captured', ended_at = now() WHERE id = '{cap}';")
+        check(rc == 0, "the capture ends", err)
+        rc, _, err = as_service(f"SELECT cortex.drop_capture('{cap}');")
         left = store.value(f"SELECT (SELECT count(*) FROM cortex.workspace_captures) || ' ' || (SELECT count(*) FROM cortex.workspace_capture_items) || ' ' || "
                            f"(SELECT count(*) FROM cortex.workspace_sonar_settings WHERE capture IS NOT NULL) || ' ' || (to_regclass('cortex.{part}') IS NULL)")
         check(rc == 0 and left == "0 0 0 true", f"drop_capture drops its table, the capture, its items and its settings: {left}", err)

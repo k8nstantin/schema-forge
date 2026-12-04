@@ -468,9 +468,8 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM cortex.workspace_captures c WHERE c.id = open_capture.capture) THEN
     RAISE EXCEPTION 'open_capture: no capture %', capture USING ERRCODE = 'foreign_key_violation';
   END IF;
-  IF to_regclass(format('cortex.%I', part)) IS NULL THEN
-    EXECUTE format('CREATE TABLE cortex.%I PARTITION OF cortex.workspace_capture_rows FOR VALUES IN (%L)', part, capture);
-  END IF;
+  -- IF NOT EXISTS: two calls at once make it once
+  EXECUTE format('CREATE TABLE IF NOT EXISTS cortex.%I PARTITION OF cortex.workspace_capture_rows FOR VALUES IN (%L)', part, capture);
   RETURN part;
 END $$;
 
@@ -482,7 +481,13 @@ CREATE FUNCTION cortex.drop_capture(capture uuid) RETURNS void
     AS $$
 DECLARE
   part text := 'workspace_capture_rows_' || replace(capture::text, '-', '');
+  st   text := (SELECT c.state FROM cortex.workspace_captures c WHERE c.id = drop_capture.capture FOR UPDATE);
 BEGIN
+  -- a capture still reading is stopped first (cancelled), never dropped under its writer
+  IF st IN ('probing', 'listed', 'reading', 'paused') THEN
+    RAISE EXCEPTION 'drop_capture: capture % is %: cancel it first', capture, st USING ERRCODE = 'object_in_use';
+  END IF;
+  -- dropping the partition locks cortex.workspace_capture_rows for a moment (DETACH ... CONCURRENTLY cannot run in a function)
   IF to_regclass(format('cortex.%I', part)) IS NOT NULL THEN
     EXECUTE format('ALTER TABLE cortex.workspace_capture_rows DETACH PARTITION cortex.%I', part);
     EXECUTE format('DROP TABLE cortex.%I', part);
@@ -490,7 +495,7 @@ BEGIN
   DELETE FROM cortex.workspace_captures c WHERE c.id = drop_capture.capture;
 END $$;
 
-COMMENT ON FUNCTION cortex.drop_capture(capture uuid) IS 'drops a capture whole: its rows'' table, then the capture, its items and the settings it ran with going with it by their keys; the one way such a table is dropped';
+COMMENT ON FUNCTION cortex.drop_capture(capture uuid) IS 'drops a capture that has ended whole: its rows'' table, then the capture, its items and the settings it ran with going with it by their keys; refuses one still reading (cancel it first); the one way such a table is dropped';
 
 REVOKE ALL ON FUNCTION cortex.open_capture(capture uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION cortex.drop_capture(capture uuid) FROM PUBLIC;
