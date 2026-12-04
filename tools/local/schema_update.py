@@ -64,8 +64,9 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 from sf import store_inventory  # noqa: E402
-from installed_schema_lock import policy_roles_sorted  # noqa: E402
-from sf.store_container import IMAGE, docker  # noqa: E402
+from installed_schema_lock import normal, policy_roles_sorted  # noqa: E402
+from sf import source_loader  # noqa: E402
+from sf.store_container import IMAGE, Store, docker  # noqa: E402
 
 BIN = "/opt/homebrew/opt/postgresql@18/bin"
 ARGS = sys.argv[1:]
@@ -166,7 +167,9 @@ def log(line):
         os.makedirs(LOG_DIR, mode=0o700, exist_ok=True)
         LOG = open(os.path.join(LOG_DIR, f"{RUN}.log"), "a", encoding="utf-8")
         os.chmod(LOG.name, 0o600)
-    LOG.write(time.strftime("%H:%M:%S ", time.gmtime()) + line + "\n")
+    # every line timed, a block of several lines (a stage's banner) line by line
+    stamp = time.strftime("%H:%M:%S ", time.gmtime())
+    LOG.write("".join(stamp + l + "\n" for l in line.split("\n")))
     LOG.flush()
 
 
@@ -180,7 +183,8 @@ def say(line):
 STAGE_NAMES = {1: "copy: the local store copied into before (reads it only)",
                2: "test: the source's QA, the change deployed to a copy of before, its QA and the spec",
                3: "deploy: the local store proved before still, drop typed, the source deployed, compared with tested",
-               4: "verify: a fresh dump identical to before, the store exactly the source files, QA, the spec advisory"}
+               4: "verify: a fresh dump identical to before, the store the lock and the source installed afresh, QA, the deep QA "
+                  "as each account, the spec advisory"}
 STAGES = []
 
 
@@ -359,7 +363,28 @@ def locale_only(x, y):
     return {k: v for k, v in fx.items() if k not in LOCALE_KEYS} == {k: v for k, v in fy.items() if k not in LOCALE_KEYS}
 
 
-def report(differ, named, a_name, b_name):
+def compared(fp):
+    """What a comparison read, counted, so a pass says what it proved: every object of the store by kind, every table's
+    rows, the server's settings and roles, the schema-only dump."""
+    sections, kinds, rows, tables = {}, {}, 0, 0
+    for (section, key), value in fp.items():
+        sections[section] = sections.get(section, 0) + 1
+        if section == "object":
+            kinds[key.split(" ", 1)[0]] = kinds.get(key.split(" ", 1)[0], 0) + 1
+        elif section == "rows" and value and value.split()[0].isdigit():
+            tables += 1
+            rows += int(value.split()[0])
+    objects = ", ".join(f"{n} {k}s" for k, n in sorted(kinds.items(), key=lambda kv: -kv[1]))
+    dump = len((fp.get(("dump", "schema_forge")) or "").splitlines())
+    others = ", ".join(f"{n} {s}" for s, n in sorted(sections.items()) if s not in ("object", "rows", "dump"))
+    return (f"compared: {sum(kinds.values())} objects of the store, each whole ({objects}); the rows of {tables} tables "
+            f"({rows} rows, each table's whole, without times, and without times and ids); the schema-only dump ({dump} lines); "
+            f"the server: {others}")
+
+
+def report(differ, named, a_name, b_name, fp=None):
+    if fp is not None:
+        say(f"  {compared(fp)}")
     for n in sorted(set(named)):
         say(f"  differs by design: {n}")
     if differ:
@@ -514,7 +539,7 @@ def copy(source, which, state):
                     "made_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
     save_state(state)
     differ, named = compare(fp, fingerprint(server), source["name"], name)
-    if not report(differ, named, source["name"], name):
+    if not report(differ, named, source["name"], name, fp):
         raise SystemExit(f"FAIL  the copy {name} is not exact; it is kept to read")
     return server
 
@@ -681,6 +706,7 @@ def apply(server, confirm):
                    dict({k: v for k, v in os.environ.items() if k not in ("SF_ROOT_PASSWORD", "SF_LOCAL_PASSWORD")}, PGPASSWORD=server["password"]))
     if code:
         raise SystemExit(f"FAIL  {server['name']} differs from the repository after the deployment")
+    return counts
 
 
 def git(*a):
@@ -751,7 +777,13 @@ def test_change(state, head):
     """The change tested on a copy of before, behind two gates: the source's schema QA before any copy is made, and
     the tested copy's after the deployment to it, before the owner's store is touched. Marks tested with the commit."""
     before = container(state, "before")
-    # the circle's first gate: the source itself, installed into a container of its own, before any copy is made
+    # the first gate: the source is definitions alone, and installed afresh it is the lock, object by object and dump
+    # line by line (tools/local/installed_schema_lock.py), so the lock every later step compares with is the source's
+    say("== the source is the lock: schema/ installed afresh, against schema/dump (tools/local/installed_schema_lock.py)")
+    if program([sys.executable, os.path.join(HERE, "installed_schema_lock.py")], dict(os.environ)):
+        raise SystemExit("FAIL  the source installed is not the lock: nothing copied, nothing deployed. Write the lock from the source "
+                         "(python3 tools/local/installed_schema_lock.py --write) and commit it with the change")
+    # the next gate: the source itself, installed into a container of its own, read by the schema QA, before any copy
     if not schema_qa("the source", ["--source"]):
         raise SystemExit("FAIL  the source has schema QA findings open: nothing copied, nothing deployed. Fix the source, or the owner "
                          "accepts a finding, with its reason, in schema/schema_consistency_accepted.toml")
@@ -766,32 +798,85 @@ def test_change(state, head):
     save_state(state)
 
 
+def against_source(after):
+    """The critical link: the store as deployed (after, a fresh dump of it) against the source itself, not the lock.
+    The source is first proved definitions alone (tools/sf/source_loader.py refuses any ALTER but row security's),
+    then installed afresh into a container of its own from schema/, exactly as the installer installs it, and every
+    object of after is compared with its own there, field by field, and after's whole schema-only dump with its.
+    Answers whether every object and the dump are the source's."""
+    say("== the store against the source itself: schema/ installed afresh into a container of its own")
+    files = source_loader.files()  # stops the run on any ALTER but row security's
+    alters = sum(1 for _, sql in files for l in sql.splitlines() if l.lstrip().upper().startswith("ALTER "))
+    say(f"  pass  the source is definitions alone: {len(files)} files of schema/schema_load_order.txt, every one a CREATE; "
+        f"no ALTER but the {alters} that turn row security on, which CREATE TABLE cannot")
+    with Store(PREFIX + "source") as src:
+        made = source_loader.install_all(src)
+        src_objects = store_inventory.parse(src.sql(store_inventory.lines_sql(), user="cortex_reader")[1])
+        src_dump = normal(src.dump())
+    say(f"  the source installed: {len(made)} roles, {len(src_objects)} objects, its schema-only dump {len(src_dump.splitlines())} lines")
+    store_objects = store_inventory.parse(psql(after, store_inventory.lines_sql()))
+    kinds = {}
+    for kind, _ in src_objects:
+        kinds[kind] = kinds.get(kind, 0) + 1
+    say(f"  compared, object by object, each field of each: {len(src_objects)} objects of the source against {len(store_objects)} of "
+        f"{after['name']} (" + ", ".join(f"{n} {k}s" for k, n in sorted(kinds.items(), key=lambda kv: -kv[1])) + ")")
+    lines = store_inventory.differences(store_objects, src_objects)
+    r = run(["pg_dump", "--schema-only"], after)
+    if r.returncode:
+        raise SystemExit(f"FAIL  dumping {after['name']}: {r.stderr.strip()[:500]}")
+    dump_diff = list(difflib.unified_diff(src_dump.splitlines(), normal(r.stdout).splitlines(), "the source", after["name"], lineterm="", n=0))
+    for l in lines:
+        say(f"    {l}")
+    for l in dump_diff[:200]:
+        say(f"    dump {l}")
+    objects_ok, dump_ok = not lines, not dump_diff
+    say(f"  {'pass' if objects_ok else 'FAIL'}  every object of {after['name']} is the source's"
+        + ("" if objects_ok else f": {sum(1 for l in lines if not l.startswith(' '))} differ"))
+    say(f"  {'pass' if dump_ok else 'FAIL'}  {after['name']}'s schema-only dump is the source's, line for line ({len(src_dump.splitlines())} lines)"
+        + ("" if dump_ok else f": {sum(1 for l in dump_diff if l.startswith('@@'))} places differ"))
+    return objects_ok and dump_ok
+
+
 def verify(state, local, before):
     """The circle's last step (the owner's run ends with it) and the owner's check any time, deploying nothing:
       1. a fresh dump of the local store into after, compared with before in every way (identical, or it fails);
-      2. the local store against the source files, object by object (tools/local/store_drift_check.py against the lock
-         written from schema/: exact, or it fails);
-      3. after read by the same deep QA (schema QA and the product against the spec: clean, or it fails);
-      4. last, the spec's words against the schema (tools/spec_schema_check.py): advisory, printed, never failing a
+      2. the local store against the lock written from schema/, object by object (tools/local/store_drift_check.py);
+      3. after against the source itself: the source proved definitions alone, installed afresh into a container of
+         its own, every object and the whole schema-only dump compared (against_source);
+      4. after read by the schema QA and the product against the spec;
+      5. the deep QA of the local store through each service account (tools/local/installed_schema_qa.py), and the
+         store proved left as it was after it;
+      6. last, the spec's words against the schema (tools/spec_schema_check.py): advisory, printed, never failing a
          store already deployed: a finding there is the spec's to fix.
-    Both containers kept, to read. Answers whether steps 1 to 3 passed."""
+    Steps 1 to 5 each pass, or the verify fails. Both containers kept, to read."""
     drop(state, "after")
     after = copy(local, "after", state)
     b, f = fingerprint(before), fingerprint(after)
     differ, named = compare(b, f, before["name"], after["name"])
-    same = report(differ, named, before["name"], after["name"])
+    same = report(differ, named, before["name"], after["name"], b)
     say(f"== the local store against the source files (tools/local/store_drift_check.py)")
     exact = program([sys.executable, os.path.join(HERE, "store_drift_check.py"), "--host", local["host"], "--port", str(local["port"]), "--user", "dba"],
                     dict({k: v for k, v in os.environ.items() if k not in ("SF_ROOT_PASSWORD", "SF_LOCAL_PASSWORD")}, PGPASSWORD=local["password"])) == 0
+    source_ok = against_source(after)
     qa_ok = schema_qa(after["name"], ["--host", "127.0.0.1", "--port", str(after["port"]), "--accounts-file", after["accounts"]])
+    # the deep QA on the local store itself, through its own service accounts and the accounts file's passwords: every
+    # role, every grant against the policy, behaviour tried as each account in a QA design it deletes at the end; then
+    # the store proved left as it was (its fingerprint against after's, taken before the QA ran)
+    say(f"== the deep QA of the local store, signed in as each service account (tools/local/installed_schema_qa.py)")
+    deep_ok = program([sys.executable, os.path.join(HERE, "installed_schema_qa.py"), "--host", local["host"], "--port", str(local["port"]),
+                       "--accounts-file", local["accounts"]], dict(os.environ)) == 0
+    differ, named = compare(f, fingerprint(local), after["name"], local["name"])
+    left_ok = report(differ, named, after["name"], local["name"])
+    say(f"  {'pass' if left_ok else 'FAIL'}  the deep QA left the local store as it was")
     say("== advisory: the spec against the schema (tools/spec_schema_check.py)")
     spec_ok = program([sys.executable, os.path.join(os.path.dirname(HERE), "spec_schema_check.py")], dict(os.environ)) == 0
     save_state(state)
-    ok = same and exact and qa_ok
+    ok = same and exact and source_ok and qa_ok and deep_ok and left_ok
     say(f"{'pass' if ok else 'FAIL'}  verify: {after['name']}, a fresh dump of the local store, "
-        f"{'identical to' if same else 'NOT identical to'} {before['name']}; the local store {'exactly' if exact else 'NOT'} the source files; "
-        f"schema QA {'clean' if qa_ok else 'FAIL'}; both containers kept ({before['name']} 127.0.0.1:{before['port']}, "
-        f"{after['name']} 127.0.0.1:{after['port']})")
+        f"{'identical to' if same else 'NOT identical to'} {before['name']}; the local store {'exactly' if exact else 'NOT'} the lock; "
+        f"{after['name']} {'exactly' if source_ok else 'NOT'} the source installed afresh; schema QA {'clean' if qa_ok else 'FAIL'}; "
+        f"the deep QA {'pass' if deep_ok else 'FAIL'}, the store {'left as it was' if left_ok else 'NOT left as it was'}; "
+        f"both containers kept ({before['name']} 127.0.0.1:{before['port']}, {after['name']} 127.0.0.1:{after['port']})")
     say(f"{'pass' if spec_ok else 'ADVISORY'}  the spec against the schema: "
         + ("every name and count the spec gives is the store's" if spec_ok else "the spec says what the store does not hold: the spec is to fix, the store stands"))
     return ok
@@ -845,17 +930,32 @@ def main():
     # the local store must still be before: else what was tested is not what is applied
     a, b = fingerprint(before), fingerprint(local)
     differ, named = compare(a, b, before["name"], local["name"])
-    if not report(differ, named, before["name"], local["name"]):
+    if not report(differ, named, before["name"], local["name"], a):
         raise SystemExit("FAIL  the local store changed since it was copied: nothing applied. To copy it afresh: "
                          "python3 tools/local/schema_update.py --copy (reads the store only), then --test again")
     # the owner's store asks to type drop; SF_CONFIRM=DROP only for this tool's proof, on a container
-    apply(local, confirm=os.environ.get("SF_CONFIRM") == "DROP" and "--local-port" in ARGS)
+    seed_tables = apply(local, confirm=os.environ.get("SF_CONFIRM") == "DROP" and "--local-port" in ARGS)
     drop(state, "after")
     after = copy(local, "after", state)
     t, f = fingerprint(tested), fingerprint(after)
     differ, named = compare(t, f, tested["name"], after["name"], fresh=True)
-    if not report(differ, named, tested["name"], after["name"]):
+    if not report(differ, named, tested["name"], after["name"], t):
         raise SystemExit("FAIL  the local store after the change is not what was tested: every container kept to read")
+    # the seed, table by table: every row the local store held of it before the deploy, held again after, whole, ids
+    # and times included (the hash of each table's rows whole, as before held them)
+    bf_seed = fingerprint(before)
+    say(f"== the seed, table by table: {before['name']} (the store before) against {after['name']} (the store after), every row whole, ids included")
+    lost = []
+    for table, n in sorted(seed_tables.items()):
+        x, y = bf_seed.get(("rows", table)), f.get(("rows", table))
+        same_rows = bool(x and y) and x.split()[:2] == y.split()[:2]
+        say(f"  {'pass' if same_rows else 'FAIL'}  {table}: {n} rows dumped; before {x.split()[0] if x else 'none'} rows, after "
+            f"{y.split()[0] if y else 'none'}, {'the same rows whole' if same_rows else 'NOT the same rows'}")
+        if not same_rows:
+            lost.append(table)
+    if lost:
+        raise SystemExit(f"FAIL  the seed's rows are not what the store held before in {', '.join(lost)}: every container kept to read")
+    say(f"pass  the seed: {len(seed_tables)} tables, {sum(seed_tables.values())} rows, each the same whole as before the deploy")
     # the owner's step: before (the store as it was, copied before the deploy) against after (a fresh dump of the store
     # now): they differ by the change alone, so before against after must differ exactly as before against tested did:
     # the store took the change tested took, and nothing else (none at all when the source did not change)

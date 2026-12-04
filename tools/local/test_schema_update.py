@@ -170,7 +170,8 @@ def main():
                        and f"pass  {PREFIX}before against {PREFIX}after: exactly the change tested" in said
                        and "== schema QA of the local store" in said
                        and "== STAGE 3 of 4" in said and "== STAGE 4 of 4" in said and f"pass  verify: {PREFIX}after, a fresh dump of the local store, identical to {PREFIX}before" in said
-                       and "the local store exactly the source files" in said)
+                       and "the local store exactly the lock" in said and "exactly the source installed afresh" in said
+                       and "pass  the seed:" in said and "the deep QA pass, the store left as it was" in said)
                 check(ran, f"2. circle {n}: the owner's run: deployed to the local store, after identical to tested, after made before, then verified", said)
                 names = sorted(x for x in docker("ps", "-a", "--format", "{{.Names}}").stdout.split() if x.startswith(PREFIX))
                 # after is the verify's fresh dump, kept to read
@@ -197,10 +198,12 @@ def main():
             # before, then after's QA and the spec; then the store changed by hand, which --verify must name and fail on
             out, said = step(["--verify"])
             check(out.returncode == 0 and f"pass  verify: {PREFIX}after, a fresh dump of the local store, identical to {PREFIX}before" in said
-                  and "the local store exactly the source files" in said
+                  and "the local store exactly the lock" in said and "pass  the source is definitions alone" in said
+                  and "pass  every object of" in said and "schema-only dump is the source's, line for line" in said
+                  and "the deep QA pass, the store left as it was" in said
                   and f"== schema QA of {PREFIX}after" in said and f"== {PREFIX}after against the spec" in said and "== advisory: the spec against the schema" in said
                   and f"{PREFIX}before" in docker("ps", "--format", "{{.Names}}").stdout and f"{PREFIX}after" in docker("ps", "--format", "{{.Names}}").stdout,
-                  "7. --verify: a fresh dump of the local store into after, identical to before, exactly the source files, its QA pass, the spec advisory, both kept", said)
+                  "7. --verify: a fresh dump of the local store into after, identical to before, exactly the lock and the source installed afresh, its QA and the deep QA pass, the spec advisory, both kept", said)
             local_sql("GRANT INSERT ON cortex.designs TO cortex_reader;")
             out, said = step(["--verify"])
             check(out.returncode != 0 and "NOT identical to" in said and "cortex.designs" in said,
