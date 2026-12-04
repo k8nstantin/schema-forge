@@ -168,7 +168,7 @@ def main():
                 ran = (out.returncode == 0 and "pass  the local store has the change of" in said and f"pass  {PREFIX}after is identical to {PREFIX}tested" in said
                        and f"pass  {PREFIX}before against {PREFIX}after: exactly the change tested" in said
                        and "== schema QA of the local store" in said
-                       and "== the circle's last step: verify" in said and f"pass  verify: {PREFIX}after, a fresh dump of the local store, identical to {PREFIX}before" in said
+                       and "== STAGE 3 of 4" in said and "== STAGE 4 of 4" in said and f"pass  verify: {PREFIX}after, a fresh dump of the local store, identical to {PREFIX}before" in said
                        and "the local store exactly the source files" in said)
                 check(ran, f"2. circle {n}: the owner's run: deployed to the local store, after identical to tested, after made before, then verified", said)
                 names = sorted(x for x in docker("ps", "-a", "--format", "{{.Names}}").stdout.split() if x.startswith(PREFIX))
@@ -182,8 +182,9 @@ def main():
             check(out.returncode == 0 and "pass  tested:" in said, "4. --test again", said)
             local_sql("GRANT INSERT ON cortex.designs TO cortex_reader;")
             out, said = step()
-            check(out.returncode != 0 and "the local store changed since it was copied" in said and "cortex.designs" in said,
-                  "4. the local store changed by hand (a grant): the owner's run names it and deploys nothing", said)
+            check(out.returncode != 0 and "the local store changed since it was copied" in said and "cortex.designs" in said
+                  and "== the run, stage by stage (FAIL)" in said and "FAIL  STAGE 3 of 4" in said and "STAGE 4 of 4  verify  not run" in said,
+                  "4. the local store changed by hand (a grant): the owner's run names it, deploys nothing, its summary says stage 3 failed and 4 never ran", said)
             local_sql("REVOKE INSERT ON cortex.designs FROM cortex_reader;")  # the store put back as the repository has it
             out, said = step(["--copy"])
             check(out.returncode == 0 and "pass  before:" in said, "5. --copy: the local store copied into before afresh, identical", said)
@@ -209,8 +210,10 @@ def main():
             out, said = step(["--circle"])
             check(out.returncode == 0 and "pass  before: the local store copied" in said and "pass  tested:" in said
                   and "pass  the local store has the change of" in said and f"pass  verify: {PREFIX}after, a fresh dump of the local store, identical to {PREFIX}before" in said
-                  and said.count("the seed dumped:") == 2 and local_sql(seed_rows).stdout.strip() == kept,
-                  "8. --circle: copied, tested on a copy, deployed once, verified, in one run; the seed's rows the same", said)
+                  and said.count("the seed dumped:") == 2 and local_sql(seed_rows).stdout.strip() == kept
+                  and all(f"== STAGE {n} of 4" in said for n in (1, 2, 3, 4)) and "== the run, stage by stage (pass)" in said
+                  and all(f"pass  STAGE {n} of 4" in said for n in (1, 2, 3, 4)),
+                  "8. --circle: copied, tested on a copy, deployed once, verified, in one run, each stage marked and summed up; the seed's rows the same", said)
             logs = sorted(f for f in os.listdir(os.path.join(state, "logs")) if f.endswith(".log"))
             check(len(logs) >= 2 * circles + 6 and all(os.stat(os.path.join(state, "logs", f)).st_mode & 0o777 == 0o600 for f in logs),
                   f"6. a log for every run, mode 600 ({len(logs)} logs)")

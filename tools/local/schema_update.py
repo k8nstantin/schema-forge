@@ -175,6 +175,41 @@ def say(line):
     log(line)
 
 
+# the circle's four stages, each marked on the screen and in the log where it begins, and summed up at the end of the
+# run: so a person reading either sees which stage ran, what it did, how long it took and where it stopped
+STAGE_NAMES = {1: "copy: the local store copied into before (reads it only)",
+               2: "test: the source's QA, the change deployed to a copy of before, its QA and the spec",
+               3: "deploy: the local store proved before still, drop typed, the source deployed, compared with tested",
+               4: "verify: a fresh dump identical to before, the store exactly the source files, QA, the spec advisory"}
+STAGES = []
+
+
+def stage(n):
+    """Marks stage n's start; the one before it, if still open, passed."""
+    if STAGES and STAGES[-1]["result"] == "running":
+        STAGES[-1].update(result="pass", seconds=time.time() - STAGES[-1]["start"])
+    bar = "=" * 110
+    say(f"\n{bar}\n== STAGE {n} of 4  {STAGE_NAMES[n]}\n{bar}")
+    STAGES.append({"n": n, "result": "running", "start": time.time(), "at": time.strftime("%H:%M:%S", time.gmtime())})
+
+
+def stages_summary(code):
+    """The run's stages, each with its result and time, and the log to read; a stage still open took the run's end."""
+    if not STAGES:
+        return
+    if STAGES[-1]["result"] == "running":
+        STAGES[-1].update(result="pass" if code == 0 else "FAIL", seconds=time.time() - STAGES[-1]["start"])
+    bar = "=" * 110
+    say(f"\n{bar}\n== the run, stage by stage ({'pass' if code == 0 else 'FAIL'})")
+    for s in STAGES:
+        say(f"  {s['result']:<4}  STAGE {s['n']} of 4  {STAGE_NAMES[s['n']].split(':')[0]:<7} started {s['at']} UTC, {s['seconds']:6.1f} s")
+    # what the run was to do: the whole circle, or a deploy and its verify; a stage of it never reached is named
+    planned = {1, 2, 3, 4} if "--circle" in ARGS else {3, 4} if RUN.endswith("-deploy") else set()
+    for n in sorted(planned - {s["n"] for s in STAGES}):
+        say(f"  ----  STAGE {n} of 4  {STAGE_NAMES[n].split(':')[0]:<7} not run: the run stopped before it")
+    say(f"  every line of it, timed, in {os.path.join(LOG_DIR, RUN + '.log')}: search '== STAGE' to go from stage to stage\n{bar}")
+
+
 def schema_qa(where, extra):
     """The same deep QA at every gate of the circle of trust, the source's or a store's, each output in the log: the
     schema QA (tools/local/schema_consistency_check.py, 28 checks) and the product against the spec
@@ -774,6 +809,7 @@ def main():
         head = on_main_clean()
         if not container(state, "before"):
             raise SystemExit("FAIL  no before container: the owner's first run of python3 tools/local/schema_update.py makes it")
+        stage(2)
         test_change(state, head)
         say(f"pass  tested: before with the change of {head[:7]} applied, every check passed; the owner may run python3 tools/local/schema_update.py")
         return 0
@@ -783,19 +819,24 @@ def main():
     if "--verify" in ARGS:
         if not before:
             raise SystemExit("FAIL  no before container to compare with: the owner's first run of python3 tools/local/schema_update.py makes it")
+        stage(4)
         return 0 if verify(state, local, before) else 1
     if "--circle" in ARGS:
         # the whole circle in one run, the dba password given once and drop typed once: before copied afresh from the
         # local store, the change tested on a copy of it, then deployed to the local store and verified (below)
+        stage(1)
         copy_before(state, local)
         say("pass  before: the local store copied and proved identical; nothing was applied to it")
+        stage(2)
         test_change(state, head)
         say(f"pass  tested: before with the change of {head[:7]} applied, every check passed; the local store next")
         before = container(state, "before")
     elif not before or "--copy" in ARGS:
+        stage(1)
         copy_before(state, local)
         say("pass  before: the local store copied and proved identical; nothing was applied to it. Next: python3 tools/local/schema_update.py --test")
         return 0
+    stage(3)
     tested = container(state, "tested")
     if not tested or not state["tested"].get("applied") or state["tested"].get("commit") != head:
         raise SystemExit(f"FAIL  the change of {head[:7]} is not tested yet (tested: {state.get('tested', {}).get('commit', 'none')}): "
@@ -853,7 +894,7 @@ def main():
     say(f"pass  the local store has the change of {head[:7]}, identical to the tested copy and clean of schema QA; "
         f"{PREFIX}before is it now, for the next change")
     # the circle's last step: the verify, on the store as deployed (before is it now)
-    say("== the circle's last step: verify")
+    stage(4)
     if not verify(state, local, container(state, "before")):
         raise SystemExit("FAIL  the verify after the deployment failed: every container kept to read")
     return 0
@@ -866,6 +907,10 @@ if __name__ == "__main__":
         if isinstance(stop.code, str):
             log(stop.code)
         code = stop.code
+    if isinstance(code, str):
+        print(code, flush=True)
+        code = 1
+    stages_summary(code or 0)
     if LOG is not None:
         print(f"  the log: {LOG.name}", flush=True)
     sys.exit(code)
