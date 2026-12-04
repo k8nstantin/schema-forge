@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 
 use deadpool_postgres::Pool;
-pub use engine_live::model::Model;
+pub use engine_live::model::{Model, Object};
 pub use engine_live::{Form, Namespaces, Probe, ReadEvent, ReadFailure, SecretKept, Summary, TestResult};
 use serde_json::{Map, Value};
 use tokio::sync::mpsc::Sender;

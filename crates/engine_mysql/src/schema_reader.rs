@@ -236,10 +236,12 @@ pub async fn read(reader: &Pool, id: &str, namespace: &str, events: &Sender<Read
         .await?
     {
         let table = text(&r, 0).unwrap_or_default();
+        // a column of a table not listed a moment before (made between the two statements) waits for the next read
         let Some(kind) = kind_of.get(&table) else { continue };
+        let Some(o) = objects.get_mut(&(kind.clone(), table)) else { continue };
         let generated = text(&r, 6).filter(|g| !g.is_empty());
         let stored = generated.as_ref().map(|_| text(&r, 7).unwrap_or_default().contains("STORED GENERATED"));
-        objects.get_mut(&(kind.clone(), table)).expect("listed").columns.push(Column {
+        o.columns.push(Column {
             position: num(&r, 1) as i32,
             name: text(&r, 2).unwrap_or_default(),
             r#type: text(&r, 3).unwrap_or_default(),

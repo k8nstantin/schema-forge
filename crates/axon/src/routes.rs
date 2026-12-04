@@ -30,6 +30,8 @@ pub fn router(state: AppState, port: u16) -> Router {
         .route("/api/reads/{id}", get(read_state))
         .route("/api/reads/{id}/cancel", post(cancel_read))
         .with_state(state)
+        // a handler that panics answers 500, said (caught_panics.rs); the Host check, the outer layer, still runs first
+        .layer(middleware::from_fn(crate::caught_panics::catch))
         .layer(middleware::from_fn(move |req: Request, next: Next| host_check(req, next, port)))
 }
 

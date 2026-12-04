@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
 use deadpool_postgres::{GenericClient, Pool};
-use engines_installed::{Model, ReadEvent};
+use engines_installed::{Model, Object, ReadEvent};
 use tokio::sync::mpsc;
 use tokio::task::AbortHandle;
 
@@ -113,17 +113,33 @@ pub async fn start(s: &AppState, connection: &str, namespace: &str, into: Option
 
     let (state, job) = (s.clone(), Job { read: read.clone(), design: design.clone(), branch, engine, connection: connection.into(), namespace: namespace.into() });
     // the handle is kept before the task can end, and the task removes it when it ends: the lock is held across both
-    let mut running = s.running.lock().expect("the running reads' lock");
-    let handle = tokio::spawn(async move { job.run(state).await });
-    running.insert(read.clone(), handle.abort_handle());
+    let mut running = lock(&s.running);
+    let task = tokio::spawn(async move { job.run(state).await });
+    running.insert(read.clone(), task.abort_handle());
+    drop(running);
+    // a read's task that panics is marked failed with why and leaves the running reads; a cancelled one (aborted)
+    // was marked by the cancel
+    let (watched, s2) = (read.clone(), s.clone());
+    tokio::spawn(async move {
+        if let Some(Err(why)) = crate::caught_panics::joined(task).await {
+            eprintln!("schema-forge serve: the read {watched} failed inside axon: {why}");
+            let _ = fail(&s2.service, &watched, &format!("axon failed while reading: {why}")).await;
+            lock(&s2.running).remove(&watched);
+        }
+    });
     Ok((read, design))
+}
+
+/// The running reads, even when a task panicked while holding them (the map stays whole: each change is one call).
+fn lock(running: &Running) -> std::sync::MutexGuard<'_, HashMap<String, AbortHandle>> {
+    running.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// Stops a running read: its task ended where it is (a turn not committed is rolled back with its transaction), the
 /// read and its running step marked failed. False when no read of that id runs in this process, or when it ended
 /// (stored or failed) before the cancel reached it: what it ended as stands.
 pub async fn cancel(s: &AppState, read: &str) -> Result<bool, String> {
-    let handle = s.running.lock().expect("the running reads' lock").remove(read);
+    let handle = lock(&s.running).remove(read);
     match handle {
         Some(h) => {
             h.abort();
@@ -198,7 +214,7 @@ impl Job {
         if let Err(why) = outcome {
             let _ = fail(&s.service, &self.read, &why).await;
         }
-        s.running.lock().expect("the running reads' lock").remove(&self.read);
+        lock(&s.running).remove(&self.read);
     }
 
     /// The model written as one import turn, as the app's own account; the read marked stored in the same transaction.
@@ -375,16 +391,23 @@ async fn write_model<C: GenericClient>(db: &C, design: &str, engine: &str, model
     for pass in [false, true] {
         for (o, pos) in model.objects.iter().zip(&positions).filter(|(o, _)| o.parent.is_some() == pass) {
             let parent = o.parent.as_ref().and_then(|(k, n)| obj_ids.get(&(o.namespace.as_str(), k.as_str(), n.as_str())).cloned());
+            let ns = ns_ids.get(o.namespace.as_str()).ok_or_else(|| anyhow::anyhow!("{}.{} is in a namespace the read did not name", o.namespace, o.name))?;
             let id: String = db
-                .query_one(&obj_insert, &[&design, &engine, &ns_ids[o.namespace.as_str()], &o.kind, &o.name, &parent, pos, &o.comment])
+                .query_one(&obj_insert, &[&design, &engine, ns, &o.kind, &o.name, &parent, pos, &o.comment])
                 .await?
                 .get(0);
             obj_ids.insert((o.namespace.as_str(), o.kind.as_str(), o.name.as_str()), id);
         }
     }
+    let id_of = |o: &Object| {
+        obj_ids
+            .get(&(o.namespace.as_str(), o.kind.as_str(), o.name.as_str()))
+            .cloned()
+            .ok_or_else(|| anyhow::anyhow!("{}.{} was not written", o.namespace, o.name))
+    };
     let mut col_ids: HashMap<(&str, &str, &str), String> = HashMap::new();
     for o in &model.objects {
-        let oid = &obj_ids[&(o.namespace.as_str(), o.kind.as_str(), o.name.as_str())];
+        let oid = &id_of(o)?;
         for c in &o.columns {
             let id: String = db
                 .query_one(&col_insert, &[&design, oid, &c.position, &c.name, &c.r#type, &c.nullable, &c.default, &c.generated, &c.stored, &c.collation, &c.comment])
@@ -394,7 +417,7 @@ async fn write_model<C: GenericClient>(db: &C, design: &str, engine: &str, model
         }
     }
     for o in &model.objects {
-        let oid = &obj_ids[&(o.namespace.as_str(), o.kind.as_str(), o.name.as_str())];
+        let oid = &id_of(o)?;
         for (n, k) in o.constraints.iter().enumerate() {
             // a foreign key's table read with this design is kept by its id; one outside it, by its name
             let target = k.to.as_ref().and_then(|(ns, t)| obj_ids.get(&(ns.as_str(), "table", t.as_str())).map(|id| (id.clone(), ns.as_str(), t.as_str())));

@@ -11,6 +11,7 @@
 //! connections) sign in too. Passwords from the accounts file the install wrote (SF_ACCOUNTS_FILE,
 //! ~/schema-forge-lab-private/local-accounts.env, <USER>_PASSWORD=); SF_STORE_PASSWORD, when set, is the reader's.
 
+mod caught_panics;
 mod routes;
 mod source_reads;
 
