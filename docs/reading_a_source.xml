@@ -60,14 +60,404 @@
 
   <section title="The store change, a draft for the owner's review">
     <p>Decided with the owner on 2026-12-04: captures belong to the workspace, one workspace to many captures, each capture a row; what the server answered hangs under its capture as rows of their own (typed keys, the server's row as jsonb); sharing is set on the capture (private now; shared and global later), ownership a column and never a place; users, roles and permissions come later, on top. All in cortex, written by cortex_service (for the owner to confirm: the owner answered "a service account" when captures were to be engine_mysql's; as the workspace's, the builder proposes cortex_service), read by the app (cortex_reader) and the MCP (cortex_agent), with row security as the workspace's other tables have it. Nothing is kept through a deployment until Sonar works end to end, so no migration is written.</p>
+    <p>Rethought to grow (the owner, 2026-12-04: up to the store's standards, expandable). What differs by engine or will grow is declared as rows, never as columns or check lists to edit: Sonar's settings (the load measures are an engine's own: Threads_running is MySQL's) are declared in cortex.sonar_settings, by every engine or by one, each with its type, default, bounds and unit, and every value, a workspace's, a connection's or a capture's, is a typed row of cortex.workspace_sonar_settings; a capture's kinds (schema and statistics now, activity and others later) are declared in cortex.sonar_capture_kinds; an item's step and source are the engine's own ids and names, checked by their form. What is Sonar's own and fixed (a capture's states, its sharing, an item's states) is a check list, as the store's other lifecycles are. Seven tables, the five agreed and the two lists of what is declared.</p>
     <table>
-      <head><cell>Table</cell><cell>One row is</cell><cell>Its columns</cell></head>
-      <row><cell>cortex.workspaces</cell><cell>a workspace (one, written by the install, until there are users)</cell><cell>id; name; created_at</cell></row>
-      <row><cell>cortex.workspace_sonar_settings</cell><cell>a workspace's defaults for Sonar, optionally one connection's own</cell><cell>workspace; connection (NULL: the workspace's default); sessions (1); batch (500); pause_above and stop_above (Threads_running; NULL: from the probe); check_every_ms (1000); nice_ratio (0); statement_limit_ms (10000); lock_wait_s (5); tries (3); keep_captures (how many of a schema's captures are kept; NULL: all); UNIQUE NULLS NOT DISTINCT (workspace, connection), so a workspace has one default row, not one per NULL</cell></row>
-      <row><cell>cortex.workspace_captures</cell><cell>one capture: a read of a source, from a connection or a dump</cell><cell>workspace; kind (schema or statistics); connection (NULL once removed, or for a dump); dump_file (its name and checksum, for a dump); source_version, flavor, source_identity, account (as the probe found them); the settings it ran with (the same columns as the settings, copied when it starts); state (probing, listed, reading, paused, captured, failed, cancelled) and why; started_at, ended_at; sharing (private, shared, global); design (the schema populated from it, NULL until then)</cell></row>
-      <row><cell>cortex.workspace_capture_items</cell><cell>one item of the plan: a catalog batch or one SHOW CREATE</cell><cell>capture; position; step (the engine's id for it); statement (as it will be sent); namespace and object (what it reads); state (planned, done, gone, refused, skipped); tries; rows; errno, sqlstate, message (when refused); read_at (when it was answered)</cell></row>
-      <row><cell>cortex.workspace_capture_rows</cell><cell>one row the server answered</cell><cell>capture; item; position (in the answer); source (information_schema.COLUMNS, SHOW CREATE VIEW, ...); namespace, object, part (a column, an index, a key: what the row is of, typed, for finding it); row (jsonb, the server's row exactly as it came)</cell></row>
+      <head><cell>Table</cell><cell>One row is</cell></head>
+      <row><cell>cortex.workspaces</cell><cell>a workspace (one, written by the install, until there are users)</cell></row>
+      <row><cell>cortex.sonar_capture_kinds</cell><cell>a kind of capture Sonar makes (schema, statistics), written by the install</cell></row>
+      <row><cell>cortex.sonar_settings</cell><cell>a setting Sonar reads, every engine's or one engine's: its type, default, bounds and unit, written by the install</cell></row>
+      <row><cell>cortex.workspace_sonar_settings</cell><cell>one value of a setting: a workspace's default, a connection's own, or the value a capture ran with</cell></row>
+      <row><cell>cortex.workspace_captures</cell><cell>one capture: a read of a source, from a connection or a dump</cell></row>
+      <row><cell>cortex.workspace_capture_items</cell><cell>one item of a capture's plan: a catalog batch or one SHOW CREATE</cell></row>
+      <row><cell>cortex.workspace_capture_rows</cell><cell>one row the server answered to an item</cell></row>
     </table>
+    <note>Being redrawn (the owner, 2026-12-04): Sonar is an extract, transform and load; a capture's rows can grow very large (every object, its metadata, later the statistics), so each read is to be kept in a table of its own, to be preserved and compared, with one table over them all. The builder's proposal: cortex.workspace_capture_rows (and the statistics' rows) partitioned by capture, a partition a capture, made and dropped only by functions in the source; the definitions below are the version before that change, not yet proven.</note>
+    <p>Each is written below as its file in schema/cortex/tables/ would hold it:</p>
+    <p> made as cortex_owner, every key and check named as PostgreSQL names its own, a comment on every column, an index for each foreign key, row security, its grants, and the rows the install writes. These are workspace tables, not a design's: they carry no design column (decision database-per-schema names the workspace's tables among those without one, and gains these); a capture names the design populated from it.</p>
+    <part title="cortex.workspaces">
+      <code><![CDATA[SET ROLE cortex_owner;
+
+CREATE TABLE cortex.workspaces (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    name text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT workspaces_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT workspaces_name_check CHECK (((length(name) >= 1) AND (length(name) <= 100))),
+    CONSTRAINT workspaces_name_key UNIQUE (name),
+    CONSTRAINT workspaces_pkey PRIMARY KEY (id)
+);
+
+COMMENT ON TABLE cortex.workspaces IS 'a workspace: what its captures, connections and schemas belong to; one, written by the install, until there are users';
+COMMENT ON COLUMN cortex.workspaces.id IS 'a UUIDv7 made with its row';
+COMMENT ON COLUMN cortex.workspaces.name IS 'its name, as people call it';
+COMMENT ON COLUMN cortex.workspaces.created_at IS 'when it was made';
+
+ALTER TABLE cortex.workspaces ENABLE ROW LEVEL SECURITY;
+CREATE POLICY everyone ON cortex.workspaces TO cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+
+GRANT SELECT ON TABLE cortex.workspaces TO cortex_service, cortex_agent, cortex_reader;
+GRANT REFERENCES ON TABLE cortex.workspaces TO insight_owner, knowledge_owner, ui_owner, engine_mysql_owner;
+
+-- the rows the install writes: the one workspace
+INSERT INTO cortex.workspaces (name) VALUES ('workspace') ON CONFLICT (name) DO NOTHING;
+
+RESET ROLE;]]></code>
+    </part>
+    <part title="cortex.sonar_capture_kinds">
+      <code><![CDATA[SET ROLE cortex_owner;
+
+CREATE TABLE cortex.sonar_capture_kinds (
+    id text NOT NULL,
+    name text NOT NULL,
+    meaning text NOT NULL,
+    "position" numeric NOT NULL,
+    CONSTRAINT sonar_capture_kinds_id_check CHECK ((id ~ '^[a-z][a-z0-9_]*$'::text)),
+    CONSTRAINT sonar_capture_kinds_name_check CHECK ((length(name) >= 1)),
+    CONSTRAINT sonar_capture_kinds_meaning_check CHECK ((length(meaning) >= 1)),
+    CONSTRAINT sonar_capture_kinds_position_check CHECK (("position" > (0)::numeric)),
+    CONSTRAINT sonar_capture_kinds_position_key UNIQUE ("position"),
+    CONSTRAINT sonar_capture_kinds_pkey PRIMARY KEY (id)
+);
+
+COMMENT ON TABLE cortex.sonar_capture_kinds IS 'the kinds of capture Sonar makes, each a read of its own; a new kind is a row';
+COMMENT ON COLUMN cortex.sonar_capture_kinds.id IS 'its id (schema, statistics)';
+COMMENT ON COLUMN cortex.sonar_capture_kinds.name IS 'as people say it';
+COMMENT ON COLUMN cortex.sonar_capture_kinds.meaning IS 'what it reads, in words';
+COMMENT ON COLUMN cortex.sonar_capture_kinds."position" IS 'its place in the list: lowest first';
+
+ALTER TABLE cortex.sonar_capture_kinds ENABLE ROW LEVEL SECURITY;
+CREATE POLICY everyone ON cortex.sonar_capture_kinds TO cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+
+GRANT SELECT ON TABLE cortex.sonar_capture_kinds TO cortex_service, cortex_agent, cortex_reader;
+
+INSERT INTO cortex.sonar_capture_kinds (id, name, meaning, "position") VALUES
+    ('schema', 'Schema', 'the definitions: every object, its columns, keys, indexes and what only its engine keeps; no data and no statistics', 1),
+    ('statistics', 'Statistics', 'what the server measures of each object: rows, sizes, index use; read on its own, never with a schema', 2)
+ON CONFLICT (id) DO NOTHING;
+
+RESET ROLE;]]></code>
+    </part>
+    <part title="cortex.sonar_settings">
+      <code><![CDATA[SET ROLE cortex_owner;
+
+CREATE TABLE cortex.sonar_settings (
+    id text NOT NULL,
+    engine text,
+    name text NOT NULL,
+    value_type text NOT NULL,
+    default_integer bigint,
+    default_number numeric,
+    default_text text,
+    default_boolean boolean,
+    minimum numeric,
+    maximum numeric,
+    unit text,
+    meaning text NOT NULL,
+    "position" numeric NOT NULL,
+    CONSTRAINT sonar_settings_id_check CHECK ((id ~ '^([a-z][a-z0-9_]*/)?[a-z][a-z0-9_]*$'::text)),
+    CONSTRAINT sonar_settings_check CHECK (((engine IS NULL) = (position('/' IN id) = 0))),
+    CONSTRAINT sonar_settings_check1 CHECK (((engine IS NULL) OR (id LIKE ((engine || '/'::text) || '%'::text)))),
+    CONSTRAINT sonar_settings_value_type_check CHECK ((value_type = ANY (ARRAY['integer'::text, 'number'::text, 'text'::text, 'boolean'::text]))),
+    CONSTRAINT sonar_settings_check2 CHECK ((((value_type = 'integer'::text) OR (default_integer IS NULL)) AND ((value_type = 'number'::text) OR (default_number IS NULL)) AND ((value_type = 'text'::text) OR (default_text IS NULL)) AND ((value_type = 'boolean'::text) OR (default_boolean IS NULL)))),
+    CONSTRAINT sonar_settings_check3 CHECK ((((minimum IS NULL) AND (maximum IS NULL)) OR (value_type = ANY (ARRAY['integer'::text, 'number'::text])))),
+    CONSTRAINT sonar_settings_check4 CHECK (((minimum IS NULL) OR (maximum IS NULL) OR (minimum <= maximum))),
+    CONSTRAINT sonar_settings_name_check CHECK ((length(name) >= 1)),
+    CONSTRAINT sonar_settings_meaning_check CHECK ((length(meaning) >= 1)),
+    CONSTRAINT sonar_settings_unit_check CHECK ((length(unit) >= 1)),
+    CONSTRAINT sonar_settings_position_check CHECK (("position" > (0)::numeric)),
+    CONSTRAINT sonar_settings_id_value_type_key UNIQUE (id, value_type),
+    CONSTRAINT sonar_settings_pkey PRIMARY KEY (id),
+    CONSTRAINT sonar_settings_engine_fkey FOREIGN KEY (engine) REFERENCES cortex.engines(id) ON DELETE CASCADE
+);
+
+COMMENT ON TABLE cortex.sonar_settings IS 'every setting Sonar reads, declared once: every engine''s (no engine), or one engine''s own (its id prefixed with the engine''s); a new setting is a row, never a column';
+COMMENT ON COLUMN cortex.sonar_settings.id IS 'its id: sessions, or mysql/pause_above';
+COMMENT ON COLUMN cortex.sonar_settings.engine IS 'the engine whose setting it is; NULL for every engine''s';
+COMMENT ON COLUMN cortex.sonar_settings.name IS 'as people say it';
+COMMENT ON COLUMN cortex.sonar_settings.value_type IS 'integer, number, text or boolean: which value column a value of it fills';
+COMMENT ON COLUMN cortex.sonar_settings.default_integer IS 'its default, an integer one''s; NULL when its engine works the default out (from its probe)';
+COMMENT ON COLUMN cortex.sonar_settings.default_number IS 'its default, a number one''s';
+COMMENT ON COLUMN cortex.sonar_settings.default_text IS 'its default, a text one''s';
+COMMENT ON COLUMN cortex.sonar_settings.default_boolean IS 'its default, a boolean one''s';
+COMMENT ON COLUMN cortex.sonar_settings.minimum IS 'the least value it takes, a number''s; NULL: no bound';
+COMMENT ON COLUMN cortex.sonar_settings.maximum IS 'the most it takes; NULL: no bound';
+COMMENT ON COLUMN cortex.sonar_settings.unit IS 'its unit (sessions, rows, ms, s, threads); NULL for a count of nothing';
+COMMENT ON COLUMN cortex.sonar_settings.meaning IS 'what it does, in words';
+COMMENT ON COLUMN cortex.sonar_settings."position" IS 'its place on the settings screen: lowest first';
+
+CREATE INDEX sonar_settings_engine ON cortex.sonar_settings USING btree (engine);
+
+ALTER TABLE cortex.sonar_settings ENABLE ROW LEVEL SECURITY;
+CREATE POLICY everyone ON cortex.sonar_settings TO cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+
+GRANT SELECT ON TABLE cortex.sonar_settings TO cortex_service, cortex_agent, cortex_reader;
+GRANT REFERENCES ON TABLE cortex.sonar_settings TO engine_mysql_owner;
+
+INSERT INTO cortex.sonar_settings (id, engine, name, value_type, default_integer, default_number, minimum, maximum, unit, meaning, "position") VALUES
+    ('sessions', NULL, 'Sessions at once', 'integer', 1, NULL, 1, 8, 'sessions', 'how many sessions read the source at once, each taking the next item', 1),
+    ('batch', NULL, 'Names per catalog batch', 'integer', 500, NULL, 1, 5000, 'names', 'how many objects one catalog query names', 2),
+    ('check_every', NULL, 'Load checked every', 'integer', 1000, NULL, 100, 60000, 'ms', 'how often the source''s load is asked for while the read runs', 3),
+    ('nice_ratio', NULL, 'Rest after each item', 'number', NULL, 0, 0, 10, NULL, 'a session rests this many times the time an item took before the next', 4),
+    ('statement_limit', NULL, 'A statement''s time limit', 'integer', 10000, NULL, 100, 600000, 'ms', 'the longest one statement may run on the source', 5),
+    ('lock_wait', NULL, 'A lock wait', 'integer', 5, NULL, 1, 60, 's', 'the longest a statement waits for a lock before it is given up and tried again later', 6),
+    ('tries', NULL, 'Tries of an item', 'integer', 3, NULL, 1, 10, NULL, 'how many times an item refused for a lock wait is tried', 7),
+    ('keep_captures', NULL, 'Captures kept per schema', 'integer', NULL, NULL, 1, NULL, 'captures', 'how many of a schema''s captures are kept, newest first; NULL: every one', 8),
+    ('mysql/pause_above', 'mysql', 'Pause above (Threads_running)', 'integer', NULL, NULL, 1, NULL, 'threads', 'every session waits while the server''s Threads_running is above it; NULL: the probe''s reading plus a fifth, at least 25', 20),
+    ('mysql/stop_above', 'mysql', 'Stop above (Threads_running)', 'integer', NULL, NULL, 1, NULL, 'threads', 'the read stops, keeping what it read, when Threads_running is above it; NULL: double the probe''s reading, at least 50', 21)
+ON CONFLICT (id) DO NOTHING;
+
+RESET ROLE;]]></code>
+    </part>
+    <part title="cortex.workspace_sonar_settings">
+      <code><![CDATA[SET ROLE cortex_owner;
+
+CREATE TABLE cortex.workspace_sonar_settings (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    workspace uuid NOT NULL,
+    connection uuid,
+    capture uuid,
+    setting text NOT NULL,
+    value_type text NOT NULL,
+    value_integer bigint,
+    value_number numeric,
+    value_text text,
+    value_boolean boolean,
+    set_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT workspace_sonar_settings_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT workspace_sonar_settings_check CHECK (((connection IS NULL) OR (capture IS NULL))),
+    CONSTRAINT workspace_sonar_settings_check1 CHECK ((num_nonnulls(value_integer, value_number, value_text, value_boolean) = 1)),
+    CONSTRAINT workspace_sonar_settings_check2 CHECK ((((value_type = 'integer'::text) = (value_integer IS NOT NULL)) AND ((value_type = 'number'::text) = (value_number IS NOT NULL)) AND ((value_type = 'text'::text) = (value_text IS NOT NULL)) AND ((value_type = 'boolean'::text) = (value_boolean IS NOT NULL)))),
+    CONSTRAINT workspace_sonar_settings_workspace_connection_capture_setti_key UNIQUE NULLS NOT DISTINCT (workspace, connection, capture, setting),
+    CONSTRAINT workspace_sonar_settings_pkey PRIMARY KEY (id),
+    CONSTRAINT workspace_sonar_settings_workspace_fkey FOREIGN KEY (workspace) REFERENCES cortex.workspaces(id) ON DELETE CASCADE,
+    CONSTRAINT workspace_sonar_settings_connection_fkey FOREIGN KEY (connection) REFERENCES cortex.workspace_connections(id) ON DELETE CASCADE,
+    CONSTRAINT workspace_sonar_settings_capture_fkey FOREIGN KEY (capture) REFERENCES cortex.workspace_captures(id) ON DELETE CASCADE,
+    CONSTRAINT workspace_sonar_settings_setting_value_type_fkey FOREIGN KEY (setting, value_type) REFERENCES cortex.sonar_settings(id, value_type) ON DELETE CASCADE
+);
+
+COMMENT ON TABLE cortex.workspace_sonar_settings IS 'one value of a Sonar setting, typed as its setting declares: a workspace''s default (no connection, no capture), a connection''s own (it wins over the workspace''s), or the value a capture ran with (copied when it starts, never changed); a setting with no row reads its declared default';
+COMMENT ON COLUMN cortex.workspace_sonar_settings.id IS 'a UUIDv7 made with its row';
+COMMENT ON COLUMN cortex.workspace_sonar_settings.workspace IS 'the workspace';
+COMMENT ON COLUMN cortex.workspace_sonar_settings.connection IS 'the connection it is the value for; NULL: not one connection''s';
+COMMENT ON COLUMN cortex.workspace_sonar_settings.capture IS 'the capture that ran with it; NULL: a default, not a capture''s';
+COMMENT ON COLUMN cortex.workspace_sonar_settings.setting IS 'the setting, as cortex.sonar_settings declares it';
+COMMENT ON COLUMN cortex.workspace_sonar_settings.value_type IS 'its setting''s type, carried so the key checks the value''s column';
+COMMENT ON COLUMN cortex.workspace_sonar_settings.value_integer IS 'the value, an integer setting''s';
+COMMENT ON COLUMN cortex.workspace_sonar_settings.value_number IS 'the value, a number setting''s';
+COMMENT ON COLUMN cortex.workspace_sonar_settings.value_text IS 'the value, a text setting''s';
+COMMENT ON COLUMN cortex.workspace_sonar_settings.value_boolean IS 'the value, a boolean setting''s';
+COMMENT ON COLUMN cortex.workspace_sonar_settings.set_at IS 'when it was set';
+
+CREATE INDEX workspace_sonar_settings_connection ON cortex.workspace_sonar_settings USING btree (connection);
+CREATE INDEX workspace_sonar_settings_capture ON cortex.workspace_sonar_settings USING btree (capture);
+CREATE INDEX workspace_sonar_settings_setting ON cortex.workspace_sonar_settings USING btree (setting, value_type);
+
+ALTER TABLE cortex.workspace_sonar_settings ENABLE ROW LEVEL SECURITY;
+CREATE POLICY everyone ON cortex.workspace_sonar_settings TO cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+
+GRANT SELECT ON TABLE cortex.workspace_sonar_settings TO cortex_service, cortex_agent, cortex_reader;
+GRANT INSERT, DELETE ON TABLE cortex.workspace_sonar_settings TO cortex_service;
+GRANT UPDATE (value_integer, value_number, value_text, value_boolean, set_at) ON TABLE cortex.workspace_sonar_settings TO cortex_service;
+
+RESET ROLE;]]></code>
+    </part>
+    <part title="cortex.workspace_captures">
+      <code><![CDATA[SET ROLE cortex_owner;
+
+CREATE TABLE cortex.workspace_captures (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    workspace uuid NOT NULL,
+    kind text NOT NULL,
+    engine text NOT NULL,
+    source text NOT NULL,
+    connection uuid,
+    dump_name text,
+    dump_sha256 text,
+    source_version text,
+    flavor text,
+    source_identity text,
+    account text,
+    state text DEFAULT 'probing'::text NOT NULL,
+    why text,
+    started_at timestamp with time zone DEFAULT now() NOT NULL,
+    ended_at timestamp with time zone,
+    sharing text DEFAULT 'private'::text NOT NULL,
+    design uuid,
+    CONSTRAINT workspace_captures_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT workspace_captures_source_check CHECK ((source = ANY (ARRAY['connection'::text, 'dump'::text]))),
+    CONSTRAINT workspace_captures_check CHECK ((((source = 'dump'::text) = (dump_name IS NOT NULL)) AND ((dump_name IS NULL) = (dump_sha256 IS NULL)))),
+    CONSTRAINT workspace_captures_check1 CHECK (((source = 'connection'::text) OR (connection IS NULL))),
+    CONSTRAINT workspace_captures_dump_name_check CHECK ((length(dump_name) >= 1)),
+    CONSTRAINT workspace_captures_dump_sha256_check CHECK ((dump_sha256 ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT workspace_captures_state_check CHECK ((state = ANY (ARRAY['probing'::text, 'listed'::text, 'reading'::text, 'paused'::text, 'captured'::text, 'failed'::text, 'cancelled'::text]))),
+    CONSTRAINT workspace_captures_check2 CHECK (((state = ANY (ARRAY['probing'::text, 'listed'::text, 'reading'::text, 'paused'::text])) = (ended_at IS NULL))),
+    CONSTRAINT workspace_captures_check3 CHECK (((state = ANY (ARRAY['paused'::text, 'failed'::text, 'cancelled'::text])) = (why IS NOT NULL))),
+    CONSTRAINT workspace_captures_why_check CHECK ((length(why) >= 1)),
+    CONSTRAINT workspace_captures_sharing_check CHECK ((sharing = ANY (ARRAY['private'::text, 'shared'::text, 'global'::text]))),
+    CONSTRAINT workspace_captures_check4 CHECK (((design IS NULL) OR (state = 'captured'::text))),
+    CONSTRAINT workspace_captures_workspace_id_key UNIQUE (workspace, id),
+    CONSTRAINT workspace_captures_pkey PRIMARY KEY (id),
+    CONSTRAINT workspace_captures_workspace_fkey FOREIGN KEY (workspace) REFERENCES cortex.workspaces(id) ON DELETE CASCADE,
+    CONSTRAINT workspace_captures_kind_fkey FOREIGN KEY (kind) REFERENCES cortex.sonar_capture_kinds(id),
+    CONSTRAINT workspace_captures_engine_fkey FOREIGN KEY (engine) REFERENCES cortex.engines(id),
+    CONSTRAINT workspace_captures_engine_flavor_fkey FOREIGN KEY (engine, flavor) REFERENCES cortex.engine_flavors(engine, flavor),
+    CONSTRAINT workspace_captures_connection_fkey FOREIGN KEY (connection) REFERENCES cortex.workspace_connections(id) ON DELETE SET NULL,
+    CONSTRAINT workspace_captures_design_fkey FOREIGN KEY (design) REFERENCES cortex.designs(id) ON DELETE SET NULL
+);
+
+COMMENT ON TABLE cortex.workspace_captures IS 'one capture Sonar made: a read of a source, from a saved connection or a dump, of one kind; what the source answered is its rows (cortex.workspace_capture_rows), the plan it followed its items, the settings it ran with rows of cortex.workspace_sonar_settings; a workspace''s, shared as it says';
+COMMENT ON COLUMN cortex.workspace_captures.id IS 'a UUIDv7 made with its row';
+COMMENT ON COLUMN cortex.workspace_captures.workspace IS 'the workspace it belongs to';
+COMMENT ON COLUMN cortex.workspace_captures.kind IS 'what it reads, as cortex.sonar_capture_kinds declares it';
+COMMENT ON COLUMN cortex.workspace_captures.engine IS 'the engine that read it';
+COMMENT ON COLUMN cortex.workspace_captures.source IS 'connection: read from a server through a saved connection; dump: a dump file replayed into a throwaway server of its version, then read';
+COMMENT ON COLUMN cortex.workspace_captures.connection IS 'the connection it was read through; NULL for a dump, or once the connection is removed (the capture is kept)';
+COMMENT ON COLUMN cortex.workspace_captures.dump_name IS 'the dump file''s name, a dump''s';
+COMMENT ON COLUMN cortex.workspace_captures.dump_sha256 IS 'the dump file''s SHA-256, so the same file is known again';
+COMMENT ON COLUMN cortex.workspace_captures.source_version IS 'the version the source gave, as it gave it';
+COMMENT ON COLUMN cortex.workspace_captures.flavor IS 'the flavour the engine found it to be';
+COMMENT ON COLUMN cortex.workspace_captures.source_identity IS 'the source''s own identity as it gives it (MySQL: @@server_uuid); NULL for a source that gives none';
+COMMENT ON COLUMN cortex.workspace_captures.account IS 'the account it read as, as the source named it; never a secret';
+COMMENT ON COLUMN cortex.workspace_captures.state IS 'probing, listed (its plan made, nothing read), reading, paused, captured, failed, cancelled';
+COMMENT ON COLUMN cortex.workspace_captures.why IS 'why it paused, failed or was cancelled, in words; never a secret';
+COMMENT ON COLUMN cortex.workspace_captures.started_at IS 'when it began';
+COMMENT ON COLUMN cortex.workspace_captures.ended_at IS 'when it ended; NULL while it runs or is paused';
+COMMENT ON COLUMN cortex.workspace_captures.sharing IS 'private: its workspace''s; shared: workspaces it is shared with; global: every workspace (shared and global come with workspaces of their own)';
+COMMENT ON COLUMN cortex.workspace_captures.design IS 'the schema populated from it; NULL until one is, or once that schema is deleted';
+
+CREATE INDEX workspace_captures_kind ON cortex.workspace_captures USING btree (kind);
+CREATE INDEX workspace_captures_engine_flavor ON cortex.workspace_captures USING btree (engine, flavor);
+CREATE INDEX workspace_captures_connection ON cortex.workspace_captures USING btree (connection);
+CREATE INDEX workspace_captures_design ON cortex.workspace_captures USING btree (design);
+
+ALTER TABLE cortex.workspace_captures ENABLE ROW LEVEL SECURITY;
+CREATE POLICY everyone ON cortex.workspace_captures TO cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY own_engine ON cortex.workspace_captures USING ((engine IN ( SELECT cortex.engines_of(CURRENT_USER) AS engines_of))) WITH CHECK ((engine IN ( SELECT cortex.engines_of(CURRENT_USER) AS engines_of)));
+
+GRANT SELECT ON TABLE cortex.workspace_captures TO cortex_service, cortex_agent, cortex_reader, engine_mysql_owner;
+GRANT INSERT, DELETE ON TABLE cortex.workspace_captures TO cortex_service;
+GRANT UPDATE (source_version, flavor, source_identity, account, state, why, ended_at, sharing, design) ON TABLE cortex.workspace_captures TO cortex_service;
+GRANT REFERENCES ON TABLE cortex.workspace_captures TO insight_owner, knowledge_owner, ui_owner, engine_mysql_owner;
+
+RESET ROLE;]]></code>
+    </part>
+    <part title="cortex.workspace_capture_items">
+      <code><![CDATA[SET ROLE cortex_owner;
+
+CREATE TABLE cortex.workspace_capture_items (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    capture uuid NOT NULL,
+    "position" integer NOT NULL,
+    step text NOT NULL,
+    source text NOT NULL,
+    statement text NOT NULL,
+    namespace text,
+    object text,
+    state text DEFAULT 'planned'::text NOT NULL,
+    tries integer DEFAULT 0 NOT NULL,
+    rows_returned bigint,
+    errno integer,
+    sqlstate text,
+    message text,
+    read_at timestamp with time zone,
+    CONSTRAINT workspace_capture_items_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT workspace_capture_items_position_check CHECK (("position" >= 1)),
+    CONSTRAINT workspace_capture_items_step_check CHECK ((step ~ '^[a-z][a-z0-9_]*$'::text)),
+    CONSTRAINT workspace_capture_items_source_check CHECK ((length(source) >= 1)),
+    CONSTRAINT workspace_capture_items_statement_check CHECK ((length(statement) >= 1)),
+    CONSTRAINT workspace_capture_items_namespace_check CHECK ((length(namespace) >= 1)),
+    CONSTRAINT workspace_capture_items_object_check CHECK ((length(object) >= 1)),
+    CONSTRAINT workspace_capture_items_state_check CHECK ((state = ANY (ARRAY['planned'::text, 'done'::text, 'gone'::text, 'refused'::text, 'skipped'::text]))),
+    CONSTRAINT workspace_capture_items_tries_check CHECK ((tries >= 0)),
+    CONSTRAINT workspace_capture_items_rows_returned_check CHECK ((rows_returned >= 0)),
+    CONSTRAINT workspace_capture_items_check CHECK (((state = 'done'::text) = (rows_returned IS NOT NULL))),
+    CONSTRAINT workspace_capture_items_check1 CHECK (((state = 'refused'::text) = ((errno IS NOT NULL) AND (message IS NOT NULL)))),
+    CONSTRAINT workspace_capture_items_errno_check CHECK (((errno IS NULL) = (sqlstate IS NULL))),
+    CONSTRAINT workspace_capture_items_sqlstate_check CHECK ((sqlstate ~ '^[0-9A-Z]{5}$'::text)),
+    CONSTRAINT workspace_capture_items_message_check CHECK ((length(message) >= 1)),
+    CONSTRAINT workspace_capture_items_check2 CHECK (((state = ANY (ARRAY['planned'::text, 'skipped'::text])) = (read_at IS NULL))),
+    CONSTRAINT workspace_capture_items_capture_id_key UNIQUE (capture, id),
+    CONSTRAINT workspace_capture_items_capture_position_key UNIQUE (capture, "position"),
+    CONSTRAINT workspace_capture_items_pkey PRIMARY KEY (id),
+    CONSTRAINT workspace_capture_items_capture_fkey FOREIGN KEY (capture) REFERENCES cortex.workspace_captures(id) ON DELETE CASCADE
+);
+
+COMMENT ON TABLE cortex.workspace_capture_items IS 'the plan of a capture, an item a row: a catalog batch or one SHOW CREATE, in the order it is read, and how it ended; an item done is not read again when a stopped capture goes on';
+COMMENT ON COLUMN cortex.workspace_capture_items.id IS 'a UUIDv7 made with its row';
+COMMENT ON COLUMN cortex.workspace_capture_items.capture IS 'the capture';
+COMMENT ON COLUMN cortex.workspace_capture_items."position" IS 'its place in the plan: 1 first';
+COMMENT ON COLUMN cortex.workspace_capture_items.step IS 'the engine''s id for the step it belongs to (tables, views_routines)';
+COMMENT ON COLUMN cortex.workspace_capture_items.source IS 'what it asks, in the engine''s names (information_schema.COLUMNS, SHOW CREATE VIEW)';
+COMMENT ON COLUMN cortex.workspace_capture_items.statement IS 'the statement, exactly as it is sent';
+COMMENT ON COLUMN cortex.workspace_capture_items.namespace IS 'the database it reads, as the source names it; NULL for the server''s own';
+COMMENT ON COLUMN cortex.workspace_capture_items.object IS 'the one object it reads (a SHOW CREATE''s); NULL for a batch';
+COMMENT ON COLUMN cortex.workspace_capture_items.state IS 'planned; done; gone (its object was dropped before it was read); refused (the source''s error below); skipped (left out by the person, or after the capture stopped)';
+COMMENT ON COLUMN cortex.workspace_capture_items.tries IS 'how many times it was sent';
+COMMENT ON COLUMN cortex.workspace_capture_items.rows_returned IS 'how many rows it returned, when done';
+COMMENT ON COLUMN cortex.workspace_capture_items.errno IS 'the source''s error number, when refused';
+COMMENT ON COLUMN cortex.workspace_capture_items.sqlstate IS 'its SQLSTATE';
+COMMENT ON COLUMN cortex.workspace_capture_items.message IS 'the source''s message, exactly as it gave it';
+COMMENT ON COLUMN cortex.workspace_capture_items.read_at IS 'when its answer came: the moment this part of the source was read';
+
+CREATE INDEX workspace_capture_items_state ON cortex.workspace_capture_items USING btree (capture, state);
+
+ALTER TABLE cortex.workspace_capture_items ENABLE ROW LEVEL SECURITY;
+CREATE POLICY everyone ON cortex.workspace_capture_items TO cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY own_engine ON cortex.workspace_capture_items USING ((capture IN ( SELECT c.id FROM cortex.workspace_captures c WHERE c.engine IN ( SELECT cortex.engines_of(CURRENT_USER) AS engines_of)))) WITH CHECK ((capture IN ( SELECT c.id FROM cortex.workspace_captures c WHERE c.engine IN ( SELECT cortex.engines_of(CURRENT_USER) AS engines_of))));
+
+GRANT SELECT ON TABLE cortex.workspace_capture_items TO cortex_service, cortex_agent, cortex_reader, engine_mysql_owner;
+GRANT INSERT, DELETE ON TABLE cortex.workspace_capture_items TO cortex_service;
+GRANT UPDATE (state, tries, rows_returned, errno, sqlstate, message, read_at) ON TABLE cortex.workspace_capture_items TO cortex_service;
+
+RESET ROLE;]]></code>
+    </part>
+    <part title="cortex.workspace_capture_rows">
+      <code><![CDATA[SET ROLE cortex_owner;
+
+CREATE TABLE cortex.workspace_capture_rows (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    capture uuid NOT NULL,
+    item uuid NOT NULL,
+    "position" integer NOT NULL,
+    namespace text,
+    object text,
+    part text,
+    "row" jsonb NOT NULL,
+    CONSTRAINT workspace_capture_rows_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT workspace_capture_rows_position_check CHECK (("position" >= 1)),
+    CONSTRAINT workspace_capture_rows_namespace_check CHECK ((length(namespace) >= 1)),
+    CONSTRAINT workspace_capture_rows_object_check CHECK ((length(object) >= 1)),
+    CONSTRAINT workspace_capture_rows_part_check CHECK ((length(part) >= 1)),
+    CONSTRAINT workspace_capture_rows_check CHECK (((part IS NULL) OR (object IS NOT NULL))),
+    CONSTRAINT workspace_capture_rows_row_check CHECK ((jsonb_typeof("row") = 'object'::text)),
+    CONSTRAINT workspace_capture_rows_item_position_key UNIQUE (item, "position"),
+    CONSTRAINT workspace_capture_rows_pkey PRIMARY KEY (id),
+    CONSTRAINT workspace_capture_rows_capture_item_fkey FOREIGN KEY (capture, item) REFERENCES cortex.workspace_capture_items(capture, id) ON DELETE CASCADE
+);
+
+COMMENT ON TABLE cortex.workspace_capture_rows IS 'what the source answered, a row of its answer a row here: the server''s row exactly as it came (jsonb: its columns differ between versions and engines), with what it is of, typed, to find it; the evidence a schema is populated from, never the model the app reads';
+COMMENT ON COLUMN cortex.workspace_capture_rows.id IS 'a UUIDv7 made with its row';
+COMMENT ON COLUMN cortex.workspace_capture_rows.capture IS 'the capture';
+COMMENT ON COLUMN cortex.workspace_capture_rows.item IS 'the item whose answer it is';
+COMMENT ON COLUMN cortex.workspace_capture_rows."position" IS 'its place in the item''s answer: 1 first';
+COMMENT ON COLUMN cortex.workspace_capture_rows.namespace IS 'the database it is of, as the source names it; NULL for the server''s own';
+COMMENT ON COLUMN cortex.workspace_capture_rows.object IS 'the object it is of (a table, a view, a routine); NULL for a database''s own row';
+COMMENT ON COLUMN cortex.workspace_capture_rows.part IS 'the part of the object it is of (a column, an index, a key, a partition); NULL for the object''s own row';
+COMMENT ON COLUMN cortex.workspace_capture_rows."row" IS 'the row, exactly as the source returned it: each column by the name the source gave it, its value as the source wrote it (text, number or null)';
+
+CREATE INDEX workspace_capture_rows_object ON cortex.workspace_capture_rows USING btree (capture, namespace, object, part);
+CREATE INDEX workspace_capture_rows_capture_item ON cortex.workspace_capture_rows USING btree (capture, item);
+
+ALTER TABLE cortex.workspace_capture_rows ENABLE ROW LEVEL SECURITY;
+CREATE POLICY everyone ON cortex.workspace_capture_rows TO cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY own_engine ON cortex.workspace_capture_rows USING ((capture IN ( SELECT c.id FROM cortex.workspace_captures c WHERE c.engine IN ( SELECT cortex.engines_of(CURRENT_USER) AS engines_of)))) WITH CHECK ((capture IN ( SELECT c.id FROM cortex.workspace_captures c WHERE c.engine IN ( SELECT cortex.engines_of(CURRENT_USER) AS engines_of))));
+
+GRANT SELECT ON TABLE cortex.workspace_capture_rows TO cortex_service, cortex_agent, cortex_reader, engine_mysql_owner;
+GRANT INSERT, DELETE ON TABLE cortex.workspace_capture_rows TO cortex_service;
+
+RESET ROLE;]]></code>
+    </part>
+    <p>What these definitions do not settle yet, for the owner and for the circle of trust: the load order (cortex.workspace_sonar_settings names cortex.workspace_captures, so it loads after it, in schema/schema_load_order.txt); decision database-per-schema's list of tables without a design column gains these seven, and tools/local/spec_product_check.py with it; schema QA's checks run on them as on every table; an engine's populate function reads them as its owner (the own_engine policies and the SELECT grants to engine_mysql_owner above), which the container proves first.</p>
     <p>The read rows step 3 built (cortex.source_reads, source_read_steps, source_read_statements, source_read_counts, and read_scopes with its kinds and objects) are a design's, made for a read straight into a design. With Sonar a read is a capture first and a design is populated from it, so for the owner to decide: those tables are replaced by the capture tables (a populate is then recorded on the design's import turn alone), or they stay as the record of each populate. The builder's lean: replaced, one record of a read, not two.</p>
   </section>
 
