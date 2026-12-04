@@ -4,7 +4,7 @@ samples and an account sf_reader made for the run, axon started on both, a conne
 (its password named as an environment variable), and the UI's development server pointed at axon for a Playwright
 script of tools/ui. Used by tools/app/workspace_proof.py and the proofs after it; nothing is kept.
 
-  with Stack() as st:  st.axon.call(...); st.read("shop"); st.browser("script.mjs", plan)
+  with Stack() as st:  st.axon.call(...); st.load("shop"); st.browser("script.mjs", plan)
 """
 import json
 import os
@@ -18,7 +18,9 @@ import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from app.connections_proof import ACCOUNTS, BIN, Axon, free_port  # noqa: E402
+from sf.cortex_test_fixture import in_turn  # noqa: E402
 from sf.server_containers import MySQL  # noqa: E402
+from sf.shared_model_catalog import drop_outside_keys, model_sql, mysql_model, q, uuid7  # noqa: E402
 from sf.source_loader import ROOT, install_all  # noqa: E402
 from sf.store_container import Store  # noqa: E402
 
@@ -83,17 +85,19 @@ class Stack:
         if os.path.exists(self.accounts):
             os.unlink(self.accounts)
 
-    def read(self, namespace, limit=120):
-        """A database read through axon into a new design, waited for: (the read as it ended, the design's id)."""
-        status, started = self.axon.call("POST", "/api/reads", {"connection": self.connection, "namespace": namespace})
-        if status != 202:
-            return started, None
-        for _ in range(limit * 2):
-            status, r = self.axon.call("GET", f"/api/reads/{started['read']}")
-            if r["outcome"] != "running":
-                return r, started["design"]
-            time.sleep(0.5)
-        return {"outcome": "still running"}, started["design"]
+    def load(self, namespace, name=None):
+        """One database of the server's catalog written into a new design, as tools/ui/sample_design_load.py writes
+        the sample: read with the reader the cortex's samples proof proves, written as cortex_service in one import
+        turn. No capture row: a capture is Sonar's (docs/reading_a_source.xml), and until Sonar is built a proof's
+        design comes in as a dump's would. A namespace the server does not have makes an empty design. Answers
+        (objects written, the design's id)."""
+        objs = drop_outside_keys({k: v for k, v in mysql_model(self.my).items() if k[0] == namespace})
+        design, branch = uuid7(), uuid7()
+        before = (f"INSERT INTO cortex.designs (id, name, engine, engine_version, flavor) VALUES "
+                  f"('{design}', {q(name or namespace)}, 'mysql', '{self.image.split(':')[1]}', 'mysql');\n"
+                  f"INSERT INTO cortex.branches (id, design, name) VALUES ('{branch}', '{design}', 'main');")
+        self.store.sql(in_turn(design, branch, "\n".join(model_sql(design, "mysql", objs)), kind="import", op_kind="import", before=before))
+        return len(objs), design
 
     def browser(self, script, plan, shots=None):
         """The UI's development server pointed at axon and a Playwright script of tools/ui run on it: what it saw (its

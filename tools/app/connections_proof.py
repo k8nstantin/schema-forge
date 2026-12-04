@@ -191,7 +191,7 @@ def main():
                 check(not seen["console_errors"], "the browser: no error in the page's console up to the refusal", seen["console_errors"])
                 check(len(seen["console_errors_on_refusal"]) == 1 and "400" in seen["console_errors_on_refusal"][0],
                       "the browser: the refusal logs axon's 400 alone", seen["console_errors_on_refusal"])
-                tests = store.value("SELECT count(*) FROM cortex.connection_tests t JOIN cortex.workspace_connections c ON c.id = t.connection WHERE c.name = 'proof-ui'")
+                tests = store.value("SELECT count(*) FROM workspace.connection_tests t JOIN workspace.connections c ON c.id = t.connection WHERE c.name = 'proof-ui'")
                 check(tests.strip() == "1", f"the test page opened once keeps one test, though React's checks mount it twice: {tests.strip()}", tests)
 
             data = store.data()

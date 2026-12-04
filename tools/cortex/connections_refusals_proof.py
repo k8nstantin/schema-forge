@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
-"""What the cortex and engine_mysql refuse and keep of connections and reads (task SF-88, step 1), on a store installed
-as the installer installs it (the whole source, tools/sf/source_loader.py):
+"""What the store and engine_mysql refuse and keep of connections and designs (task SF-88, step 1), on a store
+installed as the installer installs it (the whole source, tools/sf/source_loader.py). A capture's refusals are Sonar's
+store's, proved by tools/cortex/sonar_store_proof.py:
 
-  a connection       where its secret is kept, never the secret; not removed while a read of it runs
-  a choice           everything, or kinds and objects; each object by a name with its kind, or a pattern
-  a read             one running per connection; stored only with its turn; outlives its connection and its turn's undo
+  a connection       where its secret is kept, never the secret; removed with its engine's row
   the bell           a design's deletion rings with its id, only when the deletion commits
   the undo           an import's turn is undone without reading the catalog for its inserts
   a name             a foreign key, a dependency, a role grant, a proxy grant and a compressed column keep a target the
                      design does not hold by its name
 
-  python3 tools/cortex/connections_reads_refusals_proof.py
+  python3 tools/cortex/connections_refusals_proof.py
 """
 import os
 import re
@@ -41,7 +40,7 @@ def main():
             """A MySQL connection, written whole by engine_mysql_service, in one transaction of two statements (the
             fence of its own row reads the cortex's, which a statement sees only once an earlier one has written it)."""
             return run("engine_mysql_service", f"""
-                WITH c AS (INSERT INTO cortex.workspace_connections (name, engine) VALUES ('{name}', 'mysql') RETURNING id)
+                WITH c AS (INSERT INTO workspace.connections (name, engine) VALUES ('{name}', 'mysql') RETURNING id)
                 SELECT set_config('sf.connection', id::text, true) FROM c \\gset
                 INSERT INTO engine_mysql.connections (id, host, port, user_name, password_kept, password_env, tls)
                   VALUES (current_setting('sf.connection')::uuid, 'db.example', 3306, 'root', {kept}, 'verified') RETURNING id;""")
@@ -51,7 +50,7 @@ def main():
         conn = out.split()[0] if rc == 0 else None
         check(rc == 0, "engine_mysql_service writes a connection whole: the cortex's row and its own", err)
         columns = store.value("SELECT string_agg(column_name, ' ' ORDER BY ordinal_position) FROM information_schema.columns "
-                              "WHERE table_schema IN ('cortex', 'engine_mysql') AND table_name IN ('workspace_connections', 'connections')").split()
+                              "WHERE table_schema IN ('workspace', 'engine_mysql') AND table_name = 'connections'").split()
         secret = [c for c in columns if re.search(r"password|secret|token|key", c) and c not in ("password_kept", "password_env")]
         rc2, _, err2 = connection("in env, no name", "'env', NULL")
         rc3, _, err3 = connection("named, in keychain", "'keychain', 'SHOP_PASSWORD'")
@@ -60,61 +59,10 @@ def main():
               "a connection row holds where its secret is kept and never the secret",
               f"secret-like columns {secret}; env without its name {rc2}; keychain with a name {rc3}; env with its name {rc4}: {err4}")
 
-        print("== a choice")
-        d, b = new_design(store, "shop", "mysql", "8.0", "percona")
-
-        def scope(everything, extra=""):
-            return run("cortex_service", f"""
-                WITH s AS (INSERT INTO cortex.read_scopes (connection, everything) VALUES ('{conn}', {everything}) RETURNING id)
-                SELECT set_config('sf.scope', id::text, true) FROM s;
-                {extra}
-                SELECT current_setting('sf.scope');""")
-        rc, _, err = scope("true", "INSERT INTO cortex.read_scope_kinds (scope, kind) VALUES (current_setting('sf.scope')::uuid, 'mysql/table');")
-        rc2, _, err2 = scope("true", "INSERT INTO cortex.read_scope_objects (scope, namespace, pattern) VALUES (current_setting('sf.scope')::uuid, 'shop', '%');")
-        rc3, out3, _ = scope("true")
-        check(rc != 0 and "reads everything" in err and rc2 != 0 and "reads everything" in err2 and rc3 == 0,
-              "a choice of everything holds no kinds and no objects", err + err2)
-        obj = lambda cols, vals: scope("false", f"INSERT INTO cortex.read_scope_objects (scope, {cols}) VALUES (current_setting('sf.scope')::uuid, {vals});")
-        both = obj("kind, namespace, name, pattern", "'mysql/table', 'shop', 'orders', 'ord%'")
-        neither = obj("kind, namespace", "'mysql/table', 'shop'")
-        named = obj("kind, namespace, name", "'mysql/table', 'shop', 'orders'")
-        pattern = obj("namespace, pattern", "'shop', '%'")
-        check(both[0] != 0 and neither[0] != 0 and named[0] == 0 and pattern[0] == 0, "a chosen object has a name or a pattern and never both",
-              both[2] + neither[2] + named[2] + pattern[2])
-        nokind = obj("namespace, name", "'shop', 'orders'")
-        bad_kind = obj("kind, namespace, name", "'table', 'shop', 'orders'")
-        account = obj("kind, name", "'mysql/account', 'app@%'")
-        check(nokind[0] != 0 and bad_kind[0] != 0 and account[0] == 0, "a chosen name names its kind and an account or a role has no namespace",
-              nokind[2] + bad_kind[2] + account[2])
-        everything = scope("true")[1].split()[-1]
-
-        print("== a read")
-
-        def read(design, extra_cols="", extra_vals="", role="cortex_service"):
-            return run(role, f"INSERT INTO cortex.source_reads (design, connection, scope, connections{extra_cols}) "
-                             f"VALUES ('{design}', '{conn}', '{everything}', 4{extra_vals}) RETURNING id;")
-        rc, out, err = read(d)
-        first = out.split()[0] if rc == 0 else None
-        check(rc == 0, "cortex_service claims a connection with a running read, its turn NULL", err)
-        d2, _ = new_design(store, "shop2", "mysql", "8.0", "percona")
-        rc, _, err = read(d2)
-        check(rc != 0 and "source_reads_one_running" in err, "a second running read of one connection is refused by the database", err)
-        rc, _, err = run("engine_mysql_service", f"DELETE FROM cortex.workspace_connections WHERE id = '{conn}';")
-        kept = store.value(f"SELECT count(*) FROM cortex.workspace_connections WHERE id = '{conn}'")
-        check(rc != 0 and "is being read" in err and str(first) in err and kept == "1", "a connection with a running read is not removed", err)
-        rc, _, err = run("cortex_service", f"UPDATE cortex.source_reads SET outcome = 'stored', ended_at = now() WHERE id = '{first}';")
-        check(rc != 0 and "source_reads_outcome_check2" in err, "a stored read always names its turn", err)
-        # the read's import turn: a namespace and an object, committed; the read stored with it
-        out = store.sql(in_turn(d, b, f"""INSERT INTO cortex.namespaces (design, name, position) VALUES ('{d}', 'shop', 1);
-            INSERT INTO cortex.objects (design, engine, namespace, kind, name, position) SELECT '{d}', 'mysql', id, 'table', 'orders', 1 FROM cortex.namespaces WHERE design = '{d}';""",
-                                kind="import", op_kind="import", role="postgres"))[1]
-        turn = turn_id(out)
-        rc, _, err = run("cortex_service", f"UPDATE cortex.source_reads SET turn = '{turn}', outcome = 'stored', ended_at = now(), objects = 1, statements = 3 WHERE id = '{first}';")
-        undone = store.sql(in_turn(d, b, f"SELECT cortex.undo('{turn}');", kind="undo", parent=turn), check=False)
-        rc2, _, err2 = run("engine_mysql_service", f"DELETE FROM cortex.workspace_connections WHERE id = '{conn}';")
-        after = store.value(f"SELECT outcome || ' ' || (turn = '{turn}') || ' ' || (connection IS NULL) || ' ' || (scope IS NULL) FROM cortex.source_reads WHERE id = '{first}'")
-        check(rc == 0 and undone[0] == 0 and rc2 == 0 and after == "stored true true true", "a read outlives its connection and stays when its import turn is undone",
-              f"{err}{undone[2]}{err2} the read after: {after}")
+        rc, _, err = run("engine_mysql_service", f"DELETE FROM workspace.connections WHERE id = '{conn}';")
+        gone = store.value(f"SELECT count(*) FROM workspace.connections WHERE id = '{conn}'")
+        check(rc == 0 and gone == "0" and store.value(f"SELECT count(*) FROM engine_mysql.connections WHERE id = '{conn}'") == "0",
+              "engine_mysql_service removes its connection, and its engine's row goes with it", err)
 
         print("== the bell")
         gone, _ = new_design(store, "to delete", "mysql", "8.0", "mysql")
@@ -227,7 +175,7 @@ def main():
         # a connection table without the cascade, declared a plug as the source declares every plugin table: the
         # cortex's check refuses it
         stray = run("postgres", """SET ROLE engine_mysql_owner;
-            CREATE TABLE engine_mysql.stray_connections (id UUID NOT NULL PRIMARY KEY REFERENCES cortex.workspace_connections (id));
+            CREATE TABLE engine_mysql.stray_connections (id UUID NOT NULL PRIMARY KEY REFERENCES workspace.connections (id));
             RESET ROLE; SET ROLE cortex_owner;
             INSERT INTO cortex.plugin_tables (plugin, name, extends, comment) VALUES ('mysql', 'stray_connections', 'workspace_connections', 'no cascade');
             SELECT cortex.check_plugin('mysql');""")
@@ -239,7 +187,7 @@ def main():
         check(stray[0] != 0 and "ON DELETE CASCADE" in stray[2] and undeclared[0] != 0 and "not in cortex.plugin_tables" in undeclared[2],
               "a plugin table extending connections is refused unless keyed by id with a foreign key to it on delete cascade, and a table no row declares is refused",
               stray[2] + undeclared[2])
-    print(f"{'pass' if not bad else 'FAIL'}  connections and reads refusals: {len(bad)} findings")
+    print(f"{'pass' if not bad else 'FAIL'}  connections and designs refusals: {len(bad)} findings")
     return 1 if bad else 0
 
 

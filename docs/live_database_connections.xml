@@ -14,19 +14,19 @@
   <section title="Who owns what">
     <table>
       <head><cell>The cortex and the app (shared, never naming an engine)</cell><cell>The engine plugin (engines/&lt;engine&gt;)</cell></head>
-      <row><cell><c>cortex.workspace_connections</c>: id, name, engine, comment, created_at; nothing more</cell><cell><c>engine_&lt;engine&gt;.connections</c>, one row per connection with the same id: where the source is and how it signs in, every field typed with its checks</cell></row>
+      <row><cell><c>workspace.connections</c>: id, name, engine, comment, created_at; nothing more</cell><cell><c>engine_&lt;engine&gt;.connections</c>, one row per connection with the same id: where the source is and how it signs in, every field typed with its checks</cell></row>
       <row><cell>the list of engines, the Connections page drawn from each engine's form, the test's steps shown as they come</cell><cell>the form, saving a connection, what each test step does against its source</cell></row>
       <row><cell>keeping secrets: where each is kept, and handing it to the engine when it signs in</cell><cell>which secrets its connection needs</cell></row>
-      <row><cell>the record of tests and reads (<c>cortex.connection_tests</c> and their steps, <c>cortex.source_reads</c> and their steps and counts)</cell><cell>what the source says it is when it is read: its version and its own identity</cell></row>
+      <row><cell>the record of tests and captures (<c>workspace.connection_tests</c> and their steps; <c>sonar.captures</c> and their items, docs/reading_a_source.xml)</cell><cell>what the source says it is when it is read: its version and its own identity</cell></row>
     </table>
     <p>Decisions cortex-and-engine-schemas, plugin-writes and typed-core; rule engine-neutral-shared-code. Core, the server and the canvas pass a connection's id; the engine loads its row, asks the app for its secrets, and signs in. Nothing outside an engine builds or parses an address of a source.</p>
   </section>
 
   <section title="The rows">
     <list>
-      <item><b><c>cortex.workspace_connections</c></b>: a connection is the workspace's, never a design's, and is not logged; several designs may be read from one.</item>
+      <item><b><c>workspace.connections</c></b>: a connection is the workspace's, never a design's, and is not logged; several designs may be read from one.</item>
       <item><b><c>engine_&lt;engine&gt;.connections</c></b>: id, its foreign key to that row (<c>ON DELETE CASCADE</c>), and the engine's own typed columns, whose checks hold only what the engine's code supports.</item>
-      <item><b>The plugin contract takes that shape</b>: today <c>cortex.check_plugin</c> accepts only a design's table (keyed <c>(design, id)</c>); a plugin table may now also extend <c>workspace_connections</c>, keyed by its id alone, fenced by engine, as a plugin's account is fenced to its engine's designs.</item>
+      <item><b>The plugin contract takes that shape</b>: today <c>cortex.check_plugin</c> accepts only a design's table (keyed <c>(design, id)</c>); a plugin table may now also extend <c>workspace.connections</c> (declared with extends <c>workspace_connections</c>), keyed by its id alone, fenced by engine, as a plugin's account is fenced to its engine's designs.</item>
       <item><b>Who writes</b>: the engine's own account writes a connection whole, both rows in one transaction (decision plugin-operations). The cortex's accounts read both rows; neither holds a secret.</item>
     </list>
   </section>
@@ -51,7 +51,7 @@
   </section>
 
   <section title="What a read records about its source">
-    <p>Each read (<c>cortex.source_reads</c>) keeps the source's version, the account it read as (never a secret), and the source's <b>own identity</b> as the source gives it (MySQL: <c>@@server_uuid</c>), so two connections, or two reads, of one real system are known as one: what a change followed across systems will hang from.</p>
+    <p>Each capture (<c>sonar.captures</c>) keeps the source's version, the account it read as (never a secret), and the source's <b>own identity</b> as the source gives it (MySQL: <c>@@server_uuid</c>), so two connections, or two captures, of one real system are known as one: what a change followed across systems will hang from.</p>
   </section>
 
   <section title="The agent">

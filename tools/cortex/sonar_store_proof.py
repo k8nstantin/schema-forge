@@ -66,7 +66,7 @@ def main():
         rc, out, err = sonar(f"INSERT INTO sonar.capture_items (capture, position, step, source, statement, namespace) VALUES "
                              f"('{cap}', 1, 'tables', 'information_schema.COLUMNS', 'SELECT 1', 'shop') RETURNING id;")
         item = out.split()[0] if rc == 0 and out.split() else None
-        rc, _, err = sonar(f"INSERT INTO sonar.capture_rows (capture, item, position, namespace, object, part, \"row\") VALUES "
+        rc, _, err = sonar(f"INSERT INTO sonar.capture_rows (capture, item, position, namespace, object_name, part, \"row\") VALUES "
                            f"('{cap}', '{item}', 1, 'shop', 'customers', 'id', '{{\"COLUMN_NAME\": \"id\"}}');")
         check(rc == 0 and store.value(f"SELECT count(*) FROM sonar.capture_rows_{hexid}") == "1", "a capture's rows land in its own table", err)
         rc, _, err = sonar(f"INSERT INTO sonar.capture_rows (capture, item, position, \"row\") VALUES ('{cap}', '{item}', 2, '[1]');")
@@ -77,7 +77,7 @@ def main():
                              f"'{{\"objects\": 1}}') RETURNING id;")
         pop = out.split()[0] if rc == 0 and out.split() else None
         check(pop is not None, "a populate of the capture is kept, its expected counts first", err)
-        rc, _, err = sonar(f"INSERT INTO sonar.population_items (capture, population, position, step, namespace, object, statement, expected) VALUES "
+        rc, _, err = sonar(f"INSERT INTO sonar.population_items (capture, population, position, step, namespace, object_name, statement, expected) VALUES "
                            f"('{cap}', '{pop}', 1, 'objects', 'shop', 'customers', 'SELECT 1', '{{\"columns\": 1}}');")
         check(rc == 0 and store.value(f"SELECT count(*) FROM sonar.population_items_{hexid}") == "1", "a populate's items land in the capture's own table", err)
         rc, _, err = sonar(f"UPDATE sonar.population_items SET state = 'done', written = '{{\"columns\": 2}}', done_at = now() WHERE population = '{pop}';")
@@ -86,7 +86,7 @@ def main():
         check(rc == 0, "an item written as expected is done", err)
         rc, _, err = sonar(f"UPDATE sonar.populations SET state = 'populated', verified = '{{\"objects\": 0}}', ended_at = now() WHERE id = '{pop}';")
         check(rc != 0 and "populations_check4" in err, "a populate whose verified totals differ is never populated", err)
-        rc, _, err = sonar(f"INSERT INTO sonar.population_checks (capture, population, position, namespace, kind, object, result, statement, source, store, checked_at) VALUES "
+        rc, _, err = sonar(f"INSERT INTO sonar.population_checks (capture, population, position, namespace, kind, object_name, result, statement, source, store, checked_at) VALUES "
                            f"('{cap}', '{pop}', 1, 'shop', 'table', 'customers', 'match', 'SELECT 1', '{{\"columns\": 1}}', '{{\"columns\": 2}}', now());")
         check(rc != 0 and "population_checks_check1" in err, "a match whose counts differ is refused", err)
 

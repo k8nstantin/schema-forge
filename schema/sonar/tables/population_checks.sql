@@ -1,6 +1,6 @@
 -- sonar.population_checks: the table whole, made as its owner, every key inline; no ALTER but row security, which
 -- CREATE TABLE cannot turn on (decision no-migrations-ever: every deployment drops and recreates it from this file).
--- Partitioned by capture: a capture's own table is made by cortex.open_capture and dropped by cortex.drop_capture
+-- Partitioned by capture: a capture's own table is made by sonar.open_capture and dropped by sonar.drop_capture
 SET ROLE sonar_owner;
 
 CREATE TABLE sonar.population_checks (
@@ -10,7 +10,7 @@ CREATE TABLE sonar.population_checks (
     "position" integer NOT NULL,
     namespace text,
     kind text NOT NULL,
-    object text NOT NULL,
+    object_name text NOT NULL,
     statement text,
     source jsonb,
     store jsonb,
@@ -26,7 +26,7 @@ CREATE TABLE sonar.population_checks (
     CONSTRAINT population_checks_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT population_checks_kind_check CHECK ((kind ~ '^[a-z][a-z0-9_]*$'::text)),
     CONSTRAINT population_checks_namespace_check CHECK ((length(namespace) >= 1)),
-    CONSTRAINT population_checks_object_check CHECK ((length(object) >= 1)),
+    CONSTRAINT population_checks_object_name_check CHECK ((length(object_name) >= 1)),
     CONSTRAINT population_checks_position_check CHECK (("position" >= 1)),
     CONSTRAINT population_checks_result_check CHECK ((result = ANY (ARRAY['match'::text, 'missing'::text, 'extra'::text, 'differs'::text]))),
     CONSTRAINT population_checks_source_check CHECK ((jsonb_typeof(source) = 'object'::text)),
@@ -51,7 +51,7 @@ COMMENT ON COLUMN sonar.population_checks.namespace IS 'the database of the obje
 
 COMMENT ON COLUMN sonar.population_checks.kind IS 'the object''s kind, as its engine names it (table, view, procedure)';
 
-COMMENT ON COLUMN sonar.population_checks.object IS 'the object';
+COMMENT ON COLUMN sonar.population_checks.object_name IS 'the object, by its name as the source gives it';
 
 COMMENT ON COLUMN sonar.population_checks.statement IS 'the statement sent to the source to check it, exactly as sent; NULL for an object only the store has';
 

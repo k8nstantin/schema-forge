@@ -62,6 +62,22 @@ CREATE SCHEMA knowledge;
 ALTER SCHEMA knowledge OWNER TO knowledge_owner;
 
 --
+-- Name: sonar; Type: SCHEMA; Schema: -; Owner: sonar_owner
+--
+
+CREATE SCHEMA sonar;
+
+
+ALTER SCHEMA sonar OWNER TO sonar_owner;
+
+--
+-- Name: SCHEMA sonar; Type: COMMENT; Schema: -; Owner: sonar_owner
+--
+
+COMMENT ON SCHEMA sonar IS 'Sonar, the reading of sources: its captures of objects and of statistics and what they answered, each capture''s tables its own, the populates of objects into cortex and their checks against the source, the statistics'' measures, and its settings and steps; nothing points at it (docs/reading_a_source.xml)';
+
+
+--
 -- Name: ui; Type: SCHEMA; Schema: -; Owner: ui_owner
 --
 
@@ -69,6 +85,22 @@ CREATE SCHEMA ui;
 
 
 ALTER SCHEMA ui OWNER TO ui_owner;
+
+--
+-- Name: workspace; Type: SCHEMA; Schema: -; Owner: workspace_owner
+--
+
+CREATE SCHEMA workspace;
+
+
+ALTER SCHEMA workspace OWNER TO workspace_owner;
+
+--
+-- Name: SCHEMA workspace; Type: COMMENT; Schema: -; Owner: workspace_owner
+--
+
+COMMENT ON SCHEMA workspace IS 'where the work is done: the workspaces, their connections and what each design is read from; later its people, their roles and what they share (docs/reading_a_source.xml)';
+
 
 --
 -- Name: vector; Type: EXTENSION; Schema: -; Owner: -
@@ -109,33 +141,6 @@ ALTER FUNCTION cortex.attach_history(ns text, tabs text[]) OWNER TO cortex_owner
 --
 
 COMMENT ON FUNCTION cortex.attach_history(ns text, tabs text[]) IS 'puts cortex.log_row on every table named, so every change of their rows is logged';
-
-
---
--- Name: check_connection_not_read(); Type: FUNCTION; Schema: cortex; Owner: cortex_owner
---
-
-CREATE FUNCTION cortex.check_connection_not_read() RETURNS trigger
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO 'pg_catalog', 'cortex'
-    AS $$
-DECLARE
-  r uuid := (SELECT id FROM cortex.source_reads WHERE connection = OLD.id AND outcome = 'running' LIMIT 1);
-BEGIN
-  IF r IS NOT NULL THEN
-    RAISE EXCEPTION 'connection % is being read (source read %): remove it once the read ends', OLD.name, r USING ERRCODE = 'object_in_use';
-  END IF;
-  RETURN OLD;
-END $$;
-
-
-ALTER FUNCTION cortex.check_connection_not_read() OWNER TO cortex_owner;
-
---
--- Name: FUNCTION check_connection_not_read(); Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON FUNCTION cortex.check_connection_not_read() IS 'refuses to remove a connection while a read of it runs, naming the read: runs as the cortex''s owner, since the engine''s account that removes a connection may not read the reads';
 
 
 --
@@ -265,14 +270,14 @@ BEGIN
     IF t.extends = 'workspace_connections' THEN
       IF NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = t.oid AND attname = 'id' AND atttypid = 'uuid'::regtype AND attnotnull)
          OR EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = t.oid AND attname = 'design' AND NOT attisdropped) THEN
-        RAISE EXCEPTION '%.% extends cortex.workspace_connections: it needs id UUID NOT NULL and no design', ns, t.relname;
+        RAISE EXCEPTION '%.% extends workspace.connections: it needs id UUID NOT NULL and no design', ns, t.relname;
       END IF;
       IF NOT EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conrelid = t.oid AND k.contype = 'p'
                         AND k.conkey = ARRAY[(SELECT attnum FROM pg_attribute WHERE attrelid = t.oid AND attname = 'id')]::int2[])
          OR NOT EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conrelid = t.oid AND k.contype = 'f' AND k.confdeltype = 'c'
-                           AND k.confrelid = 'cortex.workspace_connections'::regclass
+                           AND k.confrelid = 'workspace.connections'::regclass
                            AND k.conkey = ARRAY[(SELECT attnum FROM pg_attribute WHERE attrelid = t.oid AND attname = 'id')]::int2[]) THEN
-        RAISE EXCEPTION '%.% extends cortex.workspace_connections but is not keyed by id with a FOREIGN KEY (id) to it ON DELETE CASCADE', ns, t.relname;
+        RAISE EXCEPTION '%.% extends workspace.connections but is not keyed by id with a FOREIGN KEY (id) to it ON DELETE CASCADE', ns, t.relname;
       END IF;
       CONTINUE;
     END IF;
@@ -305,31 +310,6 @@ ALTER FUNCTION cortex.check_plugin(plugin text) OWNER TO cortex_owner;
 --
 
 COMMENT ON FUNCTION cortex.check_plugin(plugin text) IS 'refuses a plugin whose namespace holds a table that is not a plug: not in cortex.plugin_tables; not of a design keyed (design, id) and extending what it says; extending a workspace''s connection but not keyed by id with a foreign key to it ON DELETE CASCADE; or global but not keyed by id alone, or with a design';
-
-
---
--- Name: check_read_scope_part(); Type: FUNCTION; Schema: cortex; Owner: cortex_owner
---
-
-CREATE FUNCTION cortex.check_read_scope_part() RETURNS trigger
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO 'pg_catalog', 'cortex'
-    AS $$
-BEGIN
-  IF EXISTS (SELECT 1 FROM cortex.read_scopes WHERE id = NEW.scope AND everything) THEN
-    RAISE EXCEPTION 'read scope % reads everything: it holds no kinds and no objects', NEW.scope USING ERRCODE = 'check_violation';
-  END IF;
-  RETURN NULL;
-END $$;
-
-
-ALTER FUNCTION cortex.check_read_scope_part() OWNER TO cortex_owner;
-
---
--- Name: FUNCTION check_read_scope_part(); Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON FUNCTION cortex.check_read_scope_part() IS 'refuses, at commit, a kind or an object of a choice that reads everything';
 
 
 --
@@ -408,7 +388,8 @@ CREATE FUNCTION cortex.engines_of(asking name) RETURNS SETOF text
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'cortex'
     AS $$
-  SELECT e.id FROM cortex.engines e JOIN cortex.plugins p ON p.id = e.plugin WHERE p.account = engines_of.asking
+  SELECT e.id FROM cortex.engines e JOIN cortex.plugins p ON p.id = e.plugin
+   WHERE p.account = engines_of.asking OR (p.namespace || '_owner') = engines_of.asking
 $$;
 
 
@@ -418,7 +399,7 @@ ALTER FUNCTION cortex.engines_of(asking name) OWNER TO cortex_owner;
 -- Name: FUNCTION engines_of(asking name); Type: COMMENT; Schema: cortex; Owner: cortex_owner
 --
 
-COMMENT ON FUNCTION cortex.engines_of(asking name) IS 'the engines whose plugin''s service account is asking: the fence of a workspace''s connections, worked out once per statement';
+COMMENT ON FUNCTION cortex.engines_of(asking name) IS 'the engines whose plugin''s service account or owner is asking: the fence of the workspace''s connections and of Sonar''s captures, worked out once per statement (an engine''s owner asks from its populate functions, which run as it)';
 
 
 --
@@ -492,7 +473,7 @@ BEGIN
     PERFORM cortex.attach_history(p.namespace, tabs);
   END IF;
   PERFORM cortex.fence(p.namespace, tabs);
-  mine := 'id IN (SELECT id FROM cortex.workspace_connections WHERE engine IN (SELECT cortex.engines_of(current_user)))';
+  mine := 'id IN (SELECT id FROM workspace.connections WHERE engine IN (SELECT cortex.engines_of(current_user)))';
   FOREACH t IN ARRAY conns LOOP
     EXECUTE format('ALTER TABLE %I.%I ENABLE ROW LEVEL SECURITY', p.namespace, t);
     EXECUTE format('DROP POLICY IF EXISTS everyone ON %I.%I', p.namespace, t);
@@ -686,7 +667,8 @@ BEGIN
   EXECUTE format('GRANT SELECT ON cortex.plugins, cortex.plugin_tables TO %I', p.namespace || '_owner');
   EXECUTE format('GRANT REFERENCES ON cortex.designs, cortex.namespaces, cortex.objects, cortex.columns, cortex.indexes, cortex.index_parts, cortex.constraints, cortex.constraint_columns TO %I',
                  p.namespace || '_owner');
-  EXECUTE format('GRANT REFERENCES ON cortex.workspace_connections, cortex.source_reads, cortex.connection_tests TO %I', p.namespace || '_owner');
+  EXECUTE format('GRANT USAGE ON SCHEMA workspace TO %I', p.namespace || '_owner');
+  EXECUTE format('GRANT REFERENCES ON workspace.connections, workspace.connection_tests TO %I', p.namespace || '_owner');
   EXECUTE format('GRANT REFERENCES ON cortex.engines, cortex.engine_versions, cortex.engine_flavors, cortex.object_kinds TO %I', p.namespace || '_owner');
   EXECUTE format('GRANT EXECUTE ON FUNCTION cortex.log_row(), cortex.designs_of(name), cortex.attach_history(text, text[]), cortex.fence(text, text[]), cortex.fit_plugin(text) TO %I',
                  p.namespace || '_owner');
@@ -717,8 +699,7 @@ DECLARE
   model text[] := ARRAY['namespaces', 'objects', 'columns', 'indexes', 'index_parts', 'constraints', 'constraint_columns', 'dependencies', 'instance_settings'];
   design_tables text[] := ARRAY['designs', 'branches', 'turns', 'operations', 'row_changes', 'locked_versions',
                                 'namespaces', 'objects', 'columns', 'indexes', 'index_parts', 'constraints', 'constraint_columns', 'dependencies', 'instance_settings',
-                                'workspace_design_connections', 'source_reads', 'source_read_steps', 'source_read_counts', 'source_read_statements',
-                                'live_changes', 'live_change_statements', 'object_sizes', 'object_activity', 'index_activity', 'statement_digests'];
+                                'live_changes', 'live_change_statements'];
 BEGIN
   SELECT * INTO STRICT p FROM cortex.plugins WHERE id = plugin;
   IF p.kind = 'core' THEN
@@ -747,8 +728,9 @@ BEGIN
     EXECUTE 'GRANT SELECT ON ' || (SELECT string_agg('cortex.' || m, ', ') FROM unnest(model) m) || format(' TO %I', p.account);
   ELSE
     EXECUTE 'GRANT SELECT, INSERT, UPDATE, DELETE ON ' || (SELECT string_agg('cortex.' || m, ', ') FROM unnest(model) m) || format(' TO %I', p.account);
-    EXECUTE format('GRANT SELECT, INSERT, DELETE ON cortex.workspace_connections TO %I', p.account);
-    EXECUTE format('GRANT UPDATE (name, comment) ON cortex.workspace_connections TO %I', p.account);
+    EXECUTE format('GRANT USAGE ON SCHEMA workspace TO %I', p.account);
+    EXECUTE format('GRANT SELECT, INSERT, DELETE ON workspace.connections TO %I', p.account);
+    EXECUTE format('GRANT UPDATE (name, comment) ON workspace.connections TO %I', p.account);
   END IF;
   EXECUTE format('GRANT EXECUTE ON FUNCTION cortex.designs_of(name) TO %I', p.account);
   EXECUTE format('GRANT EXECUTE ON FUNCTION cortex.engines_of(name) TO %I', p.account);
@@ -948,6 +930,105 @@ ALTER FUNCTION engine_mysql.check_flavor() OWNER TO engine_mysql_owner;
 COMMENT ON FUNCTION engine_mysql.check_flavor() IS 'refuses what a MySQL design''s flavor refuses (a storage engine, a partitioning method, a privilege) and any flavor_options key it does not declare, or of another type';
 
 
+--
+-- Name: capture_partitioned(); Type: FUNCTION; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE FUNCTION sonar.capture_partitioned() RETURNS SETOF text
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'sonar'
+    AS $$
+  SELECT c.relname::text FROM pg_partitioned_table pt
+    JOIN pg_class c ON c.oid = pt.partrelid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = pt.partattrs[0]
+   WHERE n.nspname = 'sonar' AND pt.partstrat = 'l' AND pt.partnatts = 1 AND a.attname = 'capture'
+   ORDER BY c.relname
+$$;
+
+
+ALTER FUNCTION sonar.capture_partitioned() OWNER TO sonar_owner;
+
+--
+-- Name: FUNCTION capture_partitioned(); Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON FUNCTION sonar.capture_partitioned() IS 'Sonar''s tables kept a capture to a table: every one declared PARTITION BY LIST (capture), read from the catalog, so open_capture and drop_capture name none';
+
+
+--
+-- Name: drop_capture(uuid); Type: FUNCTION; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE FUNCTION sonar.drop_capture(capture uuid) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'sonar'
+    AS $$
+DECLARE
+  hex  text := replace(capture::text, '-', '');
+  part text;
+  st   text := (SELECT c.state FROM sonar.captures c WHERE c.id = drop_capture.capture FOR UPDATE);
+BEGIN
+  -- a capture still reading is stopped first (cancelled), never dropped under its writer
+  IF st IN ('probing', 'listed', 'reading', 'paused') THEN
+    RAISE EXCEPTION 'drop_capture: capture % is %: cancel it first', capture, st USING ERRCODE = 'object_in_use';
+  END IF;
+  -- its own tables first (its populates' items and checks name their populate by the capture too); dropping a
+  -- partition locks its parent for a moment (DETACH ... CONCURRENTLY cannot run in a function)
+  FOR part IN SELECT p FROM sonar.capture_partitioned() p LOOP
+    IF to_regclass(format('sonar.%I', part || '_' || hex)) IS NOT NULL THEN
+      EXECUTE format('ALTER TABLE sonar.%I DETACH PARTITION sonar.%I', part, part || '_' || hex);
+      EXECUTE format('DROP TABLE sonar.%I', part || '_' || hex);
+    END IF;
+  END LOOP;
+  -- its populates are kept, marked: their capture gone, and when (both in one statement, as their check asks)
+  UPDATE sonar.populations p SET capture = NULL, capture_dropped_at = now() WHERE p.capture = drop_capture.capture;
+  DELETE FROM sonar.captures c WHERE c.id = drop_capture.capture;
+END $$;
+
+
+ALTER FUNCTION sonar.drop_capture(capture uuid) OWNER TO sonar_owner;
+
+--
+-- Name: FUNCTION drop_capture(capture uuid); Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON FUNCTION sonar.drop_capture(capture uuid) IS 'drops a capture that has ended whole: its own tables (sonar.capture_partitioned), its populates marked capture deleted (kept, with the schemas they made), then the capture, its items and the settings it ran with going with it by their keys; refuses one still reading (cancel it first); the one way such a table is dropped';
+
+
+--
+-- Name: open_capture(uuid); Type: FUNCTION; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE FUNCTION sonar.open_capture(capture uuid) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'sonar'
+    AS $$
+DECLARE
+  hex  text := replace(capture::text, '-', '');
+  part text;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM sonar.captures c WHERE c.id = open_capture.capture) THEN
+    RAISE EXCEPTION 'open_capture: no capture %', capture USING ERRCODE = 'foreign_key_violation';
+  END IF;
+  -- every table of Sonar partitioned by a capture's id, found in the catalog, never listed here: a new one is a table
+  -- declared PARTITION BY LIST (capture) in its file; IF NOT EXISTS: two calls at once make each once
+  FOR part IN SELECT p FROM sonar.capture_partitioned() p LOOP
+    EXECUTE format('CREATE TABLE IF NOT EXISTS sonar.%I PARTITION OF sonar.%I FOR VALUES IN (%L)', part || '_' || hex, part, capture);
+  END LOOP;
+  RETURN 'capture_rows_' || hex;
+END $$;
+
+
+ALTER FUNCTION sonar.open_capture(capture uuid) OWNER TO sonar_owner;
+
+--
+-- Name: FUNCTION open_capture(capture uuid); Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON FUNCTION sonar.open_capture(capture uuid) IS 'makes a capture''s own tables, a partition of each table of Sonar kept a capture to a table (sonar.capture_partitioned), each named for the capture (<table>_<its id, hex>); the one way a table is made outside the source''s files; a second call finds them made; returns its rows'' table''s name';
+
+
 SET default_tablespace = '';
 
 SET default_table_access_method = heap;
@@ -1119,186 +1200,6 @@ COMMENT ON COLUMN cortex.columns."collation" IS 'its collation where it is not i
 --
 
 COMMENT ON COLUMN cortex.columns.comment IS 'what it holds: written into its SQL';
-
-
---
--- Name: connection_test_rights; Type: TABLE; Schema: cortex; Owner: cortex_owner
---
-
-CREATE TABLE cortex.connection_test_rights (
-    id uuid DEFAULT uuidv7() NOT NULL,
-    test uuid NOT NULL,
-    "position" integer NOT NULL,
-    "grant" text NOT NULL,
-    CONSTRAINT connection_test_rights_grant_check CHECK ((length("grant") >= 1)),
-    CONSTRAINT connection_test_rights_id_check CHECK ((uuid_extract_version(id) = 7)),
-    CONSTRAINT connection_test_rights_position_check CHECK (("position" >= 1))
-);
-
-
-ALTER TABLE cortex.connection_test_rights OWNER TO cortex_owner;
-
---
--- Name: TABLE connection_test_rights; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON TABLE cortex.connection_test_rights IS 'the grants the connection''s account holds, as the rights step of a test read them (SHOW GRANTS for MySQL), one statement each, never a secret';
-
-
---
--- Name: COLUMN connection_test_rights.id; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.connection_test_rights.id IS 'a UUIDv7 made with its row';
-
-
---
--- Name: COLUMN connection_test_rights.test; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.connection_test_rights.test IS 'the test that read it';
-
-
---
--- Name: COLUMN connection_test_rights."position"; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.connection_test_rights."position" IS 'its place, as the server listed it';
-
-
---
--- Name: COLUMN connection_test_rights."grant"; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.connection_test_rights."grant" IS 'the grant, exactly as the server wrote it (GRANT SELECT, SHOW VIEW ON `shop`.* TO `reporter`@`%`)';
-
-
---
--- Name: connection_test_steps; Type: TABLE; Schema: cortex; Owner: cortex_owner
---
-
-CREATE TABLE cortex.connection_test_steps (
-    id uuid DEFAULT uuidv7() NOT NULL,
-    test uuid NOT NULL,
-    "position" integer NOT NULL,
-    step text NOT NULL,
-    outcome text NOT NULL,
-    said text NOT NULL,
-    CONSTRAINT connection_test_steps_id_check CHECK ((uuid_extract_version(id) = 7)),
-    CONSTRAINT connection_test_steps_outcome_check CHECK ((outcome = ANY (ARRAY['passed'::text, 'warned'::text, 'failed'::text, 'skipped'::text]))),
-    CONSTRAINT connection_test_steps_position_check CHECK ((("position" >= 1) AND ("position" <= 5))),
-    CONSTRAINT connection_test_steps_said_check CHECK ((length(said) >= 1)),
-    CONSTRAINT connection_test_steps_step_check CHECK ((step = ANY (ARRAY['reach'::text, 'secure'::text, 'sign_in'::text, 'version'::text, 'rights'::text])))
-);
-
-
-ALTER TABLE cortex.connection_test_steps OWNER TO cortex_owner;
-
---
--- Name: TABLE connection_test_steps; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON TABLE cortex.connection_test_steps IS 'the five steps of a connection''s test, every engine''s, each with its outcome and what it said';
-
-
---
--- Name: COLUMN connection_test_steps.id; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.connection_test_steps.id IS 'a UUIDv7 made with its row';
-
-
---
--- Name: COLUMN connection_test_steps.test; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.connection_test_steps.test IS 'the test';
-
-
---
--- Name: COLUMN connection_test_steps."position"; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.connection_test_steps."position" IS 'its place in the test: 1 first';
-
-
---
--- Name: COLUMN connection_test_steps.step; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.connection_test_steps.step IS 'which of the five: reach, secure, sign_in, version, rights';
-
-
---
--- Name: COLUMN connection_test_steps.outcome; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.connection_test_steps.outcome IS 'passed, warned, failed, or skipped after a step that failed';
-
-
---
--- Name: COLUMN connection_test_steps.said; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.connection_test_steps.said IS 'what it found, in words, never a secret';
-
-
---
--- Name: connection_tests; Type: TABLE; Schema: cortex; Owner: cortex_owner
---
-
-CREATE TABLE cortex.connection_tests (
-    id uuid DEFAULT uuidv7() NOT NULL,
-    connection uuid NOT NULL,
-    tested_at timestamp with time zone DEFAULT now() NOT NULL,
-    passed boolean NOT NULL,
-    source_version text,
-    CONSTRAINT connection_tests_id_check CHECK ((uuid_extract_version(id) = 7))
-);
-
-
-ALTER TABLE cortex.connection_tests OWNER TO cortex_owner;
-
---
--- Name: TABLE connection_tests; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON TABLE cortex.connection_tests IS 'every test of a connection, written whole when it ends: whether it passed and the version the source gave';
-
-
---
--- Name: COLUMN connection_tests.id; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.connection_tests.id IS 'a UUIDv7 made with its row';
-
-
---
--- Name: COLUMN connection_tests.connection; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.connection_tests.connection IS 'the connection tested';
-
-
---
--- Name: COLUMN connection_tests.tested_at; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.connection_tests.tested_at IS 'when it ran';
-
-
---
--- Name: COLUMN connection_tests.passed; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.connection_tests.passed IS 'true when every step passed or warned';
-
-
---
--- Name: COLUMN connection_tests.source_version; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.connection_tests.source_version IS 'the version the source gave, as it gave it; NULL when it was not reached';
 
 
 --
@@ -1882,73 +1783,6 @@ COMMENT ON COLUMN cortex.engines.plugin IS 'the plugin that brings it';
 --
 
 COMMENT ON COLUMN cortex.engines.name IS 'as people say it (MySQL)';
-
-
---
--- Name: index_activity; Type: TABLE; Schema: cortex; Owner: cortex_owner
---
-
-CREATE TABLE cortex.index_activity (
-    id uuid DEFAULT uuidv7() NOT NULL,
-    design uuid NOT NULL,
-    read uuid NOT NULL,
-    index uuid NOT NULL,
-    reads bigint NOT NULL,
-    since timestamp with time zone,
-    CONSTRAINT index_activity_id_check CHECK ((uuid_extract_version(id) = 7)),
-    CONSTRAINT index_activity_reads_check CHECK ((reads >= 0))
-);
-
-
-ALTER TABLE cortex.index_activity OWNER TO cortex_owner;
-
---
--- Name: TABLE index_activity; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON TABLE cortex.index_activity IS 'how often an index was read since the server''s counters started, read at an extract (the activity layer): an index not read is a candidate to look at, never to drop on that alone';
-
-
---
--- Name: COLUMN index_activity.id; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.index_activity.id IS 'a UUIDv7 made with its row';
-
-
---
--- Name: COLUMN index_activity.design; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.index_activity.design IS 'the design';
-
-
---
--- Name: COLUMN index_activity.read; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.index_activity.read IS 'the extract that read it';
-
-
---
--- Name: COLUMN index_activity.index; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.index_activity.index IS 'the index';
-
-
---
--- Name: COLUMN index_activity.reads; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.index_activity.reads IS 'how many times it was read';
-
-
---
--- Name: COLUMN index_activity.since; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.index_activity.since IS 'since when the server counted';
 
 
 --
@@ -2635,109 +2469,6 @@ COMMENT ON COLUMN cortex.namespaces.comment IS 'what it holds: written into its 
 
 
 --
--- Name: object_activity; Type: TABLE; Schema: cortex; Owner: cortex_owner
---
-
-CREATE TABLE cortex.object_activity (
-    id uuid DEFAULT uuidv7() NOT NULL,
-    design uuid NOT NULL,
-    read uuid NOT NULL,
-    object uuid NOT NULL,
-    reads bigint,
-    inserts bigint,
-    updates bigint,
-    deletes bigint,
-    executions bigint,
-    since timestamp with time zone,
-    CONSTRAINT object_activity_deletes_check CHECK ((deletes >= 0)),
-    CONSTRAINT object_activity_executions_check CHECK ((executions >= 0)),
-    CONSTRAINT object_activity_id_check CHECK ((uuid_extract_version(id) = 7)),
-    CONSTRAINT object_activity_inserts_check CHECK ((inserts >= 0)),
-    CONSTRAINT object_activity_reads_check CHECK ((reads >= 0)),
-    CONSTRAINT object_activity_updates_check CHECK ((updates >= 0))
-);
-
-
-ALTER TABLE cortex.object_activity OWNER TO cortex_owner;
-
---
--- Name: TABLE object_activity; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON TABLE cortex.object_activity IS 'what an object did since the server''s counters started, read at an extract (the activity layer): a table''s reads and writes, a routine''s executions';
-
-
---
--- Name: COLUMN object_activity.id; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.object_activity.id IS 'a UUIDv7 made with its row';
-
-
---
--- Name: COLUMN object_activity.design; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.object_activity.design IS 'the design';
-
-
---
--- Name: COLUMN object_activity.read; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.object_activity.read IS 'the extract that read it';
-
-
---
--- Name: COLUMN object_activity.object; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.object_activity.object IS 'the object';
-
-
---
--- Name: COLUMN object_activity.reads; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.object_activity.reads IS 'rows or reads, as the server counts them, for a table; NULL otherwise';
-
-
---
--- Name: COLUMN object_activity.inserts; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.object_activity.inserts IS 'rows inserted, for a table';
-
-
---
--- Name: COLUMN object_activity.updates; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.object_activity.updates IS 'rows updated, for a table';
-
-
---
--- Name: COLUMN object_activity.deletes; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.object_activity.deletes IS 'rows deleted, for a table';
-
-
---
--- Name: COLUMN object_activity.executions; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.object_activity.executions IS 'times run, for a routine, a trigger or an event';
-
-
---
--- Name: COLUMN object_activity.since; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.object_activity.since IS 'since when the server counted: its start, or its last reset';
-
-
---
 -- Name: object_kinds; Type: TABLE; Schema: cortex; Owner: cortex_owner
 --
 
@@ -2840,91 +2571,6 @@ COMMENT ON COLUMN cortex.object_kinds.until IS 'the last version that has it; NU
 --
 
 COMMENT ON COLUMN cortex.object_kinds.details_plugin IS 'the plugin of its details table: its engine''s';
-
-
---
--- Name: object_sizes; Type: TABLE; Schema: cortex; Owner: cortex_owner
---
-
-CREATE TABLE cortex.object_sizes (
-    id uuid DEFAULT uuidv7() NOT NULL,
-    design uuid NOT NULL,
-    read uuid NOT NULL,
-    object uuid NOT NULL,
-    rows_estimate bigint,
-    data_bytes bigint,
-    index_bytes bigint,
-    as_of timestamp with time zone,
-    CONSTRAINT object_sizes_data_bytes_check CHECK ((data_bytes >= 0)),
-    CONSTRAINT object_sizes_id_check CHECK ((uuid_extract_version(id) = 7)),
-    CONSTRAINT object_sizes_index_bytes_check CHECK ((index_bytes >= 0)),
-    CONSTRAINT object_sizes_rows_estimate_check CHECK ((rows_estimate >= 0))
-);
-
-
-ALTER TABLE cortex.object_sizes OWNER TO cortex_owner;
-
---
--- Name: TABLE object_sizes; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON TABLE cortex.object_sizes IS 'an object''s size as the server estimated it at an extract (the size layer): rows and bytes, with the age of the estimate; never counted, never analysed';
-
-
---
--- Name: COLUMN object_sizes.id; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.object_sizes.id IS 'a UUIDv7 made with its row';
-
-
---
--- Name: COLUMN object_sizes.design; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.object_sizes.design IS 'the design';
-
-
---
--- Name: COLUMN object_sizes.read; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.object_sizes.read IS 'the extract that read it';
-
-
---
--- Name: COLUMN object_sizes.object; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.object_sizes.object IS 'the object (a table, a partitioned table)';
-
-
---
--- Name: COLUMN object_sizes.rows_estimate; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.object_sizes.rows_estimate IS 'its rows as the server estimates them; NULL where the server gives none';
-
-
---
--- Name: COLUMN object_sizes.data_bytes; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.object_sizes.data_bytes IS 'its data''s bytes as the server gives them';
-
-
---
--- Name: COLUMN object_sizes.index_bytes; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.object_sizes.index_bytes IS 'its indexes'' bytes as the server gives them';
-
-
---
--- Name: COLUMN object_sizes.as_of; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.object_sizes.as_of IS 'when the server last updated the estimate; NULL where it does not say';
 
 
 --
@@ -3253,178 +2899,6 @@ COMMENT ON COLUMN cortex.plugins.logged IS 'true when every change of its rows i
 
 
 --
--- Name: read_scope_kinds; Type: TABLE; Schema: cortex; Owner: cortex_owner
---
-
-CREATE TABLE cortex.read_scope_kinds (
-    id uuid DEFAULT uuidv7() NOT NULL,
-    scope uuid NOT NULL,
-    kind text NOT NULL,
-    CONSTRAINT read_scope_kinds_id_check CHECK ((uuid_extract_version(id) = 7))
-);
-
-
-ALTER TABLE cortex.read_scope_kinds OWNER TO cortex_owner;
-
---
--- Name: TABLE read_scope_kinds; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON TABLE cortex.read_scope_kinds IS 'the kinds a choice reads; none: every kind';
-
-
---
--- Name: COLUMN read_scope_kinds.id; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.read_scope_kinds.id IS 'a UUIDv7 made with its row';
-
-
---
--- Name: COLUMN read_scope_kinds.scope; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.read_scope_kinds.scope IS 'the choice';
-
-
---
--- Name: COLUMN read_scope_kinds.kind; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.read_scope_kinds.kind IS 'a kind, as cortex.object_kinds names it (mysql/table)';
-
-
---
--- Name: read_scope_objects; Type: TABLE; Schema: cortex; Owner: cortex_owner
---
-
-CREATE TABLE cortex.read_scope_objects (
-    id uuid DEFAULT uuidv7() NOT NULL,
-    scope uuid NOT NULL,
-    kind text,
-    namespace text,
-    name text,
-    pattern text,
-    CONSTRAINT read_scope_objects_check CHECK ((num_nonnulls(name, pattern) = 1)),
-    CONSTRAINT read_scope_objects_id_check CHECK ((uuid_extract_version(id) = 7)),
-    CONSTRAINT read_scope_objects_kind_check CHECK (((kind IS NOT NULL) = (name IS NOT NULL))),
-    CONSTRAINT read_scope_objects_name_check CHECK ((length(name) >= 1)),
-    CONSTRAINT read_scope_objects_namespace_check CHECK ((length(namespace) >= 1)),
-    CONSTRAINT read_scope_objects_pattern_check CHECK ((length(pattern) >= 1))
-);
-
-
-ALTER TABLE cortex.read_scope_objects OWNER TO cortex_owner;
-
---
--- Name: TABLE read_scope_objects; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON TABLE cortex.read_scope_objects IS 'the objects a choice reads, each by its name or a pattern; none: every object; a whole database is its namespace with the pattern %';
-
-
---
--- Name: COLUMN read_scope_objects.id; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.read_scope_objects.id IS 'a UUIDv7 made with its row';
-
-
---
--- Name: COLUMN read_scope_objects.scope; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.read_scope_objects.scope IS 'the choice';
-
-
---
--- Name: COLUMN read_scope_objects.kind; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.read_scope_objects.kind IS 'the kind of the object named, since a table and a procedure may share a name (mysql/table); NULL with a pattern, which matches every kind chosen';
-
-
---
--- Name: COLUMN read_scope_objects.namespace; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.read_scope_objects.namespace IS 'the database that holds it; NULL for an object of the server itself, which no database holds (an account, a role, a tablespace)';
-
-
---
--- Name: COLUMN read_scope_objects.name; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.read_scope_objects.name IS 'the object''s name, as the server holds it; exactly one of name and pattern';
-
-
---
--- Name: COLUMN read_scope_objects.pattern; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.read_scope_objects.pattern IS 'a LIKE pattern of names; exactly one of name and pattern';
-
-
---
--- Name: read_scopes; Type: TABLE; Schema: cortex; Owner: cortex_owner
---
-
-CREATE TABLE cortex.read_scopes (
-    id uuid DEFAULT uuidv7() NOT NULL,
-    connection uuid NOT NULL,
-    everything boolean NOT NULL,
-    made_at timestamp with time zone DEFAULT now() NOT NULL,
-    layers text[] DEFAULT '{definitions}'::text[] NOT NULL,
-    CONSTRAINT read_scopes_id_check CHECK ((uuid_extract_version(id) = 7)),
-    CONSTRAINT read_scopes_layers_check CHECK (((layers <@ ARRAY['definitions'::text, 'size'::text, 'activity'::text, 'snapshot'::text]) AND ('definitions'::text = ANY (layers))))
-);
-
-
-ALTER TABLE cortex.read_scopes OWNER TO cortex_owner;
-
---
--- Name: TABLE read_scopes; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON TABLE cortex.read_scopes IS 'a choice of what to read from a connection: everything, or the kinds and objects chosen; never changed, a new choice is a new row';
-
-
---
--- Name: COLUMN read_scopes.id; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.read_scopes.id IS 'a UUIDv7 made with its row';
-
-
---
--- Name: COLUMN read_scopes.connection; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.read_scopes.connection IS 'the connection it reads';
-
-
---
--- Name: COLUMN read_scopes.everything; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.read_scopes.everything IS 'true: every object the engine reads at the server''s version, with no kinds and no objects';
-
-
---
--- Name: COLUMN read_scopes.made_at; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.read_scopes.made_at IS 'when it was chosen';
-
-
---
--- Name: COLUMN read_scopes.layers; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.read_scopes.layers IS 'what the extract learns: definitions always; size (rows and bytes as the server estimates them), activity (reads and writes since the server started), snapshot (kept so the next extract can draw what grew)';
-
-
---
 -- Name: row_changes; Type: TABLE; Schema: cortex; Owner: cortex_owner
 --
 
@@ -3507,590 +2981,6 @@ COMMENT ON COLUMN cortex.row_changes.before IS 'the row before, every column; NU
 --
 
 COMMENT ON COLUMN cortex.row_changes.after IS 'the row after, every column; NULL for a delete';
-
-
---
--- Name: source_read_counts; Type: TABLE; Schema: cortex; Owner: cortex_owner
---
-
-CREATE TABLE cortex.source_read_counts (
-    id uuid DEFAULT uuidv7() NOT NULL,
-    design uuid NOT NULL,
-    step uuid NOT NULL,
-    "position" integer NOT NULL,
-    label text NOT NULL,
-    value integer NOT NULL,
-    CONSTRAINT source_read_counts_id_check CHECK ((uuid_extract_version(id) = 7)),
-    CONSTRAINT source_read_counts_label_check CHECK ((length(label) >= 1)),
-    CONSTRAINT source_read_counts_position_check CHECK (("position" >= 1)),
-    CONSTRAINT source_read_counts_value_check CHECK ((value >= 0))
-);
-
-
-ALTER TABLE cortex.source_read_counts OWNER TO cortex_owner;
-
---
--- Name: TABLE source_read_counts; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON TABLE cortex.source_read_counts IS 'what a step of a read gathered, counted (tables, views, foreign keys)';
-
-
---
--- Name: COLUMN source_read_counts.id; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.source_read_counts.id IS 'a UUIDv7 made with its row';
-
-
---
--- Name: COLUMN source_read_counts.design; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.source_read_counts.design IS 'the design';
-
-
---
--- Name: COLUMN source_read_counts.step; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.source_read_counts.step IS 'the step';
-
-
---
--- Name: COLUMN source_read_counts."position"; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.source_read_counts."position" IS 'its place among the step''s counts';
-
-
---
--- Name: COLUMN source_read_counts.label; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.source_read_counts.label IS 'what is counted, in words (tables)';
-
-
---
--- Name: COLUMN source_read_counts.value; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.source_read_counts.value IS 'how many';
-
-
---
--- Name: source_read_statements; Type: TABLE; Schema: cortex; Owner: cortex_owner
---
-
-CREATE TABLE cortex.source_read_statements (
-    id uuid DEFAULT uuidv7() NOT NULL,
-    design uuid NOT NULL,
-    read uuid NOT NULL,
-    step uuid NOT NULL,
-    "position" integer NOT NULL,
-    statement text NOT NULL,
-    outcome text NOT NULL,
-    rows_returned bigint,
-    errno integer,
-    sqlstate text,
-    message text,
-    sent_at timestamp with time zone DEFAULT now() NOT NULL,
-    answered_at timestamp with time zone,
-    CONSTRAINT source_read_statements_check CHECK (((outcome = 'refused'::text) = ((errno IS NOT NULL) AND (message IS NOT NULL)))),
-    CONSTRAINT source_read_statements_errno_check CHECK (((errno IS NULL) = (sqlstate IS NULL))),
-    CONSTRAINT source_read_statements_id_check CHECK ((uuid_extract_version(id) = 7)),
-    CONSTRAINT source_read_statements_message_check CHECK ((length(message) >= 1)),
-    CONSTRAINT source_read_statements_outcome_check CHECK ((outcome = ANY (ARRAY['answered'::text, 'refused'::text, 'lost'::text]))),
-    CONSTRAINT source_read_statements_outcome_check2 CHECK (((outcome <> 'answered'::text) OR (rows_returned IS NOT NULL))),
-    CONSTRAINT source_read_statements_position_check CHECK (("position" >= 1)),
-    CONSTRAINT source_read_statements_rows_returned_check CHECK ((rows_returned >= 0)),
-    CONSTRAINT source_read_statements_sqlstate_check CHECK ((sqlstate ~ '^[0-9A-Z]{5}$'::text)),
-    CONSTRAINT source_read_statements_statement_check CHECK ((length(statement) >= 1))
-);
-
-
-ALTER TABLE cortex.source_read_statements OWNER TO cortex_owner;
-
---
--- Name: TABLE source_read_statements; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON TABLE cortex.source_read_statements IS 'every statement an extract sends, in order, exactly as sent, with the server''s answer: the rows it returned, or its refusal in the server''s own words, or the connection lost; what the extract screen''s terminal types';
-
-
---
--- Name: COLUMN source_read_statements.id; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.source_read_statements.id IS 'a UUIDv7 made with its row';
-
-
---
--- Name: COLUMN source_read_statements.design; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.source_read_statements.design IS 'the design the extract fills';
-
-
---
--- Name: COLUMN source_read_statements.read; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.source_read_statements.read IS 'the extract';
-
-
---
--- Name: COLUMN source_read_statements.step; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.source_read_statements.step IS 'the step it was sent in';
-
-
---
--- Name: COLUMN source_read_statements."position"; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.source_read_statements."position" IS 'its place among the extract''s statements: 1 first';
-
-
---
--- Name: COLUMN source_read_statements.statement; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.source_read_statements.statement IS 'the statement, exactly as sent';
-
-
---
--- Name: COLUMN source_read_statements.outcome; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.source_read_statements.outcome IS 'answered; refused, with the server''s error; lost: the connection dropped';
-
-
---
--- Name: COLUMN source_read_statements.rows_returned; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.source_read_statements.rows_returned IS 'how many rows it returned, when answered';
-
-
---
--- Name: COLUMN source_read_statements.errno; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.source_read_statements.errno IS 'the server''s error number when refused or lost';
-
-
---
--- Name: COLUMN source_read_statements.sqlstate; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.source_read_statements.sqlstate IS 'its SQLSTATE';
-
-
---
--- Name: COLUMN source_read_statements.message; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.source_read_statements.message IS 'the server''s message, exactly as it gave it';
-
-
---
--- Name: COLUMN source_read_statements.sent_at; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.source_read_statements.sent_at IS 'when it was sent';
-
-
---
--- Name: COLUMN source_read_statements.answered_at; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.source_read_statements.answered_at IS 'when the answer came; NULL while it runs';
-
-
---
--- Name: source_read_steps; Type: TABLE; Schema: cortex; Owner: cortex_owner
---
-
-CREATE TABLE cortex.source_read_steps (
-    id uuid DEFAULT uuidv7() NOT NULL,
-    design uuid NOT NULL,
-    read uuid NOT NULL,
-    "position" integer NOT NULL,
-    step text NOT NULL,
-    name text NOT NULL,
-    state text DEFAULT 'running'::text NOT NULL,
-    why text,
-    statements integer DEFAULT 0 NOT NULL,
-    last_statement text,
-    started_at timestamp with time zone DEFAULT now() NOT NULL,
-    ended_at timestamp with time zone,
-    CONSTRAINT source_read_steps_check CHECK (((state = 'running'::text) = (ended_at IS NULL))),
-    CONSTRAINT source_read_steps_id_check CHECK ((uuid_extract_version(id) = 7)),
-    CONSTRAINT source_read_steps_name_check CHECK ((length(name) >= 1)),
-    CONSTRAINT source_read_steps_position_check CHECK (("position" >= 1)),
-    CONSTRAINT source_read_steps_state_check CHECK ((state = ANY (ARRAY['running'::text, 'done'::text, 'skipped'::text, 'failed'::text]))),
-    CONSTRAINT source_read_steps_statements_check CHECK ((statements >= 0)),
-    CONSTRAINT source_read_steps_step_check CHECK ((step ~ '^[a-z][a-z0-9_]*$'::text))
-);
-
-
-ALTER TABLE cortex.source_read_steps OWNER TO cortex_owner;
-
---
--- Name: TABLE source_read_steps; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON TABLE cortex.source_read_steps IS 'the steps of a read, as its engine declares them, each as it went';
-
-
---
--- Name: COLUMN source_read_steps.id; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.source_read_steps.id IS 'a UUIDv7 made with its row';
-
-
---
--- Name: COLUMN source_read_steps.design; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.source_read_steps.design IS 'the design';
-
-
---
--- Name: COLUMN source_read_steps.read; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.source_read_steps.read IS 'the read';
-
-
---
--- Name: COLUMN source_read_steps."position"; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.source_read_steps."position" IS 'its place in the read: 1 first';
-
-
---
--- Name: COLUMN source_read_steps.step; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.source_read_steps.step IS 'the engine''s id for the step';
-
-
---
--- Name: COLUMN source_read_steps.name; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.source_read_steps.name IS 'the step, in words people understand';
-
-
---
--- Name: COLUMN source_read_steps.state; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.source_read_steps.state IS 'running, done, skipped, or failed';
-
-
---
--- Name: COLUMN source_read_steps.why; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.source_read_steps.why IS 'why it was skipped or failed, in words; NULL otherwise';
-
-
---
--- Name: COLUMN source_read_steps.statements; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.source_read_steps.statements IS 'how many statements it sent the source';
-
-
---
--- Name: COLUMN source_read_steps.last_statement; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.source_read_steps.last_statement IS 'the newest statement it sent, as sent';
-
-
---
--- Name: COLUMN source_read_steps.started_at; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.source_read_steps.started_at IS 'when it began';
-
-
---
--- Name: COLUMN source_read_steps.ended_at; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.source_read_steps.ended_at IS 'when it ended; NULL while it runs';
-
-
---
--- Name: source_reads; Type: TABLE; Schema: cortex; Owner: cortex_owner
---
-
-CREATE TABLE cortex.source_reads (
-    id uuid DEFAULT uuidv7() NOT NULL,
-    design uuid NOT NULL,
-    connection uuid,
-    scope uuid,
-    turn uuid,
-    started_at timestamp with time zone DEFAULT now() NOT NULL,
-    ended_at timestamp with time zone,
-    outcome text DEFAULT 'running'::text NOT NULL,
-    source_version text,
-    flavor text,
-    source_identity text,
-    account text,
-    connections integer NOT NULL,
-    objects integer,
-    statements integer,
-    error text,
-    CONSTRAINT source_reads_check CHECK (((outcome = 'running'::text) = (ended_at IS NULL))),
-    CONSTRAINT source_reads_connections_check CHECK ((connections >= 1)),
-    CONSTRAINT source_reads_id_check CHECK ((uuid_extract_version(id) = 7)),
-    CONSTRAINT source_reads_objects_check CHECK ((objects >= 0)),
-    CONSTRAINT source_reads_outcome_check CHECK ((outcome = ANY (ARRAY['running'::text, 'stored'::text, 'failed'::text]))),
-    CONSTRAINT source_reads_outcome_check2 CHECK (((outcome <> 'stored'::text) OR (turn IS NOT NULL))),
-    CONSTRAINT source_reads_statements_check CHECK ((statements >= 0))
-);
-
-
-ALTER TABLE cortex.source_reads OWNER TO cortex_owner;
-
---
--- Name: TABLE source_reads; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON TABLE cortex.source_reads IS 'every read of a source into a design, as it runs and once it ended: what the source gave and how it went; never logged, so it outlives its connection and its import turn''s undo';
-
-
---
--- Name: COLUMN source_reads.id; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.source_reads.id IS 'a UUIDv7 made with its row';
-
-
---
--- Name: COLUMN source_reads.design; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.source_reads.design IS 'the design it reads into';
-
-
---
--- Name: COLUMN source_reads.connection; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.source_reads.connection IS 'the connection it read; NULL once that connection is removed, the read kept';
-
-
---
--- Name: COLUMN source_reads.scope; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.source_reads.scope IS 'what it was asked to read; NULL once its connection is removed';
-
-
---
--- Name: COLUMN source_reads.turn; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.source_reads.turn IS 'its import turn: NULL from the moment it claims its connection until the turn opens, never NULL once stored';
-
-
---
--- Name: COLUMN source_reads.started_at; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.source_reads.started_at IS 'when it began';
-
-
---
--- Name: COLUMN source_reads.ended_at; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.source_reads.ended_at IS 'when it ended; NULL while it runs';
-
-
---
--- Name: COLUMN source_reads.outcome; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.source_reads.outcome IS 'running, stored, or failed';
-
-
---
--- Name: COLUMN source_reads.source_version; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.source_reads.source_version IS 'the version the source gave, as it gave it';
-
-
---
--- Name: COLUMN source_reads.flavor; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.source_reads.flavor IS 'the flavor the engine found it to be';
-
-
---
--- Name: COLUMN source_reads.source_identity; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.source_reads.source_identity IS 'the source''s own identity as it gives it (MySQL: @@server_uuid), so two reads of one system are known as one; NULL for a source that gives none';
-
-
---
--- Name: COLUMN source_reads.account; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.source_reads.account IS 'the account it read as, as the source named it';
-
-
---
--- Name: COLUMN source_reads.connections; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.source_reads.connections IS 'how many connections to the source it held at once';
-
-
---
--- Name: COLUMN source_reads.objects; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.source_reads.objects IS 'how many objects it stored';
-
-
---
--- Name: COLUMN source_reads.statements; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.source_reads.statements IS 'how many statements it sent the source';
-
-
---
--- Name: COLUMN source_reads.error; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.source_reads.error IS 'where and why it failed, in words, never a secret; NULL unless it failed';
-
-
---
--- Name: statement_digests; Type: TABLE; Schema: cortex; Owner: cortex_owner
---
-
-CREATE TABLE cortex.statement_digests (
-    id uuid DEFAULT uuidv7() NOT NULL,
-    design uuid NOT NULL,
-    read uuid NOT NULL,
-    object uuid,
-    digest text NOT NULL,
-    statement text NOT NULL,
-    executions bigint NOT NULL,
-    rows_examined bigint,
-    rows_returned bigint,
-    total_time_us bigint,
-    since timestamp with time zone,
-    CONSTRAINT statement_digests_digest_check CHECK ((length(digest) >= 1)),
-    CONSTRAINT statement_digests_executions_check CHECK ((executions >= 0)),
-    CONSTRAINT statement_digests_id_check CHECK ((uuid_extract_version(id) = 7)),
-    CONSTRAINT statement_digests_rows_examined_check CHECK ((rows_examined >= 0)),
-    CONSTRAINT statement_digests_rows_returned_check CHECK ((rows_returned >= 0)),
-    CONSTRAINT statement_digests_statement_check CHECK ((length(statement) >= 1)),
-    CONSTRAINT statement_digests_total_time_us_check CHECK ((total_time_us >= 0))
-);
-
-
-ALTER TABLE cortex.statement_digests OWNER TO cortex_owner;
-
---
--- Name: TABLE statement_digests; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON TABLE cortex.statement_digests IS 'a statement shape the server counted since its counters started, read at an extract (the activity layer), with the routine that ran it where the server says: how often, rows examined against rows returned, the time it took';
-
-
---
--- Name: COLUMN statement_digests.id; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.statement_digests.id IS 'a UUIDv7 made with its row';
-
-
---
--- Name: COLUMN statement_digests.design; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.statement_digests.design IS 'the design';
-
-
---
--- Name: COLUMN statement_digests.read; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.statement_digests.read IS 'the extract that read it';
-
-
---
--- Name: COLUMN statement_digests.object; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.statement_digests.object IS 'the routine, trigger or event that ran it; NULL when the server does not say';
-
-
---
--- Name: COLUMN statement_digests.digest; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.statement_digests.digest IS 'the server''s digest of the statement (MySQL''s DIGEST, PostgreSQL''s queryid)';
-
-
---
--- Name: COLUMN statement_digests.statement; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.statement_digests.statement IS 'the statement''s shape, as the server gives it';
-
-
---
--- Name: COLUMN statement_digests.executions; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.statement_digests.executions IS 'times run';
-
-
---
--- Name: COLUMN statement_digests.rows_examined; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.statement_digests.rows_examined IS 'rows examined in all, where the server counts them';
-
-
---
--- Name: COLUMN statement_digests.rows_returned; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.statement_digests.rows_returned IS 'rows returned in all';
-
-
---
--- Name: COLUMN statement_digests.total_time_us; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.statement_digests.total_time_us IS 'time taken in all, in microseconds';
-
-
---
--- Name: COLUMN statement_digests.since; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.statement_digests.since IS 'since when the server counted';
 
 
 --
@@ -4229,114 +3119,6 @@ COMMENT ON COLUMN cortex.turns.ended_at IS 'when it ended; NULL while open';
 --
 
 COMMENT ON COLUMN cortex.turns.lease_until IS 'while open, until when its holder holds it: set when it opens and pushed forward by its holder, by the database''s clock; past it the turn is stale and the next opener ends it (decision turn-lease)';
-
-
---
--- Name: workspace_connections; Type: TABLE; Schema: cortex; Owner: cortex_owner
---
-
-CREATE TABLE cortex.workspace_connections (
-    id uuid DEFAULT uuidv7() NOT NULL,
-    name text NOT NULL,
-    engine text NOT NULL,
-    comment text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT workspace_connections_id_check CHECK ((uuid_extract_version(id) = 7)),
-    CONSTRAINT workspace_connections_name_check CHECK (((length(name) >= 1) AND (length(name) <= 100)))
-);
-
-
-ALTER TABLE cortex.workspace_connections OWNER TO cortex_owner;
-
---
--- Name: TABLE workspace_connections; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON TABLE cortex.workspace_connections IS 'every connection of the workspace to a source, never a design''s: that it exists and its engine; where the source is and how it signs in are the engine''s, a row of its own table with the same id';
-
-
---
--- Name: COLUMN workspace_connections.id; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.workspace_connections.id IS 'a UUIDv7 made with its row: how everything names the connection, the engine''s row among them';
-
-
---
--- Name: COLUMN workspace_connections.name; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.workspace_connections.name IS 'as people call it (shop on the laptop); unique in the workspace';
-
-
---
--- Name: COLUMN workspace_connections.engine; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.workspace_connections.engine IS 'the engine the person picked, whose plugin owns everything else of the connection (mysql)';
-
-
---
--- Name: COLUMN workspace_connections.comment; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.workspace_connections.comment IS 'what it is for, in a sentence or two';
-
-
---
--- Name: COLUMN workspace_connections.created_at; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.workspace_connections.created_at IS 'when it was made';
-
-
---
--- Name: workspace_design_connections; Type: TABLE; Schema: cortex; Owner: cortex_owner
---
-
-CREATE TABLE cortex.workspace_design_connections (
-    design uuid NOT NULL,
-    connection uuid NOT NULL,
-    scope uuid NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL
-);
-
-
-ALTER TABLE cortex.workspace_design_connections OWNER TO cortex_owner;
-
---
--- Name: TABLE workspace_design_connections; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON TABLE cortex.workspace_design_connections IS 'the connection a design is read from and its newest choice, so a later read asks the same';
-
-
---
--- Name: COLUMN workspace_design_connections.design; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.workspace_design_connections.design IS 'the design';
-
-
---
--- Name: COLUMN workspace_design_connections.connection; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.workspace_design_connections.connection IS 'the connection it is read from';
-
-
---
--- Name: COLUMN workspace_design_connections.scope; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.workspace_design_connections.scope IS 'its newest choice of what to read';
-
-
---
--- Name: COLUMN workspace_design_connections.updated_at; Type: COMMENT; Schema: cortex; Owner: cortex_owner
---
-
-COMMENT ON COLUMN cortex.workspace_design_connections.updated_at IS 'when it was last set';
 
 
 --
@@ -4796,14 +3578,14 @@ ALTER TABLE engine_mysql.connections OWNER TO engine_mysql_owner;
 -- Name: TABLE connections; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-COMMENT ON TABLE engine_mysql.connections IS 'MySQL''s connection to a server (MySQL, Percona Server, RDS, Aurora, Cloud SQL): where it is and how this app signs in, never a secret; the rest of the connection is cortex.workspace_connections'' row with the same id';
+COMMENT ON TABLE engine_mysql.connections IS 'MySQL''s connection to a server (MySQL, Percona Server, RDS, Aurora, Cloud SQL): where it is and how this app signs in, never a secret; the rest of the connection is workspace.connections'' row with the same id';
 
 
 --
 -- Name: COLUMN connections.id; Type: COMMENT; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-COMMENT ON COLUMN engine_mysql.connections.id IS 'the connection: its cortex.workspace_connections row''s id, removed with it';
+COMMENT ON COLUMN engine_mysql.connections.id IS 'the connection: its workspace.connections row''s id, removed with it';
 
 
 --
@@ -13463,6 +12245,1596 @@ COMMENT ON COLUMN knowledge.verifications.checked_at IS 'when';
 
 
 --
+-- Name: capture_items; Type: TABLE; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE TABLE sonar.capture_items (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    capture uuid NOT NULL,
+    "position" integer NOT NULL,
+    step text NOT NULL,
+    source text NOT NULL,
+    statement text NOT NULL,
+    namespace text,
+    object_name text,
+    state text DEFAULT 'planned'::text NOT NULL,
+    tries integer DEFAULT 0 NOT NULL,
+    rows_returned bigint,
+    errno integer,
+    sqlstate text,
+    message text,
+    read_at timestamp with time zone,
+    CONSTRAINT capture_items_check CHECK (((state = 'done'::text) = (rows_returned IS NOT NULL))),
+    CONSTRAINT capture_items_check1 CHECK (((state = 'refused'::text) = ((errno IS NOT NULL) AND (message IS NOT NULL)))),
+    CONSTRAINT capture_items_check2 CHECK (((state = ANY (ARRAY['planned'::text, 'skipped'::text])) = (read_at IS NULL))),
+    CONSTRAINT capture_items_check3 CHECK (((errno IS NULL) = (sqlstate IS NULL))),
+    CONSTRAINT capture_items_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT capture_items_message_check CHECK ((length(message) >= 1)),
+    CONSTRAINT capture_items_namespace_check CHECK ((length(namespace) >= 1)),
+    CONSTRAINT capture_items_object_name_check CHECK ((length(object_name) >= 1)),
+    CONSTRAINT capture_items_position_check CHECK (("position" >= 1)),
+    CONSTRAINT capture_items_rows_returned_check CHECK ((rows_returned >= 0)),
+    CONSTRAINT capture_items_source_check CHECK ((length(source) >= 1)),
+    CONSTRAINT capture_items_sqlstate_check CHECK ((sqlstate ~ '^[0-9A-Z]{5}$'::text)),
+    CONSTRAINT capture_items_state_check CHECK ((state = ANY (ARRAY['planned'::text, 'done'::text, 'gone'::text, 'refused'::text, 'skipped'::text]))),
+    CONSTRAINT capture_items_statement_check CHECK ((length(statement) >= 1)),
+    CONSTRAINT capture_items_step_check CHECK ((step ~ '^[a-z][a-z0-9_]*$'::text)),
+    CONSTRAINT capture_items_tries_check CHECK ((tries >= 0))
+);
+
+
+ALTER TABLE sonar.capture_items OWNER TO sonar_owner;
+
+--
+-- Name: TABLE capture_items; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON TABLE sonar.capture_items IS 'the plan of a capture, an item a row: a catalog batch or one SHOW CREATE, in the order it is read, and how it ended; an item done is not read again when a stopped capture goes on (docs/reading_a_source.xml)';
+
+
+--
+-- Name: COLUMN capture_items.id; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.capture_items.id IS 'a UUIDv7 made with its row';
+
+
+--
+-- Name: COLUMN capture_items.capture; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.capture_items.capture IS 'the capture';
+
+
+--
+-- Name: COLUMN capture_items."position"; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.capture_items."position" IS 'its place in the plan: 1 first';
+
+
+--
+-- Name: COLUMN capture_items.step; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.capture_items.step IS 'the step it belongs to, as its engine declares it in sonar.steps (tables, views_routines)';
+
+
+--
+-- Name: COLUMN capture_items.source; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.capture_items.source IS 'what it asks, in the engine''s names (information_schema.COLUMNS, SHOW CREATE VIEW)';
+
+
+--
+-- Name: COLUMN capture_items.statement; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.capture_items.statement IS 'the statement, exactly as it is sent';
+
+
+--
+-- Name: COLUMN capture_items.namespace; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.capture_items.namespace IS 'the database it reads, as the source names it; NULL for the server''s own';
+
+
+--
+-- Name: COLUMN capture_items.object_name; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.capture_items.object_name IS 'the one object it reads, by its name as the source gives it (a SHOW CREATE''s); NULL for a batch';
+
+
+--
+-- Name: COLUMN capture_items.state; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.capture_items.state IS 'planned; done; gone (its object was dropped before it was read); refused (the source''s error below); skipped (left out by the person, or after the capture stopped)';
+
+
+--
+-- Name: COLUMN capture_items.tries; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.capture_items.tries IS 'how many times it was sent';
+
+
+--
+-- Name: COLUMN capture_items.rows_returned; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.capture_items.rows_returned IS 'how many rows it returned, when done';
+
+
+--
+-- Name: COLUMN capture_items.errno; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.capture_items.errno IS 'the source''s error number, when refused';
+
+
+--
+-- Name: COLUMN capture_items.sqlstate; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.capture_items.sqlstate IS 'its SQLSTATE';
+
+
+--
+-- Name: COLUMN capture_items.message; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.capture_items.message IS 'the source''s message, exactly as it gave it';
+
+
+--
+-- Name: COLUMN capture_items.read_at; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.capture_items.read_at IS 'when its answer came: the moment this part of the source was read';
+
+
+--
+-- Name: capture_kinds; Type: TABLE; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE TABLE sonar.capture_kinds (
+    id text NOT NULL,
+    name text NOT NULL,
+    meaning text NOT NULL,
+    "position" numeric NOT NULL,
+    CONSTRAINT capture_kinds_id_check CHECK ((id ~ '^[a-z][a-z0-9_]*$'::text)),
+    CONSTRAINT capture_kinds_meaning_check CHECK ((length(meaning) >= 1)),
+    CONSTRAINT capture_kinds_name_check CHECK ((length(name) >= 1)),
+    CONSTRAINT capture_kinds_position_check CHECK (("position" > (0)::numeric))
+);
+
+
+ALTER TABLE sonar.capture_kinds OWNER TO sonar_owner;
+
+--
+-- Name: TABLE capture_kinds; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON TABLE sonar.capture_kinds IS 'the kinds of capture Sonar makes, each a read of its own; a new kind is a row (docs/reading_a_source.xml)';
+
+
+--
+-- Name: COLUMN capture_kinds.id; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.capture_kinds.id IS 'its id (schema, statistics)';
+
+
+--
+-- Name: COLUMN capture_kinds.name; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.capture_kinds.name IS 'as people say it';
+
+
+--
+-- Name: COLUMN capture_kinds.meaning; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.capture_kinds.meaning IS 'what it reads, in words';
+
+
+--
+-- Name: COLUMN capture_kinds."position"; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.capture_kinds."position" IS 'its place in the list: lowest first';
+
+
+--
+-- Name: capture_rows; Type: TABLE; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE TABLE sonar.capture_rows (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    capture uuid NOT NULL,
+    item uuid NOT NULL,
+    "position" integer NOT NULL,
+    namespace text,
+    object_name text,
+    part text,
+    "row" jsonb NOT NULL,
+    CONSTRAINT capture_rows_check CHECK (((part IS NULL) OR (object_name IS NOT NULL))),
+    CONSTRAINT capture_rows_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT capture_rows_namespace_check CHECK ((length(namespace) >= 1)),
+    CONSTRAINT capture_rows_object_name_check CHECK ((length(object_name) >= 1)),
+    CONSTRAINT capture_rows_part_check CHECK ((length(part) >= 1)),
+    CONSTRAINT capture_rows_position_check CHECK (("position" >= 1)),
+    CONSTRAINT capture_rows_row_check CHECK ((jsonb_typeof("row") = 'object'::text))
+)
+PARTITION BY LIST (capture);
+
+
+ALTER TABLE sonar.capture_rows OWNER TO sonar_owner;
+
+--
+-- Name: TABLE capture_rows; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON TABLE sonar.capture_rows IS 'what the source answered, a row of its answer a row here: the server''s row exactly as it came (jsonb: its columns differ between versions and engines), with what it is of, typed, to find it; the evidence a schema is populated from, never the model the app reads. Partitioned by capture: each capture''s rows are a table of their own, this table the one over them all; its keys hold the capture, as a partitioned table''s must (docs/reading_a_source.xml)';
+
+
+--
+-- Name: COLUMN capture_rows.id; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.capture_rows.id IS 'a UUIDv7 made with its row';
+
+
+--
+-- Name: COLUMN capture_rows.capture; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.capture_rows.capture IS 'the capture: its partition';
+
+
+--
+-- Name: COLUMN capture_rows.item; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.capture_rows.item IS 'the item whose answer it is';
+
+
+--
+-- Name: COLUMN capture_rows."position"; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.capture_rows."position" IS 'its place in the item''s answer: 1 first';
+
+
+--
+-- Name: COLUMN capture_rows.namespace; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.capture_rows.namespace IS 'the database it is of, as the source names it; NULL for the server''s own';
+
+
+--
+-- Name: COLUMN capture_rows.object_name; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.capture_rows.object_name IS 'the object it is of (a table, a view, a routine), by its name as the source gives it; NULL for a database''s own row';
+
+
+--
+-- Name: COLUMN capture_rows.part; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.capture_rows.part IS 'the part of the object it is of (a column, an index, a key, a partition); NULL for the object''s own row';
+
+
+--
+-- Name: COLUMN capture_rows."row"; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.capture_rows."row" IS 'the row, exactly as the source returned it: each column by the name the source gave it, its value as the source wrote it (text, number or null)';
+
+
+--
+-- Name: captures; Type: TABLE; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE TABLE sonar.captures (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    workspace uuid NOT NULL,
+    kind text NOT NULL,
+    engine text NOT NULL,
+    source text NOT NULL,
+    connection uuid,
+    dump_name text,
+    dump_sha256 text,
+    source_version text,
+    flavor text,
+    source_identity text,
+    account text,
+    state text DEFAULT 'probing'::text NOT NULL,
+    why text,
+    started_at timestamp with time zone DEFAULT now() NOT NULL,
+    ended_at timestamp with time zone,
+    sharing text DEFAULT 'private'::text NOT NULL,
+    design uuid,
+    CONSTRAINT captures_check CHECK ((((source = 'dump'::text) = (dump_name IS NOT NULL)) AND ((dump_name IS NULL) = (dump_sha256 IS NULL)))),
+    CONSTRAINT captures_check1 CHECK (((source = 'connection'::text) OR (connection IS NULL))),
+    CONSTRAINT captures_check2 CHECK (((state = ANY (ARRAY['probing'::text, 'listed'::text, 'reading'::text, 'paused'::text])) = (ended_at IS NULL))),
+    CONSTRAINT captures_check3 CHECK (((state = ANY (ARRAY['paused'::text, 'failed'::text, 'cancelled'::text])) = (why IS NOT NULL))),
+    CONSTRAINT captures_check4 CHECK (((design IS NULL) OR (state = 'captured'::text))),
+    CONSTRAINT captures_dump_name_check CHECK ((length(dump_name) >= 1)),
+    CONSTRAINT captures_dump_sha256_check CHECK ((dump_sha256 ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT captures_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT captures_sharing_check CHECK ((sharing = ANY (ARRAY['private'::text, 'shared'::text, 'global'::text]))),
+    CONSTRAINT captures_source_check CHECK ((source = ANY (ARRAY['connection'::text, 'dump'::text]))),
+    CONSTRAINT captures_state_check CHECK ((state = ANY (ARRAY['probing'::text, 'listed'::text, 'reading'::text, 'paused'::text, 'captured'::text, 'failed'::text, 'cancelled'::text]))),
+    CONSTRAINT captures_why_check CHECK ((length(why) >= 1))
+);
+
+
+ALTER TABLE sonar.captures OWNER TO sonar_owner;
+
+--
+-- Name: TABLE captures; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON TABLE sonar.captures IS 'one capture Sonar made: a read of a source, from a saved connection or a dump, of one kind; what the source answered is its rows (sonar.capture_rows, a table of its own), the plan it followed its items, the settings it ran with rows of sonar.workspace_settings; a workspace''s, shared as it says (docs/reading_a_source.xml)';
+
+
+--
+-- Name: COLUMN captures.id; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.captures.id IS 'a UUIDv7 made with its row';
+
+
+--
+-- Name: COLUMN captures.workspace; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.captures.workspace IS 'the workspace it belongs to';
+
+
+--
+-- Name: COLUMN captures.kind; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.captures.kind IS 'what it reads, as sonar.capture_kinds declares it';
+
+
+--
+-- Name: COLUMN captures.engine; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.captures.engine IS 'the engine that read it';
+
+
+--
+-- Name: COLUMN captures.source; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.captures.source IS 'connection: read from a server through a saved connection; dump: a dump file replayed into a throwaway server of its version, then read';
+
+
+--
+-- Name: COLUMN captures.connection; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.captures.connection IS 'the connection it was read through; NULL for a dump, or once the connection is removed (the capture is kept)';
+
+
+--
+-- Name: COLUMN captures.dump_name; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.captures.dump_name IS 'the dump file''s name, a dump''s';
+
+
+--
+-- Name: COLUMN captures.dump_sha256; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.captures.dump_sha256 IS 'the dump file''s SHA-256, so the same file is known again';
+
+
+--
+-- Name: COLUMN captures.source_version; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.captures.source_version IS 'the version the source gave, as it gave it';
+
+
+--
+-- Name: COLUMN captures.flavor; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.captures.flavor IS 'the flavour the engine found it to be';
+
+
+--
+-- Name: COLUMN captures.source_identity; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.captures.source_identity IS 'the source''s own identity as it gives it (MySQL: @@server_uuid); NULL for a source that gives none';
+
+
+--
+-- Name: COLUMN captures.account; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.captures.account IS 'the account it read as, as the source named it; never a secret';
+
+
+--
+-- Name: COLUMN captures.state; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.captures.state IS 'probing, listed (its plan made, nothing read), reading, paused, captured, failed, cancelled';
+
+
+--
+-- Name: COLUMN captures.why; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.captures.why IS 'why it paused, failed or was cancelled, in words; never a secret';
+
+
+--
+-- Name: COLUMN captures.started_at; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.captures.started_at IS 'when it began';
+
+
+--
+-- Name: COLUMN captures.ended_at; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.captures.ended_at IS 'when it ended; NULL while it runs or is paused';
+
+
+--
+-- Name: COLUMN captures.sharing; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.captures.sharing IS 'private: its workspace''s; shared: workspaces it is shared with; global: every workspace (shared and global come with workspaces of their own)';
+
+
+--
+-- Name: COLUMN captures.design; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.captures.design IS 'the schema populated from it; NULL until one is, or once that schema is deleted';
+
+
+--
+-- Name: index_activity; Type: TABLE; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE TABLE sonar.index_activity (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    design uuid NOT NULL,
+    capture uuid NOT NULL,
+    index uuid NOT NULL,
+    reads bigint NOT NULL,
+    since timestamp with time zone,
+    CONSTRAINT index_activity_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT index_activity_reads_check CHECK ((reads >= 0))
+)
+PARTITION BY LIST (capture);
+
+
+ALTER TABLE sonar.index_activity OWNER TO sonar_owner;
+
+--
+-- Name: TABLE index_activity; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON TABLE sonar.index_activity IS 'how often an index was read since the server''s counters started, read by a statistics capture (its table its own, compared over time): an index not read is a candidate to look at, never to drop on that alone';
+
+
+--
+-- Name: COLUMN index_activity.id; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.index_activity.id IS 'a UUIDv7 made with its row';
+
+
+--
+-- Name: COLUMN index_activity.design; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.index_activity.design IS 'the design the index is of';
+
+
+--
+-- Name: COLUMN index_activity.capture; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.index_activity.capture IS 'the statistics capture that read it: its partition';
+
+
+--
+-- Name: COLUMN index_activity.index; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.index_activity.index IS 'the index';
+
+
+--
+-- Name: COLUMN index_activity.reads; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.index_activity.reads IS 'how many times it was read';
+
+
+--
+-- Name: COLUMN index_activity.since; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.index_activity.since IS 'since when the server counted';
+
+
+--
+-- Name: object_activity; Type: TABLE; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE TABLE sonar.object_activity (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    design uuid NOT NULL,
+    capture uuid NOT NULL,
+    object uuid NOT NULL,
+    reads bigint,
+    inserts bigint,
+    updates bigint,
+    deletes bigint,
+    executions bigint,
+    since timestamp with time zone,
+    CONSTRAINT object_activity_deletes_check CHECK ((deletes >= 0)),
+    CONSTRAINT object_activity_executions_check CHECK ((executions >= 0)),
+    CONSTRAINT object_activity_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT object_activity_inserts_check CHECK ((inserts >= 0)),
+    CONSTRAINT object_activity_reads_check CHECK ((reads >= 0)),
+    CONSTRAINT object_activity_updates_check CHECK ((updates >= 0))
+)
+PARTITION BY LIST (capture);
+
+
+ALTER TABLE sonar.object_activity OWNER TO sonar_owner;
+
+--
+-- Name: TABLE object_activity; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON TABLE sonar.object_activity IS 'what an object did since the server''s counters started, read by a statistics capture (its table its own, compared over time): a table''s reads and writes, a routine''s executions';
+
+
+--
+-- Name: COLUMN object_activity.id; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.object_activity.id IS 'a UUIDv7 made with its row';
+
+
+--
+-- Name: COLUMN object_activity.design; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.object_activity.design IS 'the design the object is of';
+
+
+--
+-- Name: COLUMN object_activity.capture; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.object_activity.capture IS 'the statistics capture that read it: its partition';
+
+
+--
+-- Name: COLUMN object_activity.object; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.object_activity.object IS 'the object';
+
+
+--
+-- Name: COLUMN object_activity.reads; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.object_activity.reads IS 'rows or reads, as the server counts them, for a table; NULL otherwise';
+
+
+--
+-- Name: COLUMN object_activity.inserts; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.object_activity.inserts IS 'rows inserted, for a table';
+
+
+--
+-- Name: COLUMN object_activity.updates; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.object_activity.updates IS 'rows updated, for a table';
+
+
+--
+-- Name: COLUMN object_activity.deletes; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.object_activity.deletes IS 'rows deleted, for a table';
+
+
+--
+-- Name: COLUMN object_activity.executions; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.object_activity.executions IS 'times run, for a routine, a trigger or an event';
+
+
+--
+-- Name: COLUMN object_activity.since; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.object_activity.since IS 'since when the server counted: its start, or its last reset';
+
+
+--
+-- Name: object_sizes; Type: TABLE; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE TABLE sonar.object_sizes (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    design uuid NOT NULL,
+    capture uuid NOT NULL,
+    object uuid NOT NULL,
+    rows_estimate bigint,
+    data_bytes bigint,
+    index_bytes bigint,
+    as_of timestamp with time zone,
+    CONSTRAINT object_sizes_data_bytes_check CHECK ((data_bytes >= 0)),
+    CONSTRAINT object_sizes_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT object_sizes_index_bytes_check CHECK ((index_bytes >= 0)),
+    CONSTRAINT object_sizes_rows_estimate_check CHECK ((rows_estimate >= 0))
+)
+PARTITION BY LIST (capture);
+
+
+ALTER TABLE sonar.object_sizes OWNER TO sonar_owner;
+
+--
+-- Name: TABLE object_sizes; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON TABLE sonar.object_sizes IS 'an object''s size as the server estimated it, read by a statistics capture (its table its own, compared over time): rows and bytes, with the age of the estimate; never counted, never analysed';
+
+
+--
+-- Name: COLUMN object_sizes.id; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.object_sizes.id IS 'a UUIDv7 made with its row';
+
+
+--
+-- Name: COLUMN object_sizes.design; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.object_sizes.design IS 'the design the object is of';
+
+
+--
+-- Name: COLUMN object_sizes.capture; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.object_sizes.capture IS 'the statistics capture that read it: its partition';
+
+
+--
+-- Name: COLUMN object_sizes.object; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.object_sizes.object IS 'the object (a table, a partitioned table)';
+
+
+--
+-- Name: COLUMN object_sizes.rows_estimate; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.object_sizes.rows_estimate IS 'its rows as the server estimates them; NULL where the server gives none';
+
+
+--
+-- Name: COLUMN object_sizes.data_bytes; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.object_sizes.data_bytes IS 'its data''s bytes as the server gives them';
+
+
+--
+-- Name: COLUMN object_sizes.index_bytes; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.object_sizes.index_bytes IS 'its indexes'' bytes as the server gives them';
+
+
+--
+-- Name: COLUMN object_sizes.as_of; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.object_sizes.as_of IS 'when the server last updated the estimate; NULL where it does not say';
+
+
+--
+-- Name: population_checks; Type: TABLE; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE TABLE sonar.population_checks (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    capture uuid NOT NULL,
+    population uuid NOT NULL,
+    "position" integer NOT NULL,
+    namespace text,
+    kind text NOT NULL,
+    object_name text NOT NULL,
+    statement text,
+    source jsonb,
+    store jsonb,
+    result text,
+    difference jsonb,
+    checked_at timestamp with time zone,
+    CONSTRAINT population_checks_check CHECK (((result IS NULL) = (checked_at IS NULL))),
+    CONSTRAINT population_checks_check1 CHECK (((result <> 'match'::text) OR ((source IS NOT NULL) AND (store IS NOT NULL) AND (source = store) AND (difference IS NULL)))),
+    CONSTRAINT population_checks_check2 CHECK (((result <> 'missing'::text) OR ((source IS NOT NULL) AND (store IS NULL)))),
+    CONSTRAINT population_checks_check3 CHECK (((result <> 'extra'::text) OR ((source IS NULL) AND (store IS NOT NULL)))),
+    CONSTRAINT population_checks_check4 CHECK (((result <> 'differs'::text) OR ((source IS NOT NULL) AND (store IS NOT NULL) AND (difference IS NOT NULL)))),
+    CONSTRAINT population_checks_difference_check CHECK ((jsonb_typeof(difference) = 'object'::text)),
+    CONSTRAINT population_checks_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT population_checks_kind_check CHECK ((kind ~ '^[a-z][a-z0-9_]*$'::text)),
+    CONSTRAINT population_checks_namespace_check CHECK ((length(namespace) >= 1)),
+    CONSTRAINT population_checks_object_name_check CHECK ((length(object_name) >= 1)),
+    CONSTRAINT population_checks_position_check CHECK (("position" >= 1)),
+    CONSTRAINT population_checks_result_check CHECK ((result = ANY (ARRAY['match'::text, 'missing'::text, 'extra'::text, 'differs'::text]))),
+    CONSTRAINT population_checks_source_check CHECK ((jsonb_typeof(source) = 'object'::text)),
+    CONSTRAINT population_checks_statement_check CHECK ((length(statement) >= 1)),
+    CONSTRAINT population_checks_store_check CHECK ((jsonb_typeof(store) = 'object'::text))
+)
+PARTITION BY LIST (capture);
+
+
+ALTER TABLE sonar.population_checks OWNER TO sonar_owner;
+
+--
+-- Name: TABLE population_checks; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON TABLE sonar.population_checks IS 'the check after a populate: the original source asked again, object by object, and each object of the source and of the schema checked against the other, a row each, in the order checked; what the terminal types for the last stage. Partitioned by capture, as the capture''s rows are (docs/reading_a_source.xml)';
+
+
+--
+-- Name: COLUMN population_checks.id; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.population_checks.id IS 'a UUIDv7 made with its row';
+
+
+--
+-- Name: COLUMN population_checks.capture; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.population_checks.capture IS 'the capture the populate came from: its partition';
+
+
+--
+-- Name: COLUMN population_checks.population; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.population_checks.population IS 'the populate it checks';
+
+
+--
+-- Name: COLUMN population_checks."position"; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.population_checks."position" IS 'its place in the check: 1 first';
+
+
+--
+-- Name: COLUMN population_checks.namespace; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.population_checks.namespace IS 'the database of the object';
+
+
+--
+-- Name: COLUMN population_checks.kind; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.population_checks.kind IS 'the object''s kind, as its engine names it (table, view, procedure)';
+
+
+--
+-- Name: COLUMN population_checks.object_name; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.population_checks.object_name IS 'the object, by its name as the source gives it';
+
+
+--
+-- Name: COLUMN population_checks.statement; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.population_checks.statement IS 'the statement sent to the source to check it, exactly as sent; NULL for an object only the store has';
+
+
+--
+-- Name: COLUMN population_checks.source; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.population_checks.source IS 'what the source has of it now, counted ({"columns": 12, "keys": 3}); NULL when the source has it not';
+
+
+--
+-- Name: COLUMN population_checks.store; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.population_checks.store IS 'what the store holds of it, counted the same way; NULL when the store has it not';
+
+
+--
+-- Name: COLUMN population_checks.result; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.population_checks.result IS 'match; missing (in the source, not the store); extra (in the store, not the source); differs (both, their counts not the same); NULL until checked';
+
+
+--
+-- Name: COLUMN population_checks.difference; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.population_checks.difference IS 'what differs, by what is counted; a differs''s alone';
+
+
+--
+-- Name: COLUMN population_checks.checked_at; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.population_checks.checked_at IS 'when it was checked: the moment the source was asked';
+
+
+--
+-- Name: population_items; Type: TABLE; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE TABLE sonar.population_items (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    capture uuid NOT NULL,
+    population uuid NOT NULL,
+    "position" integer NOT NULL,
+    step text NOT NULL,
+    namespace text,
+    object_name text,
+    statement text NOT NULL,
+    expected jsonb NOT NULL,
+    written jsonb,
+    difference jsonb,
+    state text DEFAULT 'planned'::text NOT NULL,
+    tries integer DEFAULT 0 NOT NULL,
+    error text,
+    done_at timestamp with time zone,
+    CONSTRAINT population_items_check CHECK (((state = 'done'::text) = ((written IS NOT NULL) AND (difference IS NULL) AND (written = expected)))),
+    CONSTRAINT population_items_check1 CHECK (((state = 'failed'::text) = ((difference IS NOT NULL) OR (error IS NOT NULL)))),
+    CONSTRAINT population_items_check2 CHECK (((state = ANY (ARRAY['planned'::text, 'skipped'::text])) = (done_at IS NULL))),
+    CONSTRAINT population_items_difference_check CHECK ((jsonb_typeof(difference) = 'object'::text)),
+    CONSTRAINT population_items_error_check CHECK ((length(error) >= 1)),
+    CONSTRAINT population_items_expected_check CHECK ((jsonb_typeof(expected) = 'object'::text)),
+    CONSTRAINT population_items_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT population_items_namespace_check CHECK ((length(namespace) >= 1)),
+    CONSTRAINT population_items_object_name_check CHECK ((length(object_name) >= 1)),
+    CONSTRAINT population_items_position_check CHECK (("position" >= 1)),
+    CONSTRAINT population_items_state_check CHECK ((state = ANY (ARRAY['planned'::text, 'done'::text, 'failed'::text, 'skipped'::text]))),
+    CONSTRAINT population_items_statement_check CHECK ((length(statement) >= 1)),
+    CONSTRAINT population_items_step_check CHECK ((step ~ '^[a-z][a-z0-9_]*$'::text)),
+    CONSTRAINT population_items_tries_check CHECK ((tries >= 0)),
+    CONSTRAINT population_items_written_check CHECK ((jsonb_typeof(written) = 'object'::text))
+)
+PARTITION BY LIST (capture);
+
+
+ALTER TABLE sonar.population_items OWNER TO sonar_owner;
+
+--
+-- Name: TABLE population_items; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON TABLE sonar.population_items IS 'the list of a populate, an item a row: one object (or one step''s rows), the statement that writes it, the counts it is to have and what was written, verified, done only when they are the same; what the terminal types and the gears turn by. Partitioned by capture, as the capture''s rows are (docs/reading_a_source.xml)';
+
+
+--
+-- Name: COLUMN population_items.id; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.population_items.id IS 'a UUIDv7 made with its row';
+
+
+--
+-- Name: COLUMN population_items.capture; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.population_items.capture IS 'the capture it populates from: its partition';
+
+
+--
+-- Name: COLUMN population_items.population; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.population_items.population IS 'the populate';
+
+
+--
+-- Name: COLUMN population_items."position"; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.population_items."position" IS 'its place in the list: 1 first';
+
+
+--
+-- Name: COLUMN population_items.step; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.population_items.step IS 'the step it belongs to, as its engine declares it in sonar.steps (a gear)';
+
+
+--
+-- Name: COLUMN population_items.namespace; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.population_items.namespace IS 'the database of the object it writes';
+
+
+--
+-- Name: COLUMN population_items.object_name; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.population_items.object_name IS 'the object it writes, by its name as the source gives it; NULL for a step''s rows not of one object';
+
+
+--
+-- Name: COLUMN population_items.statement; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.population_items.statement IS 'the statement that writes it, exactly as run in the store: what the terminal types';
+
+
+--
+-- Name: COLUMN population_items.expected; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.population_items.expected IS 'the counts it is to write ({"columns": 12, "keys": 3, "indexes": 4}), read from the capture when the list was made';
+
+
+--
+-- Name: COLUMN population_items.written; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.population_items.written IS 'the counts written, counted in the store after it was written';
+
+
+--
+-- Name: COLUMN population_items.difference; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.population_items.difference IS 'what differs between expected and written, by what is counted; NULL when they are equal';
+
+
+--
+-- Name: COLUMN population_items.state; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.population_items.state IS 'planned; done (written and verified the same as expected); failed (a difference, or an error); skipped';
+
+
+--
+-- Name: COLUMN population_items.tries; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.population_items.tries IS 'how many times it was run';
+
+
+--
+-- Name: COLUMN population_items.error; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.population_items.error IS 'the store''s error when it failed to write, in its words';
+
+
+--
+-- Name: COLUMN population_items.done_at; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.population_items.done_at IS 'when it ended';
+
+
+--
+-- Name: populations; Type: TABLE; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE TABLE sonar.populations (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    workspace uuid NOT NULL,
+    capture uuid,
+    capture_dropped_at timestamp with time zone,
+    kind text NOT NULL,
+    design uuid NOT NULL,
+    turn uuid,
+    state text DEFAULT 'listing'::text NOT NULL,
+    why text,
+    expected jsonb NOT NULL,
+    verified jsonb,
+    started_at timestamp with time zone DEFAULT now() NOT NULL,
+    ended_at timestamp with time zone,
+    CONSTRAINT populations_check CHECK (((capture IS NULL) = (capture_dropped_at IS NOT NULL))),
+    CONSTRAINT populations_check1 CHECK (((state = ANY (ARRAY['listing'::text, 'populating'::text, 'verifying'::text])) = (ended_at IS NULL))),
+    CONSTRAINT populations_check2 CHECK (((state = ANY (ARRAY['failed'::text, 'cancelled'::text])) = (why IS NOT NULL))),
+    CONSTRAINT populations_check3 CHECK (((state = 'populated'::text) = (verified IS NOT NULL))),
+    CONSTRAINT populations_check4 CHECK (((state <> 'populated'::text) OR (verified = expected))),
+    CONSTRAINT populations_expected_check CHECK ((jsonb_typeof(expected) = 'object'::text)),
+    CONSTRAINT populations_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT populations_state_check CHECK ((state = ANY (ARRAY['listing'::text, 'populating'::text, 'verifying'::text, 'populated'::text, 'failed'::text, 'cancelled'::text]))),
+    CONSTRAINT populations_verified_check CHECK ((jsonb_typeof(verified) = 'object'::text)),
+    CONSTRAINT populations_why_check CHECK ((length(why) >= 1))
+);
+
+
+ALTER TABLE sonar.populations OWNER TO sonar_owner;
+
+--
+-- Name: TABLE populations; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON TABLE sonar.populations IS 'one populate: a capture turned into a schema''s rows (a schema capture''s into its definitions, a statistics capture''s into its measures), as a process: a list of items with their expected counts, gone through and each verified, then every object checked against the source; kept when its capture is dropped, marked so (docs/reading_a_source.xml)';
+
+
+--
+-- Name: COLUMN populations.id; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.populations.id IS 'a UUIDv7 made with its row';
+
+
+--
+-- Name: COLUMN populations.workspace; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.populations.workspace IS 'the workspace';
+
+
+--
+-- Name: COLUMN populations.capture; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.populations.capture IS 'the capture it populates from; NULL once that capture is dropped';
+
+
+--
+-- Name: COLUMN populations.capture_dropped_at; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.populations.capture_dropped_at IS 'when its capture was dropped (sonar.drop_capture marks it); NULL while the capture is kept';
+
+
+--
+-- Name: COLUMN populations.kind; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.populations.kind IS 'its capture''s kind: what it populates';
+
+
+--
+-- Name: COLUMN populations.design; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.populations.design IS 'the schema it populates';
+
+
+--
+-- Name: COLUMN populations.turn; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.populations.turn IS 'the import turn its items are written under; NULL until it opens';
+
+
+--
+-- Name: COLUMN populations.state; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.populations.state IS 'listing, populating, verifying (every object against the source), populated, failed, cancelled';
+
+
+--
+-- Name: COLUMN populations.why; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.populations.why IS 'why it failed or was cancelled, in words';
+
+
+--
+-- Name: COLUMN populations.expected; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.populations.expected IS 'the counts the whole list is to write, by what is counted ({"objects": 25, "columns": 120, ...}), kept before any item is written';
+
+
+--
+-- Name: COLUMN populations.verified; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.populations.verified IS 'the counts written, counted when every item was verified; equal to expected when it is populated';
+
+
+--
+-- Name: COLUMN populations.started_at; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.populations.started_at IS 'when it began';
+
+
+--
+-- Name: COLUMN populations.ended_at; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.populations.ended_at IS 'when it ended; NULL while it runs';
+
+
+--
+-- Name: settings; Type: TABLE; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE TABLE sonar.settings (
+    id text NOT NULL,
+    engine text,
+    name text NOT NULL,
+    value_type text NOT NULL,
+    default_integer bigint,
+    default_number numeric,
+    default_text text,
+    default_boolean boolean,
+    minimum numeric,
+    maximum numeric,
+    unit text,
+    meaning text NOT NULL,
+    "position" numeric NOT NULL,
+    CONSTRAINT settings_check CHECK (((engine IS NULL) = (POSITION(('/'::text) IN (id)) = 0))),
+    CONSTRAINT settings_check1 CHECK (((engine IS NULL) OR (id ~~ ((engine || '/'::text) || '%'::text)))),
+    CONSTRAINT settings_check2 CHECK ((((value_type = 'integer'::text) OR (default_integer IS NULL)) AND ((value_type = 'number'::text) OR (default_number IS NULL)) AND ((value_type = 'text'::text) OR (default_text IS NULL)) AND ((value_type = 'boolean'::text) OR (default_boolean IS NULL)))),
+    CONSTRAINT settings_check3 CHECK ((((minimum IS NULL) AND (maximum IS NULL)) OR (value_type = ANY (ARRAY['integer'::text, 'number'::text])))),
+    CONSTRAINT settings_check4 CHECK (((minimum IS NULL) OR (maximum IS NULL) OR (minimum <= maximum))),
+    CONSTRAINT settings_id_check CHECK ((id ~ '^([a-z][a-z0-9_]*/)?[a-z][a-z0-9_]*$'::text)),
+    CONSTRAINT settings_meaning_check CHECK ((length(meaning) >= 1)),
+    CONSTRAINT settings_name_check CHECK ((length(name) >= 1)),
+    CONSTRAINT settings_position_check CHECK (("position" > (0)::numeric)),
+    CONSTRAINT settings_unit_check CHECK ((length(unit) >= 1)),
+    CONSTRAINT settings_value_type_check CHECK ((value_type = ANY (ARRAY['integer'::text, 'number'::text, 'text'::text, 'boolean'::text])))
+);
+
+
+ALTER TABLE sonar.settings OWNER TO sonar_owner;
+
+--
+-- Name: TABLE settings; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON TABLE sonar.settings IS 'every setting Sonar reads, declared once: every engine''s (no engine), or one engine''s own (its id prefixed with the engine''s); a new setting is a row, never a column; no maximum is set here: the person sets what their hardware and their source take, in the app (docs/reading_a_source.xml)';
+
+
+--
+-- Name: COLUMN settings.id; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.settings.id IS 'its id: sessions, or mysql/pause_above';
+
+
+--
+-- Name: COLUMN settings.engine; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.settings.engine IS 'the engine whose setting it is; NULL for every engine''s';
+
+
+--
+-- Name: COLUMN settings.name; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.settings.name IS 'as people say it';
+
+
+--
+-- Name: COLUMN settings.value_type; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.settings.value_type IS 'integer, number, text or boolean: which value column a value of it fills';
+
+
+--
+-- Name: COLUMN settings.default_integer; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.settings.default_integer IS 'its default, an integer one''s; NULL when its engine works the default out (from its probe)';
+
+
+--
+-- Name: COLUMN settings.default_number; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.settings.default_number IS 'its default, a number one''s';
+
+
+--
+-- Name: COLUMN settings.default_text; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.settings.default_text IS 'its default, a text one''s';
+
+
+--
+-- Name: COLUMN settings.default_boolean; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.settings.default_boolean IS 'its default, a boolean one''s';
+
+
+--
+-- Name: COLUMN settings.minimum; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.settings.minimum IS 'the least value it takes, where less means nothing runs; NULL: no floor';
+
+
+--
+-- Name: COLUMN settings.maximum; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.settings.maximum IS 'the most it takes; NULL: no ceiling (none is set by the install)';
+
+
+--
+-- Name: COLUMN settings.unit; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.settings.unit IS 'its unit (sessions, names, ms, s, threads); NULL for a count of nothing';
+
+
+--
+-- Name: COLUMN settings.meaning; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.settings.meaning IS 'what it does, in words';
+
+
+--
+-- Name: COLUMN settings."position"; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.settings."position" IS 'its place on the settings screen: lowest first';
+
+
+--
+-- Name: statement_digests; Type: TABLE; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE TABLE sonar.statement_digests (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    design uuid NOT NULL,
+    capture uuid NOT NULL,
+    object uuid,
+    digest text NOT NULL,
+    statement text NOT NULL,
+    executions bigint NOT NULL,
+    rows_examined bigint,
+    rows_returned bigint,
+    total_time_us bigint,
+    since timestamp with time zone,
+    CONSTRAINT statement_digests_digest_check CHECK ((length(digest) >= 1)),
+    CONSTRAINT statement_digests_executions_check CHECK ((executions >= 0)),
+    CONSTRAINT statement_digests_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT statement_digests_rows_examined_check CHECK ((rows_examined >= 0)),
+    CONSTRAINT statement_digests_rows_returned_check CHECK ((rows_returned >= 0)),
+    CONSTRAINT statement_digests_statement_check CHECK ((length(statement) >= 1)),
+    CONSTRAINT statement_digests_total_time_us_check CHECK ((total_time_us >= 0))
+)
+PARTITION BY LIST (capture);
+
+
+ALTER TABLE sonar.statement_digests OWNER TO sonar_owner;
+
+--
+-- Name: TABLE statement_digests; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON TABLE sonar.statement_digests IS 'a statement shape the server counted since its counters started, read by a statistics capture (its table its own, compared over time), with the routine that ran it where the server says: how often, rows examined against rows returned, the time it took';
+
+
+--
+-- Name: COLUMN statement_digests.id; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.statement_digests.id IS 'a UUIDv7 made with its row';
+
+
+--
+-- Name: COLUMN statement_digests.design; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.statement_digests.design IS 'the design the statement ran against';
+
+
+--
+-- Name: COLUMN statement_digests.capture; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.statement_digests.capture IS 'the statistics capture that read it: its partition';
+
+
+--
+-- Name: COLUMN statement_digests.object; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.statement_digests.object IS 'the routine, trigger or event that ran it; NULL when the server does not say';
+
+
+--
+-- Name: COLUMN statement_digests.digest; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.statement_digests.digest IS 'the server''s digest of the statement (MySQL''s DIGEST, PostgreSQL''s queryid)';
+
+
+--
+-- Name: COLUMN statement_digests.statement; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.statement_digests.statement IS 'the statement''s shape, as the server gives it';
+
+
+--
+-- Name: COLUMN statement_digests.executions; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.statement_digests.executions IS 'times run';
+
+
+--
+-- Name: COLUMN statement_digests.rows_examined; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.statement_digests.rows_examined IS 'rows examined in all, where the server counts them';
+
+
+--
+-- Name: COLUMN statement_digests.rows_returned; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.statement_digests.rows_returned IS 'rows returned in all';
+
+
+--
+-- Name: COLUMN statement_digests.total_time_us; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.statement_digests.total_time_us IS 'time taken in all, in microseconds';
+
+
+--
+-- Name: COLUMN statement_digests.since; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.statement_digests.since IS 'since when the server counted';
+
+
+--
+-- Name: steps; Type: TABLE; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE TABLE sonar.steps (
+    id text NOT NULL,
+    engine text NOT NULL,
+    stage text NOT NULL,
+    step text NOT NULL,
+    name text NOT NULL,
+    short text NOT NULL,
+    "position" numeric NOT NULL,
+    function text,
+    CONSTRAINT steps_check CHECK ((id = ((((engine || '/'::text) || stage) || '/'::text) || step))),
+    CONSTRAINT steps_check1 CHECK (((stage = 'capture'::text) = (function IS NULL))),
+    CONSTRAINT steps_function_check CHECK ((function ~ '^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$'::text)),
+    CONSTRAINT steps_name_check CHECK ((length(name) >= 1)),
+    CONSTRAINT steps_position_check CHECK (("position" > (0)::numeric)),
+    CONSTRAINT steps_short_check CHECK ((length(short) >= 1)),
+    CONSTRAINT steps_stage_check CHECK ((stage = ANY (ARRAY['capture'::text, 'populate'::text, 'check'::text]))),
+    CONSTRAINT steps_step_check CHECK ((step ~ '^[a-z][a-z0-9_]*$'::text))
+);
+
+
+ALTER TABLE sonar.steps OWNER TO sonar_owner;
+
+--
+-- Name: TABLE steps; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON TABLE sonar.steps IS 'the steps of each of Sonar''s stages (capture, populate, check), as each engine declares them, in order: the gears the screen turns and the steps its terminal names; an engine''s new step is a row (docs/reading_a_source.xml)';
+
+
+--
+-- Name: COLUMN steps.id; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.steps.id IS 'its id: <engine>/<stage>/<step>';
+
+
+--
+-- Name: COLUMN steps.engine; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.steps.engine IS 'the engine that declares it';
+
+
+--
+-- Name: COLUMN steps.stage; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.steps.stage IS 'capture, populate or check: Sonar''s stages, each its own process';
+
+
+--
+-- Name: COLUMN steps.step; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.steps.step IS 'the engine''s id for it, as an item names its step';
+
+
+--
+-- Name: COLUMN steps.name; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.steps.name IS 'its name in words (Views & Routines)';
+
+
+--
+-- Name: COLUMN steps.short; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.steps.short IS 'its short name, a gear''s label (Views/Proc)';
+
+
+--
+-- Name: COLUMN steps."position"; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.steps."position" IS 'its place in its stage: lowest first';
+
+
+--
+-- Name: COLUMN steps.function; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.steps.function IS 'a populate''s or a check''s step: the store''s function that does one item of it, schema-qualified (engine_mysql.populate_columns), which Sonar calls item by item and names nothing else; NULL for a capture''s step, which the engine''s driver runs against the source';
+
+
+--
+-- Name: workspace_settings; Type: TABLE; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE TABLE sonar.workspace_settings (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    workspace uuid NOT NULL,
+    connection uuid,
+    capture uuid,
+    setting text NOT NULL,
+    value_type text NOT NULL,
+    value_integer bigint,
+    value_number numeric,
+    value_text text,
+    value_boolean boolean,
+    set_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT workspace_settings_check CHECK (((connection IS NULL) OR (capture IS NULL))),
+    CONSTRAINT workspace_settings_check1 CHECK ((num_nonnulls(value_integer, value_number, value_text, value_boolean) = 1)),
+    CONSTRAINT workspace_settings_check2 CHECK ((((value_type = 'integer'::text) = (value_integer IS NOT NULL)) AND ((value_type = 'number'::text) = (value_number IS NOT NULL)) AND ((value_type = 'text'::text) = (value_text IS NOT NULL)) AND ((value_type = 'boolean'::text) = (value_boolean IS NOT NULL)))),
+    CONSTRAINT workspace_settings_id_check CHECK ((uuid_extract_version(id) = 7))
+);
+
+
+ALTER TABLE sonar.workspace_settings OWNER TO sonar_owner;
+
+--
+-- Name: TABLE workspace_settings; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON TABLE sonar.workspace_settings IS 'one value of a Sonar setting, typed as its setting declares, set in the app: a workspace''s default (no connection, no capture), a connection''s own (it wins over the workspace''s), or the value a capture ran with (copied when it starts, never changed); a setting with no row reads its declared default (docs/reading_a_source.xml)';
+
+
+--
+-- Name: COLUMN workspace_settings.id; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.workspace_settings.id IS 'a UUIDv7 made with its row';
+
+
+--
+-- Name: COLUMN workspace_settings.workspace; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.workspace_settings.workspace IS 'the workspace';
+
+
+--
+-- Name: COLUMN workspace_settings.connection; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.workspace_settings.connection IS 'the connection it is the value for; NULL: not one connection''s';
+
+
+--
+-- Name: COLUMN workspace_settings.capture; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.workspace_settings.capture IS 'the capture that ran with it; NULL: a default, not a capture''s';
+
+
+--
+-- Name: COLUMN workspace_settings.setting; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.workspace_settings.setting IS 'the setting, as sonar.settings declares it';
+
+
+--
+-- Name: COLUMN workspace_settings.value_type; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.workspace_settings.value_type IS 'its setting''s type, carried so the key checks the value''s column';
+
+
+--
+-- Name: COLUMN workspace_settings.value_integer; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.workspace_settings.value_integer IS 'the value, an integer setting''s';
+
+
+--
+-- Name: COLUMN workspace_settings.value_number; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.workspace_settings.value_number IS 'the value, a number setting''s';
+
+
+--
+-- Name: COLUMN workspace_settings.value_text; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.workspace_settings.value_text IS 'the value, a text setting''s';
+
+
+--
+-- Name: COLUMN workspace_settings.value_boolean; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.workspace_settings.value_boolean IS 'the value, a boolean setting''s';
+
+
+--
+-- Name: COLUMN workspace_settings.set_at; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.workspace_settings.set_at IS 'when it was set';
+
+
+--
 -- Name: categories; Type: TABLE; Schema: ui; Owner: ui_owner
 --
 
@@ -13602,6 +13974,329 @@ COMMENT ON COLUMN ui.category_members.object IS 'the object';
 
 
 --
+-- Name: connection_test_rights; Type: TABLE; Schema: workspace; Owner: workspace_owner
+--
+
+CREATE TABLE workspace.connection_test_rights (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    test uuid NOT NULL,
+    "position" integer NOT NULL,
+    "grant" text NOT NULL,
+    CONSTRAINT connection_test_rights_grant_check CHECK ((length("grant") >= 1)),
+    CONSTRAINT connection_test_rights_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT connection_test_rights_position_check CHECK (("position" >= 1))
+);
+
+
+ALTER TABLE workspace.connection_test_rights OWNER TO workspace_owner;
+
+--
+-- Name: TABLE connection_test_rights; Type: COMMENT; Schema: workspace; Owner: workspace_owner
+--
+
+COMMENT ON TABLE workspace.connection_test_rights IS 'the grants the connection''s account holds, as the rights step of a test read them (SHOW GRANTS for MySQL), one statement each, never a secret';
+
+
+--
+-- Name: COLUMN connection_test_rights.id; Type: COMMENT; Schema: workspace; Owner: workspace_owner
+--
+
+COMMENT ON COLUMN workspace.connection_test_rights.id IS 'a UUIDv7 made with its row';
+
+
+--
+-- Name: COLUMN connection_test_rights.test; Type: COMMENT; Schema: workspace; Owner: workspace_owner
+--
+
+COMMENT ON COLUMN workspace.connection_test_rights.test IS 'the test that read it';
+
+
+--
+-- Name: COLUMN connection_test_rights."position"; Type: COMMENT; Schema: workspace; Owner: workspace_owner
+--
+
+COMMENT ON COLUMN workspace.connection_test_rights."position" IS 'its place, as the server listed it';
+
+
+--
+-- Name: COLUMN connection_test_rights."grant"; Type: COMMENT; Schema: workspace; Owner: workspace_owner
+--
+
+COMMENT ON COLUMN workspace.connection_test_rights."grant" IS 'the grant, exactly as the server wrote it (GRANT SELECT, SHOW VIEW ON `shop`.* TO `reporter`@`%`)';
+
+
+--
+-- Name: connection_test_steps; Type: TABLE; Schema: workspace; Owner: workspace_owner
+--
+
+CREATE TABLE workspace.connection_test_steps (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    test uuid NOT NULL,
+    "position" integer NOT NULL,
+    step text NOT NULL,
+    outcome text NOT NULL,
+    said text NOT NULL,
+    CONSTRAINT connection_test_steps_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT connection_test_steps_outcome_check CHECK ((outcome = ANY (ARRAY['passed'::text, 'warned'::text, 'failed'::text, 'skipped'::text]))),
+    CONSTRAINT connection_test_steps_position_check CHECK ((("position" >= 1) AND ("position" <= 5))),
+    CONSTRAINT connection_test_steps_said_check CHECK ((length(said) >= 1)),
+    CONSTRAINT connection_test_steps_step_check CHECK ((step = ANY (ARRAY['reach'::text, 'secure'::text, 'sign_in'::text, 'version'::text, 'rights'::text])))
+);
+
+
+ALTER TABLE workspace.connection_test_steps OWNER TO workspace_owner;
+
+--
+-- Name: TABLE connection_test_steps; Type: COMMENT; Schema: workspace; Owner: workspace_owner
+--
+
+COMMENT ON TABLE workspace.connection_test_steps IS 'the five steps of a connection''s test, every engine''s, each with its outcome and what it said';
+
+
+--
+-- Name: COLUMN connection_test_steps.id; Type: COMMENT; Schema: workspace; Owner: workspace_owner
+--
+
+COMMENT ON COLUMN workspace.connection_test_steps.id IS 'a UUIDv7 made with its row';
+
+
+--
+-- Name: COLUMN connection_test_steps.test; Type: COMMENT; Schema: workspace; Owner: workspace_owner
+--
+
+COMMENT ON COLUMN workspace.connection_test_steps.test IS 'the test';
+
+
+--
+-- Name: COLUMN connection_test_steps."position"; Type: COMMENT; Schema: workspace; Owner: workspace_owner
+--
+
+COMMENT ON COLUMN workspace.connection_test_steps."position" IS 'its place in the test: 1 first';
+
+
+--
+-- Name: COLUMN connection_test_steps.step; Type: COMMENT; Schema: workspace; Owner: workspace_owner
+--
+
+COMMENT ON COLUMN workspace.connection_test_steps.step IS 'which of the five: reach, secure, sign_in, version, rights';
+
+
+--
+-- Name: COLUMN connection_test_steps.outcome; Type: COMMENT; Schema: workspace; Owner: workspace_owner
+--
+
+COMMENT ON COLUMN workspace.connection_test_steps.outcome IS 'passed, warned, failed, or skipped after a step that failed';
+
+
+--
+-- Name: COLUMN connection_test_steps.said; Type: COMMENT; Schema: workspace; Owner: workspace_owner
+--
+
+COMMENT ON COLUMN workspace.connection_test_steps.said IS 'what it found, in words, never a secret';
+
+
+--
+-- Name: connection_tests; Type: TABLE; Schema: workspace; Owner: workspace_owner
+--
+
+CREATE TABLE workspace.connection_tests (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    connection uuid NOT NULL,
+    tested_at timestamp with time zone DEFAULT now() NOT NULL,
+    passed boolean NOT NULL,
+    source_version text,
+    CONSTRAINT connection_tests_id_check CHECK ((uuid_extract_version(id) = 7))
+);
+
+
+ALTER TABLE workspace.connection_tests OWNER TO workspace_owner;
+
+--
+-- Name: TABLE connection_tests; Type: COMMENT; Schema: workspace; Owner: workspace_owner
+--
+
+COMMENT ON TABLE workspace.connection_tests IS 'every test of a connection, written whole when it ends: whether it passed and the version the source gave';
+
+
+--
+-- Name: COLUMN connection_tests.id; Type: COMMENT; Schema: workspace; Owner: workspace_owner
+--
+
+COMMENT ON COLUMN workspace.connection_tests.id IS 'a UUIDv7 made with its row';
+
+
+--
+-- Name: COLUMN connection_tests.connection; Type: COMMENT; Schema: workspace; Owner: workspace_owner
+--
+
+COMMENT ON COLUMN workspace.connection_tests.connection IS 'the connection tested';
+
+
+--
+-- Name: COLUMN connection_tests.tested_at; Type: COMMENT; Schema: workspace; Owner: workspace_owner
+--
+
+COMMENT ON COLUMN workspace.connection_tests.tested_at IS 'when it ran';
+
+
+--
+-- Name: COLUMN connection_tests.passed; Type: COMMENT; Schema: workspace; Owner: workspace_owner
+--
+
+COMMENT ON COLUMN workspace.connection_tests.passed IS 'true when every step passed or warned';
+
+
+--
+-- Name: COLUMN connection_tests.source_version; Type: COMMENT; Schema: workspace; Owner: workspace_owner
+--
+
+COMMENT ON COLUMN workspace.connection_tests.source_version IS 'the version the source gave, as it gave it; NULL when it was not reached';
+
+
+--
+-- Name: connections; Type: TABLE; Schema: workspace; Owner: workspace_owner
+--
+
+CREATE TABLE workspace.connections (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    name text NOT NULL,
+    engine text NOT NULL,
+    comment text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT connections_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT connections_name_check CHECK (((length(name) >= 1) AND (length(name) <= 100)))
+);
+
+
+ALTER TABLE workspace.connections OWNER TO workspace_owner;
+
+--
+-- Name: TABLE connections; Type: COMMENT; Schema: workspace; Owner: workspace_owner
+--
+
+COMMENT ON TABLE workspace.connections IS 'every connection of the workspace to a source, never a design''s: that it exists and its engine; where the source is and how it signs in are the engine''s, a row of its own table with the same id';
+
+
+--
+-- Name: COLUMN connections.id; Type: COMMENT; Schema: workspace; Owner: workspace_owner
+--
+
+COMMENT ON COLUMN workspace.connections.id IS 'a UUIDv7 made with its row: how everything names the connection, the engine''s row among them';
+
+
+--
+-- Name: COLUMN connections.name; Type: COMMENT; Schema: workspace; Owner: workspace_owner
+--
+
+COMMENT ON COLUMN workspace.connections.name IS 'as people call it (shop on the laptop); unique in the workspace';
+
+
+--
+-- Name: COLUMN connections.engine; Type: COMMENT; Schema: workspace; Owner: workspace_owner
+--
+
+COMMENT ON COLUMN workspace.connections.engine IS 'the engine the person picked, whose plugin owns everything else of the connection (mysql)';
+
+
+--
+-- Name: COLUMN connections.comment; Type: COMMENT; Schema: workspace; Owner: workspace_owner
+--
+
+COMMENT ON COLUMN workspace.connections.comment IS 'what it is for, in a sentence or two';
+
+
+--
+-- Name: COLUMN connections.created_at; Type: COMMENT; Schema: workspace; Owner: workspace_owner
+--
+
+COMMENT ON COLUMN workspace.connections.created_at IS 'when it was made';
+
+
+--
+-- Name: design_connections; Type: TABLE; Schema: workspace; Owner: workspace_owner
+--
+
+CREATE TABLE workspace.design_connections (
+    design uuid NOT NULL,
+    connection uuid NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+ALTER TABLE workspace.design_connections OWNER TO workspace_owner;
+
+--
+-- Name: TABLE design_connections; Type: COMMENT; Schema: workspace; Owner: workspace_owner
+--
+
+COMMENT ON TABLE workspace.design_connections IS 'the connection a design is read from, so a later capture reads it again from the same; what was read is the last capture''s own plan (sonar.capture_items)';
+
+
+--
+-- Name: COLUMN design_connections.design; Type: COMMENT; Schema: workspace; Owner: workspace_owner
+--
+
+COMMENT ON COLUMN workspace.design_connections.design IS 'the design';
+
+
+--
+-- Name: COLUMN design_connections.connection; Type: COMMENT; Schema: workspace; Owner: workspace_owner
+--
+
+COMMENT ON COLUMN workspace.design_connections.connection IS 'the connection it is read from';
+
+
+--
+-- Name: COLUMN design_connections.updated_at; Type: COMMENT; Schema: workspace; Owner: workspace_owner
+--
+
+COMMENT ON COLUMN workspace.design_connections.updated_at IS 'when it was last set';
+
+
+--
+-- Name: workspaces; Type: TABLE; Schema: workspace; Owner: workspace_owner
+--
+
+CREATE TABLE workspace.workspaces (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    name text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT workspaces_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT workspaces_name_check CHECK (((length(name) >= 1) AND (length(name) <= 100)))
+);
+
+
+ALTER TABLE workspace.workspaces OWNER TO workspace_owner;
+
+--
+-- Name: TABLE workspaces; Type: COMMENT; Schema: workspace; Owner: workspace_owner
+--
+
+COMMENT ON TABLE workspace.workspaces IS 'a workspace: what its captures, connections and schemas belong to; one, written by the install, until there are users (docs/reading_a_source.xml)';
+
+
+--
+-- Name: COLUMN workspaces.id; Type: COMMENT; Schema: workspace; Owner: workspace_owner
+--
+
+COMMENT ON COLUMN workspace.workspaces.id IS 'a UUIDv7 made with its row';
+
+
+--
+-- Name: COLUMN workspaces.name; Type: COMMENT; Schema: workspace; Owner: workspace_owner
+--
+
+COMMENT ON COLUMN workspace.workspaces.name IS 'its name, as people call it';
+
+
+--
+-- Name: COLUMN workspaces.created_at; Type: COMMENT; Schema: workspace; Owner: workspace_owner
+--
+
+COMMENT ON COLUMN workspace.workspaces.created_at IS 'when it was made';
+
+
+--
 -- Name: branches branches_design_id_key; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
 --
 
@@ -13655,46 +14350,6 @@ ALTER TABLE ONLY cortex.columns
 
 ALTER TABLE ONLY cortex.columns
     ADD CONSTRAINT columns_pkey PRIMARY KEY (id);
-
-
---
--- Name: connection_test_rights connection_test_rights_pkey; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.connection_test_rights
-    ADD CONSTRAINT connection_test_rights_pkey PRIMARY KEY (id);
-
-
---
--- Name: connection_test_rights connection_test_rights_test_position_key; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.connection_test_rights
-    ADD CONSTRAINT connection_test_rights_test_position_key UNIQUE (test, "position");
-
-
---
--- Name: connection_test_steps connection_test_steps_pkey; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.connection_test_steps
-    ADD CONSTRAINT connection_test_steps_pkey PRIMARY KEY (id);
-
-
---
--- Name: connection_test_steps connection_test_steps_test_position_key; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.connection_test_steps
-    ADD CONSTRAINT connection_test_steps_test_position_key UNIQUE (test, "position");
-
-
---
--- Name: connection_tests connection_tests_pkey; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.connection_tests
-    ADD CONSTRAINT connection_tests_pkey PRIMARY KEY (id);
 
 
 --
@@ -13839,30 +14494,6 @@ ALTER TABLE ONLY cortex.engine_versions
 
 ALTER TABLE ONLY cortex.engines
     ADD CONSTRAINT engines_pkey PRIMARY KEY (id);
-
-
---
--- Name: index_activity index_activity_design_id_key; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.index_activity
-    ADD CONSTRAINT index_activity_design_id_key UNIQUE (design, id);
-
-
---
--- Name: index_activity index_activity_pkey; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.index_activity
-    ADD CONSTRAINT index_activity_pkey PRIMARY KEY (id);
-
-
---
--- Name: index_activity index_activity_read_index_key; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.index_activity
-    ADD CONSTRAINT index_activity_read_index_key UNIQUE (read, index);
 
 
 --
@@ -14042,30 +14673,6 @@ ALTER TABLE ONLY cortex.namespaces
 
 
 --
--- Name: object_activity object_activity_design_id_key; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.object_activity
-    ADD CONSTRAINT object_activity_design_id_key UNIQUE (design, id);
-
-
---
--- Name: object_activity object_activity_pkey; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.object_activity
-    ADD CONSTRAINT object_activity_pkey PRIMARY KEY (id);
-
-
---
--- Name: object_activity object_activity_read_object_key; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.object_activity
-    ADD CONSTRAINT object_activity_read_object_key UNIQUE (read, object);
-
-
---
 -- Name: object_kinds object_kinds_engine_kind_key; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
 --
 
@@ -14087,30 +14694,6 @@ ALTER TABLE ONLY cortex.object_kinds
 
 ALTER TABLE ONLY cortex.object_kinds
     ADD CONSTRAINT object_kinds_pkey PRIMARY KEY (id);
-
-
---
--- Name: object_sizes object_sizes_design_id_key; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.object_sizes
-    ADD CONSTRAINT object_sizes_design_id_key UNIQUE (design, id);
-
-
---
--- Name: object_sizes object_sizes_pkey; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.object_sizes
-    ADD CONSTRAINT object_sizes_pkey PRIMARY KEY (id);
-
-
---
--- Name: object_sizes object_sizes_read_object_key; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.object_sizes
-    ADD CONSTRAINT object_sizes_read_object_key UNIQUE (read, object);
 
 
 --
@@ -14194,38 +14777,6 @@ ALTER TABLE ONLY cortex.plugins
 
 
 --
--- Name: read_scope_kinds read_scope_kinds_pkey; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.read_scope_kinds
-    ADD CONSTRAINT read_scope_kinds_pkey PRIMARY KEY (id);
-
-
---
--- Name: read_scope_kinds read_scope_kinds_scope_kind_key; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.read_scope_kinds
-    ADD CONSTRAINT read_scope_kinds_scope_kind_key UNIQUE (scope, kind);
-
-
---
--- Name: read_scope_objects read_scope_objects_pkey; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.read_scope_objects
-    ADD CONSTRAINT read_scope_objects_pkey PRIMARY KEY (id);
-
-
---
--- Name: read_scopes read_scopes_pkey; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.read_scopes
-    ADD CONSTRAINT read_scopes_pkey PRIMARY KEY (id);
-
-
---
 -- Name: row_changes row_changes_design_id_key; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
 --
 
@@ -14239,118 +14790,6 @@ ALTER TABLE ONLY cortex.row_changes
 
 ALTER TABLE ONLY cortex.row_changes
     ADD CONSTRAINT row_changes_pkey PRIMARY KEY (id);
-
-
---
--- Name: source_read_counts source_read_counts_design_id_key; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.source_read_counts
-    ADD CONSTRAINT source_read_counts_design_id_key UNIQUE (design, id);
-
-
---
--- Name: source_read_counts source_read_counts_pkey; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.source_read_counts
-    ADD CONSTRAINT source_read_counts_pkey PRIMARY KEY (id);
-
-
---
--- Name: source_read_counts source_read_counts_step_position_key; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.source_read_counts
-    ADD CONSTRAINT source_read_counts_step_position_key UNIQUE (step, "position");
-
-
---
--- Name: source_read_statements source_read_statements_design_id_key; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.source_read_statements
-    ADD CONSTRAINT source_read_statements_design_id_key UNIQUE (design, id);
-
-
---
--- Name: source_read_statements source_read_statements_pkey; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.source_read_statements
-    ADD CONSTRAINT source_read_statements_pkey PRIMARY KEY (id);
-
-
---
--- Name: source_read_statements source_read_statements_read_position_key; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.source_read_statements
-    ADD CONSTRAINT source_read_statements_read_position_key UNIQUE (read, "position");
-
-
---
--- Name: source_read_steps source_read_steps_design_id_key; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.source_read_steps
-    ADD CONSTRAINT source_read_steps_design_id_key UNIQUE (design, id);
-
-
---
--- Name: source_read_steps source_read_steps_pkey; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.source_read_steps
-    ADD CONSTRAINT source_read_steps_pkey PRIMARY KEY (id);
-
-
---
--- Name: source_read_steps source_read_steps_read_position_key; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.source_read_steps
-    ADD CONSTRAINT source_read_steps_read_position_key UNIQUE (read, "position");
-
-
---
--- Name: source_reads source_reads_design_id_key; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.source_reads
-    ADD CONSTRAINT source_reads_design_id_key UNIQUE (design, id);
-
-
---
--- Name: source_reads source_reads_pkey; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.source_reads
-    ADD CONSTRAINT source_reads_pkey PRIMARY KEY (id);
-
-
---
--- Name: statement_digests statement_digests_design_id_key; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.statement_digests
-    ADD CONSTRAINT statement_digests_design_id_key UNIQUE (design, id);
-
-
---
--- Name: statement_digests statement_digests_pkey; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.statement_digests
-    ADD CONSTRAINT statement_digests_pkey PRIMARY KEY (id);
-
-
---
--- Name: statement_digests statement_digests_read_object_digest_key; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.statement_digests
-    ADD CONSTRAINT statement_digests_read_object_digest_key UNIQUE NULLS NOT DISTINCT (read, object, digest);
 
 
 --
@@ -14383,30 +14822,6 @@ ALTER TABLE ONLY cortex.turns
 
 ALTER TABLE ONLY cortex.turns
     ADD CONSTRAINT turns_pkey PRIMARY KEY (id);
-
-
---
--- Name: workspace_connections workspace_connections_name_key; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.workspace_connections
-    ADD CONSTRAINT workspace_connections_name_key UNIQUE (name);
-
-
---
--- Name: workspace_connections workspace_connections_pkey; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.workspace_connections
-    ADD CONSTRAINT workspace_connections_pkey PRIMARY KEY (id);
-
-
---
--- Name: workspace_design_connections workspace_design_connections_pkey; Type: CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.workspace_design_connections
-    ADD CONSTRAINT workspace_design_connections_pkey PRIMARY KEY (design);
 
 
 --
@@ -15706,6 +16121,246 @@ ALTER TABLE ONLY knowledge.verifications
 
 
 --
+-- Name: capture_items capture_items_capture_id_key; Type: CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE ONLY sonar.capture_items
+    ADD CONSTRAINT capture_items_capture_id_key UNIQUE (capture, id);
+
+
+--
+-- Name: capture_items capture_items_capture_position_key; Type: CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE ONLY sonar.capture_items
+    ADD CONSTRAINT capture_items_capture_position_key UNIQUE (capture, "position");
+
+
+--
+-- Name: capture_items capture_items_pkey; Type: CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE ONLY sonar.capture_items
+    ADD CONSTRAINT capture_items_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: capture_kinds capture_kinds_pkey; Type: CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE ONLY sonar.capture_kinds
+    ADD CONSTRAINT capture_kinds_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: capture_kinds capture_kinds_position_key; Type: CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE ONLY sonar.capture_kinds
+    ADD CONSTRAINT capture_kinds_position_key UNIQUE ("position");
+
+
+--
+-- Name: capture_rows capture_rows_capture_item_position_key; Type: CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE ONLY sonar.capture_rows
+    ADD CONSTRAINT capture_rows_capture_item_position_key UNIQUE (capture, item, "position");
+
+
+--
+-- Name: capture_rows capture_rows_pkey; Type: CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE ONLY sonar.capture_rows
+    ADD CONSTRAINT capture_rows_pkey PRIMARY KEY (capture, id);
+
+
+--
+-- Name: captures captures_pkey; Type: CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE ONLY sonar.captures
+    ADD CONSTRAINT captures_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: index_activity index_activity_capture_index_key; Type: CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE ONLY sonar.index_activity
+    ADD CONSTRAINT index_activity_capture_index_key UNIQUE (capture, index);
+
+
+--
+-- Name: index_activity index_activity_pkey; Type: CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE ONLY sonar.index_activity
+    ADD CONSTRAINT index_activity_pkey PRIMARY KEY (capture, id);
+
+
+--
+-- Name: object_activity object_activity_capture_object_key; Type: CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE ONLY sonar.object_activity
+    ADD CONSTRAINT object_activity_capture_object_key UNIQUE (capture, object);
+
+
+--
+-- Name: object_activity object_activity_pkey; Type: CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE ONLY sonar.object_activity
+    ADD CONSTRAINT object_activity_pkey PRIMARY KEY (capture, id);
+
+
+--
+-- Name: object_sizes object_sizes_capture_object_key; Type: CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE ONLY sonar.object_sizes
+    ADD CONSTRAINT object_sizes_capture_object_key UNIQUE (capture, object);
+
+
+--
+-- Name: object_sizes object_sizes_pkey; Type: CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE ONLY sonar.object_sizes
+    ADD CONSTRAINT object_sizes_pkey PRIMARY KEY (capture, id);
+
+
+--
+-- Name: population_checks population_checks_capture_population_position_key; Type: CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE ONLY sonar.population_checks
+    ADD CONSTRAINT population_checks_capture_population_position_key UNIQUE (capture, population, "position");
+
+
+--
+-- Name: population_checks population_checks_pkey; Type: CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE ONLY sonar.population_checks
+    ADD CONSTRAINT population_checks_pkey PRIMARY KEY (capture, id);
+
+
+--
+-- Name: population_items population_items_capture_population_position_key; Type: CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE ONLY sonar.population_items
+    ADD CONSTRAINT population_items_capture_population_position_key UNIQUE (capture, population, "position");
+
+
+--
+-- Name: population_items population_items_pkey; Type: CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE ONLY sonar.population_items
+    ADD CONSTRAINT population_items_pkey PRIMARY KEY (capture, id);
+
+
+--
+-- Name: populations populations_capture_id_key; Type: CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE ONLY sonar.populations
+    ADD CONSTRAINT populations_capture_id_key UNIQUE (capture, id);
+
+
+--
+-- Name: populations populations_design_id_key; Type: CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE ONLY sonar.populations
+    ADD CONSTRAINT populations_design_id_key UNIQUE (design, id);
+
+
+--
+-- Name: populations populations_pkey; Type: CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE ONLY sonar.populations
+    ADD CONSTRAINT populations_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: settings settings_id_value_type_key; Type: CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE ONLY sonar.settings
+    ADD CONSTRAINT settings_id_value_type_key UNIQUE (id, value_type);
+
+
+--
+-- Name: settings settings_pkey; Type: CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE ONLY sonar.settings
+    ADD CONSTRAINT settings_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: statement_digests statement_digests_capture_object_digest_key; Type: CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE ONLY sonar.statement_digests
+    ADD CONSTRAINT statement_digests_capture_object_digest_key UNIQUE NULLS NOT DISTINCT (capture, object, digest);
+
+
+--
+-- Name: statement_digests statement_digests_pkey; Type: CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE ONLY sonar.statement_digests
+    ADD CONSTRAINT statement_digests_pkey PRIMARY KEY (capture, id);
+
+
+--
+-- Name: steps steps_engine_stage_position_key; Type: CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE ONLY sonar.steps
+    ADD CONSTRAINT steps_engine_stage_position_key UNIQUE (engine, stage, "position");
+
+
+--
+-- Name: steps steps_engine_stage_step_key; Type: CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE ONLY sonar.steps
+    ADD CONSTRAINT steps_engine_stage_step_key UNIQUE (engine, stage, step);
+
+
+--
+-- Name: steps steps_pkey; Type: CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE ONLY sonar.steps
+    ADD CONSTRAINT steps_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: workspace_settings workspace_settings_pkey; Type: CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE ONLY sonar.workspace_settings
+    ADD CONSTRAINT workspace_settings_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: workspace_settings workspace_settings_workspace_connection_capture_setting_key; Type: CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE ONLY sonar.workspace_settings
+    ADD CONSTRAINT workspace_settings_workspace_connection_capture_setting_key UNIQUE NULLS NOT DISTINCT (workspace, connection, capture, setting);
+
+
+--
 -- Name: categories categories_design_id_key; Type: CONSTRAINT; Schema: ui; Owner: ui_owner
 --
 
@@ -15762,17 +16417,90 @@ ALTER TABLE ONLY ui.category_members
 
 
 --
+-- Name: connection_test_rights connection_test_rights_pkey; Type: CONSTRAINT; Schema: workspace; Owner: workspace_owner
+--
+
+ALTER TABLE ONLY workspace.connection_test_rights
+    ADD CONSTRAINT connection_test_rights_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: connection_test_rights connection_test_rights_test_position_key; Type: CONSTRAINT; Schema: workspace; Owner: workspace_owner
+--
+
+ALTER TABLE ONLY workspace.connection_test_rights
+    ADD CONSTRAINT connection_test_rights_test_position_key UNIQUE (test, "position");
+
+
+--
+-- Name: connection_test_steps connection_test_steps_pkey; Type: CONSTRAINT; Schema: workspace; Owner: workspace_owner
+--
+
+ALTER TABLE ONLY workspace.connection_test_steps
+    ADD CONSTRAINT connection_test_steps_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: connection_test_steps connection_test_steps_test_position_key; Type: CONSTRAINT; Schema: workspace; Owner: workspace_owner
+--
+
+ALTER TABLE ONLY workspace.connection_test_steps
+    ADD CONSTRAINT connection_test_steps_test_position_key UNIQUE (test, "position");
+
+
+--
+-- Name: connection_tests connection_tests_pkey; Type: CONSTRAINT; Schema: workspace; Owner: workspace_owner
+--
+
+ALTER TABLE ONLY workspace.connection_tests
+    ADD CONSTRAINT connection_tests_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: connections connections_name_key; Type: CONSTRAINT; Schema: workspace; Owner: workspace_owner
+--
+
+ALTER TABLE ONLY workspace.connections
+    ADD CONSTRAINT connections_name_key UNIQUE (name);
+
+
+--
+-- Name: connections connections_pkey; Type: CONSTRAINT; Schema: workspace; Owner: workspace_owner
+--
+
+ALTER TABLE ONLY workspace.connections
+    ADD CONSTRAINT connections_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: design_connections design_connections_pkey; Type: CONSTRAINT; Schema: workspace; Owner: workspace_owner
+--
+
+ALTER TABLE ONLY workspace.design_connections
+    ADD CONSTRAINT design_connections_pkey PRIMARY KEY (design);
+
+
+--
+-- Name: workspaces workspaces_name_key; Type: CONSTRAINT; Schema: workspace; Owner: workspace_owner
+--
+
+ALTER TABLE ONLY workspace.workspaces
+    ADD CONSTRAINT workspaces_name_key UNIQUE (name);
+
+
+--
+-- Name: workspaces workspaces_pkey; Type: CONSTRAINT; Schema: workspace; Owner: workspace_owner
+--
+
+ALTER TABLE ONLY workspace.workspaces
+    ADD CONSTRAINT workspaces_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: columns_object; Type: INDEX; Schema: cortex; Owner: cortex_owner
 --
 
 CREATE INDEX columns_object ON cortex.columns USING btree (design, object);
-
-
---
--- Name: connection_tests_connection; Type: INDEX; Schema: cortex; Owner: cortex_owner
---
-
-CREATE INDEX connection_tests_connection ON cortex.connection_tests USING btree (connection, tested_at);
 
 
 --
@@ -15860,20 +16588,6 @@ CREATE INDEX engines_plugin ON cortex.engines USING btree (plugin);
 
 
 --
--- Name: index_activity_index; Type: INDEX; Schema: cortex; Owner: cortex_owner
---
-
-CREATE INDEX index_activity_index ON cortex.index_activity USING btree (design, index);
-
-
---
--- Name: index_activity_read; Type: INDEX; Schema: cortex; Owner: cortex_owner
---
-
-CREATE INDEX index_activity_read ON cortex.index_activity USING btree (design, read);
-
-
---
 -- Name: index_parts_column; Type: INDEX; Schema: cortex; Owner: cortex_owner
 --
 
@@ -15930,20 +16644,6 @@ CREATE INDEX locked_versions_turn ON cortex.locked_versions USING btree (design,
 
 
 --
--- Name: object_activity_object; Type: INDEX; Schema: cortex; Owner: cortex_owner
---
-
-CREATE INDEX object_activity_object ON cortex.object_activity USING btree (design, object);
-
-
---
--- Name: object_activity_read; Type: INDEX; Schema: cortex; Owner: cortex_owner
---
-
-CREATE INDEX object_activity_read ON cortex.object_activity USING btree (design, read);
-
-
---
 -- Name: object_kinds_details_plugin_details; Type: INDEX; Schema: cortex; Owner: cortex_owner
 --
 
@@ -15962,20 +16662,6 @@ CREATE INDEX object_kinds_engine_since ON cortex.object_kinds USING btree (engin
 --
 
 CREATE INDEX object_kinds_engine_until ON cortex.object_kinds USING btree (engine, until);
-
-
---
--- Name: object_sizes_object; Type: INDEX; Schema: cortex; Owner: cortex_owner
---
-
-CREATE INDEX object_sizes_object ON cortex.object_sizes USING btree (design, object);
-
-
---
--- Name: object_sizes_read; Type: INDEX; Schema: cortex; Owner: cortex_owner
---
-
-CREATE INDEX object_sizes_read ON cortex.object_sizes USING btree (design, read);
 
 
 --
@@ -16021,34 +16707,6 @@ CREATE INDEX operations_undoes ON cortex.operations USING btree (design, undoes)
 
 
 --
--- Name: read_scope_kinds_kind; Type: INDEX; Schema: cortex; Owner: cortex_owner
---
-
-CREATE INDEX read_scope_kinds_kind ON cortex.read_scope_kinds USING btree (kind);
-
-
---
--- Name: read_scope_objects_kind; Type: INDEX; Schema: cortex; Owner: cortex_owner
---
-
-CREATE INDEX read_scope_objects_kind ON cortex.read_scope_objects USING btree (kind);
-
-
---
--- Name: read_scope_objects_scope; Type: INDEX; Schema: cortex; Owner: cortex_owner
---
-
-CREATE INDEX read_scope_objects_scope ON cortex.read_scope_objects USING btree (scope);
-
-
---
--- Name: read_scopes_connection; Type: INDEX; Schema: cortex; Owner: cortex_owner
---
-
-CREATE INDEX read_scopes_connection ON cortex.read_scopes USING btree (connection);
-
-
---
 -- Name: row_changes_operation; Type: INDEX; Schema: cortex; Owner: cortex_owner
 --
 
@@ -16060,76 +16718,6 @@ CREATE INDEX row_changes_operation ON cortex.row_changes USING btree (design, op
 --
 
 CREATE INDEX row_changes_row ON cortex.row_changes USING btree (design, row_id);
-
-
---
--- Name: source_read_counts_step; Type: INDEX; Schema: cortex; Owner: cortex_owner
---
-
-CREATE INDEX source_read_counts_step ON cortex.source_read_counts USING btree (design, step);
-
-
---
--- Name: source_read_statements_read; Type: INDEX; Schema: cortex; Owner: cortex_owner
---
-
-CREATE INDEX source_read_statements_read ON cortex.source_read_statements USING btree (design, read);
-
-
---
--- Name: source_read_statements_step; Type: INDEX; Schema: cortex; Owner: cortex_owner
---
-
-CREATE INDEX source_read_statements_step ON cortex.source_read_statements USING btree (design, step);
-
-
---
--- Name: source_read_steps_read; Type: INDEX; Schema: cortex; Owner: cortex_owner
---
-
-CREATE INDEX source_read_steps_read ON cortex.source_read_steps USING btree (design, read);
-
-
---
--- Name: source_reads_connection; Type: INDEX; Schema: cortex; Owner: cortex_owner
---
-
-CREATE INDEX source_reads_connection ON cortex.source_reads USING btree (connection);
-
-
---
--- Name: source_reads_one_running; Type: INDEX; Schema: cortex; Owner: cortex_owner
---
-
-CREATE UNIQUE INDEX source_reads_one_running ON cortex.source_reads USING btree (connection) WHERE (outcome = 'running'::text);
-
-
---
--- Name: source_reads_scope; Type: INDEX; Schema: cortex; Owner: cortex_owner
---
-
-CREATE INDEX source_reads_scope ON cortex.source_reads USING btree (scope);
-
-
---
--- Name: source_reads_turn; Type: INDEX; Schema: cortex; Owner: cortex_owner
---
-
-CREATE INDEX source_reads_turn ON cortex.source_reads USING btree (design, turn);
-
-
---
--- Name: statement_digests_object; Type: INDEX; Schema: cortex; Owner: cortex_owner
---
-
-CREATE INDEX statement_digests_object ON cortex.statement_digests USING btree (design, object);
-
-
---
--- Name: statement_digests_read; Type: INDEX; Schema: cortex; Owner: cortex_owner
---
-
-CREATE INDEX statement_digests_read ON cortex.statement_digests USING btree (design, read);
 
 
 --
@@ -16151,27 +16739,6 @@ CREATE UNIQUE INDEX turns_one_open ON cortex.turns USING btree (design) WHERE (s
 --
 
 CREATE INDEX turns_parent ON cortex.turns USING btree (design, parent);
-
-
---
--- Name: workspace_connections_engine; Type: INDEX; Schema: cortex; Owner: cortex_owner
---
-
-CREATE INDEX workspace_connections_engine ON cortex.workspace_connections USING btree (engine);
-
-
---
--- Name: workspace_design_connections_connection; Type: INDEX; Schema: cortex; Owner: cortex_owner
---
-
-CREATE INDEX workspace_design_connections_connection ON cortex.workspace_design_connections USING btree (connection);
-
-
---
--- Name: workspace_design_connections_scope; Type: INDEX; Schema: cortex; Owner: cortex_owner
---
-
-CREATE INDEX workspace_design_connections_scope ON cortex.workspace_design_connections USING btree (scope);
 
 
 --
@@ -17841,6 +18408,160 @@ CREATE INDEX traits_object_kind ON knowledge.traits USING btree (object_kind);
 
 
 --
+-- Name: capture_items_state; Type: INDEX; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE INDEX capture_items_state ON sonar.capture_items USING btree (capture, state);
+
+
+--
+-- Name: capture_rows_object; Type: INDEX; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE INDEX capture_rows_object ON ONLY sonar.capture_rows USING btree (capture, namespace, object_name, part);
+
+
+--
+-- Name: captures_connection; Type: INDEX; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE INDEX captures_connection ON sonar.captures USING btree (connection);
+
+
+--
+-- Name: captures_design; Type: INDEX; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE INDEX captures_design ON sonar.captures USING btree (design);
+
+
+--
+-- Name: captures_engine_flavor; Type: INDEX; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE INDEX captures_engine_flavor ON sonar.captures USING btree (engine, flavor);
+
+
+--
+-- Name: captures_kind; Type: INDEX; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE INDEX captures_kind ON sonar.captures USING btree (kind);
+
+
+--
+-- Name: captures_workspace; Type: INDEX; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE INDEX captures_workspace ON sonar.captures USING btree (workspace);
+
+
+--
+-- Name: index_activity_index; Type: INDEX; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE INDEX index_activity_index ON ONLY sonar.index_activity USING btree (design, index);
+
+
+--
+-- Name: object_activity_object; Type: INDEX; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE INDEX object_activity_object ON ONLY sonar.object_activity USING btree (design, object);
+
+
+--
+-- Name: object_sizes_object; Type: INDEX; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE INDEX object_sizes_object ON ONLY sonar.object_sizes USING btree (design, object);
+
+
+--
+-- Name: population_checks_population; Type: INDEX; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE INDEX population_checks_population ON ONLY sonar.population_checks USING btree (population);
+
+
+--
+-- Name: population_checks_result; Type: INDEX; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE INDEX population_checks_result ON ONLY sonar.population_checks USING btree (capture, population, result);
+
+
+--
+-- Name: population_items_population; Type: INDEX; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE INDEX population_items_population ON ONLY sonar.population_items USING btree (population);
+
+
+--
+-- Name: population_items_state; Type: INDEX; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE INDEX population_items_state ON ONLY sonar.population_items USING btree (capture, population, state);
+
+
+--
+-- Name: populations_kind; Type: INDEX; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE INDEX populations_kind ON sonar.populations USING btree (kind);
+
+
+--
+-- Name: populations_turn; Type: INDEX; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE INDEX populations_turn ON sonar.populations USING btree (turn);
+
+
+--
+-- Name: populations_workspace; Type: INDEX; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE INDEX populations_workspace ON sonar.populations USING btree (workspace);
+
+
+--
+-- Name: settings_engine; Type: INDEX; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE INDEX settings_engine ON sonar.settings USING btree (engine);
+
+
+--
+-- Name: statement_digests_object; Type: INDEX; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE INDEX statement_digests_object ON ONLY sonar.statement_digests USING btree (design, object);
+
+
+--
+-- Name: workspace_settings_capture; Type: INDEX; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE INDEX workspace_settings_capture ON sonar.workspace_settings USING btree (capture);
+
+
+--
+-- Name: workspace_settings_connection; Type: INDEX; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE INDEX workspace_settings_connection ON sonar.workspace_settings USING btree (connection);
+
+
+--
+-- Name: workspace_settings_setting; Type: INDEX; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE INDEX workspace_settings_setting ON sonar.workspace_settings USING btree (setting, value_type);
+
+
+--
 -- Name: category_members_category; Type: INDEX; Schema: ui; Owner: ui_owner
 --
 
@@ -17848,10 +18569,24 @@ CREATE INDEX category_members_category ON ui.category_members USING btree (desig
 
 
 --
--- Name: workspace_connections check_connection_not_read; Type: TRIGGER; Schema: cortex; Owner: cortex_owner
+-- Name: connection_tests_connection; Type: INDEX; Schema: workspace; Owner: workspace_owner
 --
 
-CREATE TRIGGER check_connection_not_read BEFORE DELETE ON cortex.workspace_connections FOR EACH ROW EXECUTE FUNCTION cortex.check_connection_not_read();
+CREATE INDEX connection_tests_connection ON workspace.connection_tests USING btree (connection, tested_at);
+
+
+--
+-- Name: connections_engine; Type: INDEX; Schema: workspace; Owner: workspace_owner
+--
+
+CREATE INDEX connections_engine ON workspace.connections USING btree (engine);
+
+
+--
+-- Name: design_connections_connection; Type: INDEX; Schema: workspace; Owner: workspace_owner
+--
+
+CREATE INDEX design_connections_connection ON workspace.design_connections USING btree (connection);
 
 
 --
@@ -17873,20 +18608,6 @@ CREATE CONSTRAINT TRIGGER check_object AFTER INSERT OR UPDATE OF kind ON cortex.
 --
 
 CREATE TRIGGER check_operation BEFORE INSERT ON cortex.operations FOR EACH ROW EXECUTE FUNCTION cortex.check_operation();
-
-
---
--- Name: read_scope_kinds check_read_scope_part; Type: TRIGGER; Schema: cortex; Owner: cortex_owner
---
-
-CREATE CONSTRAINT TRIGGER check_read_scope_part AFTER INSERT OR UPDATE ON cortex.read_scope_kinds DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION cortex.check_read_scope_part();
-
-
---
--- Name: read_scope_objects check_read_scope_part; Type: TRIGGER; Schema: cortex; Owner: cortex_owner
---
-
-CREATE CONSTRAINT TRIGGER check_read_scope_part AFTER INSERT OR UPDATE ON cortex.read_scope_objects DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION cortex.check_read_scope_part();
 
 
 --
@@ -18299,30 +19020,6 @@ ALTER TABLE ONLY cortex.columns
 
 
 --
--- Name: connection_test_rights connection_test_rights_test_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.connection_test_rights
-    ADD CONSTRAINT connection_test_rights_test_fkey FOREIGN KEY (test) REFERENCES cortex.connection_tests(id) ON DELETE CASCADE;
-
-
---
--- Name: connection_test_steps connection_test_steps_test_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.connection_test_steps
-    ADD CONSTRAINT connection_test_steps_test_fkey FOREIGN KEY (test) REFERENCES cortex.connection_tests(id) ON DELETE CASCADE;
-
-
---
--- Name: connection_tests connection_tests_connection_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.connection_tests
-    ADD CONSTRAINT connection_tests_connection_fkey FOREIGN KEY (connection) REFERENCES cortex.workspace_connections(id) ON DELETE CASCADE;
-
-
---
 -- Name: constraint_columns constraint_columns_design_column_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
 --
 
@@ -18459,30 +19156,6 @@ ALTER TABLE ONLY cortex.engines
 
 
 --
--- Name: index_activity index_activity_design_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.index_activity
-    ADD CONSTRAINT index_activity_design_fkey FOREIGN KEY (design) REFERENCES cortex.designs(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
-
-
---
--- Name: index_activity index_activity_design_index_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.index_activity
-    ADD CONSTRAINT index_activity_design_index_fkey FOREIGN KEY (design, index) REFERENCES cortex.indexes(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
-
-
---
--- Name: index_activity index_activity_design_read_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.index_activity
-    ADD CONSTRAINT index_activity_design_read_fkey FOREIGN KEY (design, read) REFERENCES cortex.source_reads(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
-
-
---
 -- Name: index_parts index_parts_design_column_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
 --
 
@@ -18559,7 +19232,7 @@ ALTER TABLE ONLY cortex.live_change_statements
 --
 
 ALTER TABLE ONLY cortex.live_changes
-    ADD CONSTRAINT live_changes_connection_fkey FOREIGN KEY (connection) REFERENCES cortex.workspace_connections(id) ON DELETE RESTRICT;
+    ADD CONSTRAINT live_changes_connection_fkey FOREIGN KEY (connection) REFERENCES workspace.connections(id) ON DELETE RESTRICT;
 
 
 --
@@ -18619,30 +19292,6 @@ ALTER TABLE ONLY cortex.namespaces
 
 
 --
--- Name: object_activity object_activity_design_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.object_activity
-    ADD CONSTRAINT object_activity_design_fkey FOREIGN KEY (design) REFERENCES cortex.designs(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
-
-
---
--- Name: object_activity object_activity_design_object_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.object_activity
-    ADD CONSTRAINT object_activity_design_object_fkey FOREIGN KEY (design, object) REFERENCES cortex.objects(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
-
-
---
--- Name: object_activity object_activity_design_read_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.object_activity
-    ADD CONSTRAINT object_activity_design_read_fkey FOREIGN KEY (design, read) REFERENCES cortex.source_reads(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
-
-
---
 -- Name: object_kinds object_kinds_details_plugin_details_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
 --
 
@@ -18672,30 +19321,6 @@ ALTER TABLE ONLY cortex.object_kinds
 
 ALTER TABLE ONLY cortex.object_kinds
     ADD CONSTRAINT object_kinds_engine_until_fkey FOREIGN KEY (engine, until) REFERENCES cortex.engine_versions(engine, version);
-
-
---
--- Name: object_sizes object_sizes_design_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.object_sizes
-    ADD CONSTRAINT object_sizes_design_fkey FOREIGN KEY (design) REFERENCES cortex.designs(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
-
-
---
--- Name: object_sizes object_sizes_design_object_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.object_sizes
-    ADD CONSTRAINT object_sizes_design_object_fkey FOREIGN KEY (design, object) REFERENCES cortex.objects(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
-
-
---
--- Name: object_sizes object_sizes_design_read_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.object_sizes
-    ADD CONSTRAINT object_sizes_design_read_fkey FOREIGN KEY (design, read) REFERENCES cortex.source_reads(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
 
 
 --
@@ -18771,46 +19396,6 @@ ALTER TABLE ONLY cortex.plugin_tables
 
 
 --
--- Name: read_scope_kinds read_scope_kinds_kind_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.read_scope_kinds
-    ADD CONSTRAINT read_scope_kinds_kind_fkey FOREIGN KEY (kind) REFERENCES cortex.object_kinds(id);
-
-
---
--- Name: read_scope_kinds read_scope_kinds_scope_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.read_scope_kinds
-    ADD CONSTRAINT read_scope_kinds_scope_fkey FOREIGN KEY (scope) REFERENCES cortex.read_scopes(id) ON DELETE CASCADE;
-
-
---
--- Name: read_scope_objects read_scope_objects_kind_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.read_scope_objects
-    ADD CONSTRAINT read_scope_objects_kind_fkey FOREIGN KEY (kind) REFERENCES cortex.object_kinds(id);
-
-
---
--- Name: read_scope_objects read_scope_objects_scope_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.read_scope_objects
-    ADD CONSTRAINT read_scope_objects_scope_fkey FOREIGN KEY (scope) REFERENCES cortex.read_scopes(id) ON DELETE CASCADE;
-
-
---
--- Name: read_scopes read_scopes_connection_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.read_scopes
-    ADD CONSTRAINT read_scopes_connection_fkey FOREIGN KEY (connection) REFERENCES cortex.workspace_connections(id) ON DELETE CASCADE;
-
-
---
 -- Name: row_changes row_changes_design_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
 --
 
@@ -18824,118 +19409,6 @@ ALTER TABLE ONLY cortex.row_changes
 
 ALTER TABLE ONLY cortex.row_changes
     ADD CONSTRAINT row_changes_design_operation_fkey FOREIGN KEY (design, operation) REFERENCES cortex.operations(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
-
-
---
--- Name: source_read_counts source_read_counts_design_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.source_read_counts
-    ADD CONSTRAINT source_read_counts_design_fkey FOREIGN KEY (design) REFERENCES cortex.designs(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
-
-
---
--- Name: source_read_counts source_read_counts_design_step_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.source_read_counts
-    ADD CONSTRAINT source_read_counts_design_step_fkey FOREIGN KEY (design, step) REFERENCES cortex.source_read_steps(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
-
-
---
--- Name: source_read_statements source_read_statements_design_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.source_read_statements
-    ADD CONSTRAINT source_read_statements_design_fkey FOREIGN KEY (design) REFERENCES cortex.designs(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
-
-
---
--- Name: source_read_statements source_read_statements_design_read_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.source_read_statements
-    ADD CONSTRAINT source_read_statements_design_read_fkey FOREIGN KEY (design, read) REFERENCES cortex.source_reads(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
-
-
---
--- Name: source_read_statements source_read_statements_design_step_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.source_read_statements
-    ADD CONSTRAINT source_read_statements_design_step_fkey FOREIGN KEY (design, step) REFERENCES cortex.source_read_steps(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
-
-
---
--- Name: source_read_steps source_read_steps_design_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.source_read_steps
-    ADD CONSTRAINT source_read_steps_design_fkey FOREIGN KEY (design) REFERENCES cortex.designs(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
-
-
---
--- Name: source_read_steps source_read_steps_design_read_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.source_read_steps
-    ADD CONSTRAINT source_read_steps_design_read_fkey FOREIGN KEY (design, read) REFERENCES cortex.source_reads(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
-
-
---
--- Name: source_reads source_reads_connection_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.source_reads
-    ADD CONSTRAINT source_reads_connection_fkey FOREIGN KEY (connection) REFERENCES cortex.workspace_connections(id) ON DELETE SET NULL;
-
-
---
--- Name: source_reads source_reads_design_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.source_reads
-    ADD CONSTRAINT source_reads_design_fkey FOREIGN KEY (design) REFERENCES cortex.designs(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
-
-
---
--- Name: source_reads source_reads_design_turn_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.source_reads
-    ADD CONSTRAINT source_reads_design_turn_fkey FOREIGN KEY (design, turn) REFERENCES cortex.turns(design, id) DEFERRABLE INITIALLY DEFERRED;
-
-
---
--- Name: source_reads source_reads_scope_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.source_reads
-    ADD CONSTRAINT source_reads_scope_fkey FOREIGN KEY (scope) REFERENCES cortex.read_scopes(id) ON DELETE SET NULL;
-
-
---
--- Name: statement_digests statement_digests_design_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.statement_digests
-    ADD CONSTRAINT statement_digests_design_fkey FOREIGN KEY (design) REFERENCES cortex.designs(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
-
-
---
--- Name: statement_digests statement_digests_design_object_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.statement_digests
-    ADD CONSTRAINT statement_digests_design_object_fkey FOREIGN KEY (design, object) REFERENCES cortex.objects(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
-
-
---
--- Name: statement_digests statement_digests_design_read_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.statement_digests
-    ADD CONSTRAINT statement_digests_design_read_fkey FOREIGN KEY (design, read) REFERENCES cortex.source_reads(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
 
 
 --
@@ -18960,38 +19433,6 @@ ALTER TABLE ONLY cortex.turns
 
 ALTER TABLE ONLY cortex.turns
     ADD CONSTRAINT turns_design_parent_fkey FOREIGN KEY (design, parent) REFERENCES cortex.turns(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
-
-
---
--- Name: workspace_connections workspace_connections_engine_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.workspace_connections
-    ADD CONSTRAINT workspace_connections_engine_fkey FOREIGN KEY (engine) REFERENCES cortex.engines(id);
-
-
---
--- Name: workspace_design_connections workspace_design_connections_connection_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.workspace_design_connections
-    ADD CONSTRAINT workspace_design_connections_connection_fkey FOREIGN KEY (connection) REFERENCES cortex.workspace_connections(id) ON DELETE CASCADE;
-
-
---
--- Name: workspace_design_connections workspace_design_connections_design_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.workspace_design_connections
-    ADD CONSTRAINT workspace_design_connections_design_fkey FOREIGN KEY (design) REFERENCES cortex.designs(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
-
-
---
--- Name: workspace_design_connections workspace_design_connections_scope_fkey; Type: FK CONSTRAINT; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE ONLY cortex.workspace_design_connections
-    ADD CONSTRAINT workspace_design_connections_scope_fkey FOREIGN KEY (scope) REFERENCES cortex.read_scopes(id) ON DELETE CASCADE;
 
 
 --
@@ -19071,7 +19512,7 @@ ALTER TABLE ONLY engine_mysql.compression_dictionaries
 --
 
 ALTER TABLE ONLY engine_mysql.connections
-    ADD CONSTRAINT connections_id_fkey FOREIGN KEY (id) REFERENCES cortex.workspace_connections(id) ON DELETE CASCADE;
+    ADD CONSTRAINT connections_id_fkey FOREIGN KEY (id) REFERENCES workspace.connections(id) ON DELETE CASCADE;
 
 
 --
@@ -21539,6 +21980,270 @@ ALTER TABLE ONLY knowledge.verifications
 
 
 --
+-- Name: capture_items capture_items_capture_fkey; Type: FK CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE ONLY sonar.capture_items
+    ADD CONSTRAINT capture_items_capture_fkey FOREIGN KEY (capture) REFERENCES sonar.captures(id) ON DELETE CASCADE;
+
+
+--
+-- Name: capture_rows capture_rows_capture_item_fkey; Type: FK CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE sonar.capture_rows
+    ADD CONSTRAINT capture_rows_capture_item_fkey FOREIGN KEY (capture, item) REFERENCES sonar.capture_items(capture, id) ON DELETE CASCADE;
+
+
+--
+-- Name: captures captures_connection_fkey; Type: FK CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE ONLY sonar.captures
+    ADD CONSTRAINT captures_connection_fkey FOREIGN KEY (connection) REFERENCES workspace.connections(id) ON DELETE SET NULL;
+
+
+--
+-- Name: captures captures_design_fkey; Type: FK CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE ONLY sonar.captures
+    ADD CONSTRAINT captures_design_fkey FOREIGN KEY (design) REFERENCES cortex.designs(id) ON DELETE SET NULL;
+
+
+--
+-- Name: captures captures_engine_fkey; Type: FK CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE ONLY sonar.captures
+    ADD CONSTRAINT captures_engine_fkey FOREIGN KEY (engine) REFERENCES cortex.engines(id);
+
+
+--
+-- Name: captures captures_engine_flavor_fkey; Type: FK CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE ONLY sonar.captures
+    ADD CONSTRAINT captures_engine_flavor_fkey FOREIGN KEY (engine, flavor) REFERENCES cortex.engine_flavors(engine, flavor);
+
+
+--
+-- Name: captures captures_kind_fkey; Type: FK CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE ONLY sonar.captures
+    ADD CONSTRAINT captures_kind_fkey FOREIGN KEY (kind) REFERENCES sonar.capture_kinds(id);
+
+
+--
+-- Name: captures captures_workspace_fkey; Type: FK CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE ONLY sonar.captures
+    ADD CONSTRAINT captures_workspace_fkey FOREIGN KEY (workspace) REFERENCES workspace.workspaces(id) ON DELETE CASCADE;
+
+
+--
+-- Name: index_activity index_activity_capture_fkey; Type: FK CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE sonar.index_activity
+    ADD CONSTRAINT index_activity_capture_fkey FOREIGN KEY (capture) REFERENCES sonar.captures(id) ON DELETE CASCADE;
+
+
+--
+-- Name: index_activity index_activity_design_fkey; Type: FK CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE sonar.index_activity
+    ADD CONSTRAINT index_activity_design_fkey FOREIGN KEY (design) REFERENCES cortex.designs(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: index_activity index_activity_design_index_fkey; Type: FK CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE sonar.index_activity
+    ADD CONSTRAINT index_activity_design_index_fkey FOREIGN KEY (design, index) REFERENCES cortex.indexes(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: object_activity object_activity_capture_fkey; Type: FK CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE sonar.object_activity
+    ADD CONSTRAINT object_activity_capture_fkey FOREIGN KEY (capture) REFERENCES sonar.captures(id) ON DELETE CASCADE;
+
+
+--
+-- Name: object_activity object_activity_design_fkey; Type: FK CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE sonar.object_activity
+    ADD CONSTRAINT object_activity_design_fkey FOREIGN KEY (design) REFERENCES cortex.designs(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: object_activity object_activity_design_object_fkey; Type: FK CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE sonar.object_activity
+    ADD CONSTRAINT object_activity_design_object_fkey FOREIGN KEY (design, object) REFERENCES cortex.objects(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: object_sizes object_sizes_capture_fkey; Type: FK CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE sonar.object_sizes
+    ADD CONSTRAINT object_sizes_capture_fkey FOREIGN KEY (capture) REFERENCES sonar.captures(id) ON DELETE CASCADE;
+
+
+--
+-- Name: object_sizes object_sizes_design_fkey; Type: FK CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE sonar.object_sizes
+    ADD CONSTRAINT object_sizes_design_fkey FOREIGN KEY (design) REFERENCES cortex.designs(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: object_sizes object_sizes_design_object_fkey; Type: FK CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE sonar.object_sizes
+    ADD CONSTRAINT object_sizes_design_object_fkey FOREIGN KEY (design, object) REFERENCES cortex.objects(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: population_checks population_checks_capture_population_fkey; Type: FK CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE sonar.population_checks
+    ADD CONSTRAINT population_checks_capture_population_fkey FOREIGN KEY (capture, population) REFERENCES sonar.populations(capture, id) ON DELETE CASCADE;
+
+
+--
+-- Name: population_items population_items_capture_population_fkey; Type: FK CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE sonar.population_items
+    ADD CONSTRAINT population_items_capture_population_fkey FOREIGN KEY (capture, population) REFERENCES sonar.populations(capture, id) ON DELETE CASCADE;
+
+
+--
+-- Name: populations populations_capture_fkey; Type: FK CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE ONLY sonar.populations
+    ADD CONSTRAINT populations_capture_fkey FOREIGN KEY (capture) REFERENCES sonar.captures(id) ON DELETE SET NULL;
+
+
+--
+-- Name: populations populations_design_fkey; Type: FK CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE ONLY sonar.populations
+    ADD CONSTRAINT populations_design_fkey FOREIGN KEY (design) REFERENCES cortex.designs(id) ON DELETE CASCADE;
+
+
+--
+-- Name: populations populations_kind_fkey; Type: FK CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE ONLY sonar.populations
+    ADD CONSTRAINT populations_kind_fkey FOREIGN KEY (kind) REFERENCES sonar.capture_kinds(id);
+
+
+--
+-- Name: populations populations_turn_fkey; Type: FK CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE ONLY sonar.populations
+    ADD CONSTRAINT populations_turn_fkey FOREIGN KEY (turn) REFERENCES cortex.turns(id) ON DELETE SET NULL;
+
+
+--
+-- Name: populations populations_workspace_fkey; Type: FK CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE ONLY sonar.populations
+    ADD CONSTRAINT populations_workspace_fkey FOREIGN KEY (workspace) REFERENCES workspace.workspaces(id) ON DELETE CASCADE;
+
+
+--
+-- Name: settings settings_engine_fkey; Type: FK CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE ONLY sonar.settings
+    ADD CONSTRAINT settings_engine_fkey FOREIGN KEY (engine) REFERENCES cortex.engines(id) ON DELETE CASCADE;
+
+
+--
+-- Name: statement_digests statement_digests_capture_fkey; Type: FK CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE sonar.statement_digests
+    ADD CONSTRAINT statement_digests_capture_fkey FOREIGN KEY (capture) REFERENCES sonar.captures(id) ON DELETE CASCADE;
+
+
+--
+-- Name: statement_digests statement_digests_design_fkey; Type: FK CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE sonar.statement_digests
+    ADD CONSTRAINT statement_digests_design_fkey FOREIGN KEY (design) REFERENCES cortex.designs(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: statement_digests statement_digests_design_object_fkey; Type: FK CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE sonar.statement_digests
+    ADD CONSTRAINT statement_digests_design_object_fkey FOREIGN KEY (design, object) REFERENCES cortex.objects(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: steps steps_engine_fkey; Type: FK CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE ONLY sonar.steps
+    ADD CONSTRAINT steps_engine_fkey FOREIGN KEY (engine) REFERENCES cortex.engines(id) ON DELETE CASCADE;
+
+
+--
+-- Name: workspace_settings workspace_settings_capture_fkey; Type: FK CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE ONLY sonar.workspace_settings
+    ADD CONSTRAINT workspace_settings_capture_fkey FOREIGN KEY (capture) REFERENCES sonar.captures(id) ON DELETE CASCADE;
+
+
+--
+-- Name: workspace_settings workspace_settings_connection_fkey; Type: FK CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE ONLY sonar.workspace_settings
+    ADD CONSTRAINT workspace_settings_connection_fkey FOREIGN KEY (connection) REFERENCES workspace.connections(id) ON DELETE CASCADE;
+
+
+--
+-- Name: workspace_settings workspace_settings_setting_value_type_fkey; Type: FK CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE ONLY sonar.workspace_settings
+    ADD CONSTRAINT workspace_settings_setting_value_type_fkey FOREIGN KEY (setting, value_type) REFERENCES sonar.settings(id, value_type) ON DELETE CASCADE;
+
+
+--
+-- Name: workspace_settings workspace_settings_workspace_fkey; Type: FK CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE ONLY sonar.workspace_settings
+    ADD CONSTRAINT workspace_settings_workspace_fkey FOREIGN KEY (workspace) REFERENCES workspace.workspaces(id) ON DELETE CASCADE;
+
+
+--
 -- Name: categories categories_design_fkey; Type: FK CONSTRAINT; Schema: ui; Owner: ui_owner
 --
 
@@ -21568,6 +22273,54 @@ ALTER TABLE ONLY ui.category_members
 
 ALTER TABLE ONLY ui.category_members
     ADD CONSTRAINT category_members_design_object_fkey FOREIGN KEY (design, object) REFERENCES cortex.objects(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: connection_test_rights connection_test_rights_test_fkey; Type: FK CONSTRAINT; Schema: workspace; Owner: workspace_owner
+--
+
+ALTER TABLE ONLY workspace.connection_test_rights
+    ADD CONSTRAINT connection_test_rights_test_fkey FOREIGN KEY (test) REFERENCES workspace.connection_tests(id) ON DELETE CASCADE;
+
+
+--
+-- Name: connection_test_steps connection_test_steps_test_fkey; Type: FK CONSTRAINT; Schema: workspace; Owner: workspace_owner
+--
+
+ALTER TABLE ONLY workspace.connection_test_steps
+    ADD CONSTRAINT connection_test_steps_test_fkey FOREIGN KEY (test) REFERENCES workspace.connection_tests(id) ON DELETE CASCADE;
+
+
+--
+-- Name: connection_tests connection_tests_connection_fkey; Type: FK CONSTRAINT; Schema: workspace; Owner: workspace_owner
+--
+
+ALTER TABLE ONLY workspace.connection_tests
+    ADD CONSTRAINT connection_tests_connection_fkey FOREIGN KEY (connection) REFERENCES workspace.connections(id) ON DELETE CASCADE;
+
+
+--
+-- Name: connections connections_engine_fkey; Type: FK CONSTRAINT; Schema: workspace; Owner: workspace_owner
+--
+
+ALTER TABLE ONLY workspace.connections
+    ADD CONSTRAINT connections_engine_fkey FOREIGN KEY (engine) REFERENCES cortex.engines(id);
+
+
+--
+-- Name: design_connections design_connections_connection_fkey; Type: FK CONSTRAINT; Schema: workspace; Owner: workspace_owner
+--
+
+ALTER TABLE ONLY workspace.design_connections
+    ADD CONSTRAINT design_connections_connection_fkey FOREIGN KEY (connection) REFERENCES workspace.connections(id) ON DELETE CASCADE;
+
+
+--
+-- Name: design_connections design_connections_design_fkey; Type: FK CONSTRAINT; Schema: workspace; Owner: workspace_owner
+--
+
+ALTER TABLE ONLY workspace.design_connections
+    ADD CONSTRAINT design_connections_design_fkey FOREIGN KEY (design) REFERENCES cortex.designs(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
 
 
 --
@@ -21649,13 +22402,6 @@ CREATE POLICY everyone ON cortex.designs TO cortex_agent, cortex_owner, cortex_r
 
 
 --
--- Name: index_activity everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
---
-
-CREATE POLICY everyone ON cortex.index_activity TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
-
-
---
 -- Name: index_parts everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
 --
 
@@ -21705,20 +22451,6 @@ CREATE POLICY everyone ON cortex.namespaces TO cortex_agent, cortex_owner, corte
 
 
 --
--- Name: object_activity everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
---
-
-CREATE POLICY everyone ON cortex.object_activity TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
-
-
---
--- Name: object_sizes everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
---
-
-CREATE POLICY everyone ON cortex.object_sizes TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
-
-
---
 -- Name: objects everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
 --
 
@@ -21740,66 +22472,11 @@ CREATE POLICY everyone ON cortex.row_changes TO cortex_agent, cortex_owner, cort
 
 
 --
--- Name: source_read_counts everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
---
-
-CREATE POLICY everyone ON cortex.source_read_counts TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
-
-
---
--- Name: source_read_statements everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
---
-
-CREATE POLICY everyone ON cortex.source_read_statements TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
-
-
---
--- Name: source_read_steps everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
---
-
-CREATE POLICY everyone ON cortex.source_read_steps TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
-
-
---
--- Name: source_reads everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
---
-
-CREATE POLICY everyone ON cortex.source_reads TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
-
-
---
--- Name: statement_digests everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
---
-
-CREATE POLICY everyone ON cortex.statement_digests TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
-
-
---
 -- Name: turns everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
 --
 
 CREATE POLICY everyone ON cortex.turns TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
 
-
---
--- Name: workspace_connections everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
---
-
-CREATE POLICY everyone ON cortex.workspace_connections TO cortex_agent, cortex_reader, cortex_service USING (true) WITH CHECK (true);
-
-
---
--- Name: workspace_design_connections everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
---
-
-CREATE POLICY everyone ON cortex.workspace_design_connections TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
-
-
---
--- Name: index_activity; Type: ROW SECURITY; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE cortex.index_activity ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: index_parts; Type: ROW SECURITY; Schema: cortex; Owner: cortex_owner
@@ -21842,18 +22519,6 @@ ALTER TABLE cortex.locked_versions ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE cortex.namespaces ENABLE ROW LEVEL SECURITY;
-
---
--- Name: object_activity; Type: ROW SECURITY; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE cortex.object_activity ENABLE ROW LEVEL SECURITY;
-
---
--- Name: object_sizes; Type: ROW SECURITY; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE cortex.object_sizes ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: objects; Type: ROW SECURITY; Schema: cortex; Owner: cortex_owner
@@ -21910,13 +22575,6 @@ CREATE POLICY own_engine ON cortex.designs USING ((id IN ( SELECT cortex.designs
 
 
 --
--- Name: index_activity own_engine; Type: POLICY; Schema: cortex; Owner: cortex_owner
---
-
-CREATE POLICY own_engine ON cortex.index_activity USING ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of))) WITH CHECK ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of)));
-
-
---
 -- Name: index_parts own_engine; Type: POLICY; Schema: cortex; Owner: cortex_owner
 --
 
@@ -21966,20 +22624,6 @@ CREATE POLICY own_engine ON cortex.namespaces USING ((design IN ( SELECT cortex.
 
 
 --
--- Name: object_activity own_engine; Type: POLICY; Schema: cortex; Owner: cortex_owner
---
-
-CREATE POLICY own_engine ON cortex.object_activity USING ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of))) WITH CHECK ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of)));
-
-
---
--- Name: object_sizes own_engine; Type: POLICY; Schema: cortex; Owner: cortex_owner
---
-
-CREATE POLICY own_engine ON cortex.object_sizes USING ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of))) WITH CHECK ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of)));
-
-
---
 -- Name: objects own_engine; Type: POLICY; Schema: cortex; Owner: cortex_owner
 --
 
@@ -22001,59 +22645,10 @@ CREATE POLICY own_engine ON cortex.row_changes USING ((design IN ( SELECT cortex
 
 
 --
--- Name: source_read_counts own_engine; Type: POLICY; Schema: cortex; Owner: cortex_owner
---
-
-CREATE POLICY own_engine ON cortex.source_read_counts USING ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of))) WITH CHECK ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of)));
-
-
---
--- Name: source_read_statements own_engine; Type: POLICY; Schema: cortex; Owner: cortex_owner
---
-
-CREATE POLICY own_engine ON cortex.source_read_statements USING ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of))) WITH CHECK ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of)));
-
-
---
--- Name: source_read_steps own_engine; Type: POLICY; Schema: cortex; Owner: cortex_owner
---
-
-CREATE POLICY own_engine ON cortex.source_read_steps USING ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of))) WITH CHECK ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of)));
-
-
---
--- Name: source_reads own_engine; Type: POLICY; Schema: cortex; Owner: cortex_owner
---
-
-CREATE POLICY own_engine ON cortex.source_reads USING ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of))) WITH CHECK ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of)));
-
-
---
--- Name: statement_digests own_engine; Type: POLICY; Schema: cortex; Owner: cortex_owner
---
-
-CREATE POLICY own_engine ON cortex.statement_digests USING ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of))) WITH CHECK ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of)));
-
-
---
 -- Name: turns own_engine; Type: POLICY; Schema: cortex; Owner: cortex_owner
 --
 
 CREATE POLICY own_engine ON cortex.turns USING ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of))) WITH CHECK ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of)));
-
-
---
--- Name: workspace_connections own_engine; Type: POLICY; Schema: cortex; Owner: cortex_owner
---
-
-CREATE POLICY own_engine ON cortex.workspace_connections USING ((engine IN ( SELECT cortex.engines_of(CURRENT_USER) AS engines_of))) WITH CHECK ((engine IN ( SELECT cortex.engines_of(CURRENT_USER) AS engines_of)));
-
-
---
--- Name: workspace_design_connections own_engine; Type: POLICY; Schema: cortex; Owner: cortex_owner
---
-
-CREATE POLICY own_engine ON cortex.workspace_design_connections USING ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of))) WITH CHECK ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of)));
 
 
 --
@@ -22063,52 +22658,10 @@ CREATE POLICY own_engine ON cortex.workspace_design_connections USING ((design I
 ALTER TABLE cortex.row_changes ENABLE ROW LEVEL SECURITY;
 
 --
--- Name: source_read_counts; Type: ROW SECURITY; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE cortex.source_read_counts ENABLE ROW LEVEL SECURITY;
-
---
--- Name: source_read_statements; Type: ROW SECURITY; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE cortex.source_read_statements ENABLE ROW LEVEL SECURITY;
-
---
--- Name: source_read_steps; Type: ROW SECURITY; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE cortex.source_read_steps ENABLE ROW LEVEL SECURITY;
-
---
--- Name: source_reads; Type: ROW SECURITY; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE cortex.source_reads ENABLE ROW LEVEL SECURITY;
-
---
--- Name: statement_digests; Type: ROW SECURITY; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE cortex.statement_digests ENABLE ROW LEVEL SECURITY;
-
---
 -- Name: turns; Type: ROW SECURITY; Schema: cortex; Owner: cortex_owner
 --
 
 ALTER TABLE cortex.turns ENABLE ROW LEVEL SECURITY;
-
---
--- Name: workspace_connections; Type: ROW SECURITY; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE cortex.workspace_connections ENABLE ROW LEVEL SECURITY;
-
---
--- Name: workspace_design_connections; Type: ROW SECURITY; Schema: cortex; Owner: cortex_owner
---
-
-ALTER TABLE cortex.workspace_design_connections ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: accounts; Type: ROW SECURITY; Schema: engine_mysql; Owner: engine_mysql_owner
@@ -22443,11 +22996,11 @@ CREATE POLICY own_engine ON engine_mysql.compression_dictionaries USING ((design
 -- Name: connections own_engine; Type: POLICY; Schema: engine_mysql; Owner: engine_mysql_owner
 --
 
-CREATE POLICY own_engine ON engine_mysql.connections USING ((id IN ( SELECT workspace_connections.id
-   FROM cortex.workspace_connections
-  WHERE (workspace_connections.engine IN ( SELECT cortex.engines_of(CURRENT_USER) AS engines_of))))) WITH CHECK ((id IN ( SELECT workspace_connections.id
-   FROM cortex.workspace_connections
-  WHERE (workspace_connections.engine IN ( SELECT cortex.engines_of(CURRENT_USER) AS engines_of)))));
+CREATE POLICY own_engine ON engine_mysql.connections USING ((id IN ( SELECT connections_1.id
+   FROM workspace.connections connections_1
+  WHERE (connections_1.engine IN ( SELECT cortex.engines_of(CURRENT_USER) AS engines_of))))) WITH CHECK ((id IN ( SELECT connections_1.id
+   FROM workspace.connections connections_1
+  WHERE (connections_1.engine IN ( SELECT cortex.engines_of(CURRENT_USER) AS engines_of)))));
 
 
 --
@@ -22855,6 +23408,245 @@ CREATE POLICY own_engine ON insight.routine_steps USING ((design IN ( SELECT cor
 ALTER TABLE insight.routine_steps ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: capture_items; Type: ROW SECURITY; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE sonar.capture_items ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: capture_kinds; Type: ROW SECURITY; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE sonar.capture_kinds ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: capture_rows; Type: ROW SECURITY; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE sonar.capture_rows ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: captures; Type: ROW SECURITY; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE sonar.captures ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: capture_items everyone; Type: POLICY; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE POLICY everyone ON sonar.capture_items TO cortex_agent, cortex_owner, cortex_reader, cortex_service, sonar_service USING (true) WITH CHECK (true);
+
+
+--
+-- Name: capture_kinds everyone; Type: POLICY; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE POLICY everyone ON sonar.capture_kinds TO cortex_agent, cortex_owner, cortex_reader, cortex_service, sonar_service USING (true) WITH CHECK (true);
+
+
+--
+-- Name: capture_rows everyone; Type: POLICY; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE POLICY everyone ON sonar.capture_rows TO cortex_agent, cortex_owner, cortex_reader, cortex_service, sonar_service USING (true) WITH CHECK (true);
+
+
+--
+-- Name: captures everyone; Type: POLICY; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE POLICY everyone ON sonar.captures TO cortex_agent, cortex_owner, cortex_reader, cortex_service, sonar_service USING (true) WITH CHECK (true);
+
+
+--
+-- Name: index_activity everyone; Type: POLICY; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE POLICY everyone ON sonar.index_activity TO cortex_agent, cortex_owner, cortex_reader, cortex_service, sonar_service USING (true) WITH CHECK (true);
+
+
+--
+-- Name: object_activity everyone; Type: POLICY; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE POLICY everyone ON sonar.object_activity TO cortex_agent, cortex_owner, cortex_reader, cortex_service, sonar_service USING (true) WITH CHECK (true);
+
+
+--
+-- Name: object_sizes everyone; Type: POLICY; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE POLICY everyone ON sonar.object_sizes TO cortex_agent, cortex_owner, cortex_reader, cortex_service, sonar_service USING (true) WITH CHECK (true);
+
+
+--
+-- Name: population_checks everyone; Type: POLICY; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE POLICY everyone ON sonar.population_checks TO cortex_agent, cortex_owner, cortex_reader, cortex_service, sonar_service USING (true) WITH CHECK (true);
+
+
+--
+-- Name: population_items everyone; Type: POLICY; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE POLICY everyone ON sonar.population_items TO cortex_agent, cortex_owner, cortex_reader, cortex_service, sonar_service USING (true) WITH CHECK (true);
+
+
+--
+-- Name: populations everyone; Type: POLICY; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE POLICY everyone ON sonar.populations TO cortex_agent, cortex_owner, cortex_reader, cortex_service, sonar_service USING (true) WITH CHECK (true);
+
+
+--
+-- Name: settings everyone; Type: POLICY; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE POLICY everyone ON sonar.settings TO cortex_agent, cortex_owner, cortex_reader, cortex_service, sonar_service USING (true) WITH CHECK (true);
+
+
+--
+-- Name: statement_digests everyone; Type: POLICY; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE POLICY everyone ON sonar.statement_digests TO cortex_agent, cortex_owner, cortex_reader, cortex_service, sonar_service USING (true) WITH CHECK (true);
+
+
+--
+-- Name: steps everyone; Type: POLICY; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE POLICY everyone ON sonar.steps TO cortex_agent, cortex_owner, cortex_reader, cortex_service, sonar_service USING (true) WITH CHECK (true);
+
+
+--
+-- Name: workspace_settings everyone; Type: POLICY; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE POLICY everyone ON sonar.workspace_settings TO cortex_agent, cortex_owner, cortex_reader, cortex_service, sonar_service USING (true) WITH CHECK (true);
+
+
+--
+-- Name: index_activity; Type: ROW SECURITY; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE sonar.index_activity ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: object_activity; Type: ROW SECURITY; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE sonar.object_activity ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: object_sizes; Type: ROW SECURITY; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE sonar.object_sizes ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: capture_items own_engine; Type: POLICY; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE POLICY own_engine ON sonar.capture_items USING ((capture IN ( SELECT c.id
+   FROM sonar.captures c
+  WHERE (c.engine IN ( SELECT cortex.engines_of(CURRENT_USER) AS engines_of))))) WITH CHECK ((capture IN ( SELECT c.id
+   FROM sonar.captures c
+  WHERE (c.engine IN ( SELECT cortex.engines_of(CURRENT_USER) AS engines_of)))));
+
+
+--
+-- Name: capture_rows own_engine; Type: POLICY; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE POLICY own_engine ON sonar.capture_rows USING ((capture IN ( SELECT c.id
+   FROM sonar.captures c
+  WHERE (c.engine IN ( SELECT cortex.engines_of(CURRENT_USER) AS engines_of))))) WITH CHECK ((capture IN ( SELECT c.id
+   FROM sonar.captures c
+  WHERE (c.engine IN ( SELECT cortex.engines_of(CURRENT_USER) AS engines_of)))));
+
+
+--
+-- Name: captures own_engine; Type: POLICY; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE POLICY own_engine ON sonar.captures USING ((engine IN ( SELECT cortex.engines_of(CURRENT_USER) AS engines_of))) WITH CHECK ((engine IN ( SELECT cortex.engines_of(CURRENT_USER) AS engines_of)));
+
+
+--
+-- Name: index_activity own_engine; Type: POLICY; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE POLICY own_engine ON sonar.index_activity USING ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of))) WITH CHECK ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of)));
+
+
+--
+-- Name: object_activity own_engine; Type: POLICY; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE POLICY own_engine ON sonar.object_activity USING ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of))) WITH CHECK ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of)));
+
+
+--
+-- Name: object_sizes own_engine; Type: POLICY; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE POLICY own_engine ON sonar.object_sizes USING ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of))) WITH CHECK ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of)));
+
+
+--
+-- Name: statement_digests own_engine; Type: POLICY; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE POLICY own_engine ON sonar.statement_digests USING ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of))) WITH CHECK ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of)));
+
+
+--
+-- Name: population_checks; Type: ROW SECURITY; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE sonar.population_checks ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: population_items; Type: ROW SECURITY; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE sonar.population_items ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: populations; Type: ROW SECURITY; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE sonar.populations ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: settings; Type: ROW SECURITY; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE sonar.settings ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: statement_digests; Type: ROW SECURITY; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE sonar.statement_digests ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: steps; Type: ROW SECURITY; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE sonar.steps ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: workspace_settings; Type: ROW SECURITY; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE sonar.workspace_settings ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: categories; Type: ROW SECURITY; Schema: ui; Owner: ui_owner
 --
 
@@ -22895,6 +23687,59 @@ CREATE POLICY own_engine ON ui.category_members USING ((design IN ( SELECT corte
 
 
 --
+-- Name: connections; Type: ROW SECURITY; Schema: workspace; Owner: workspace_owner
+--
+
+ALTER TABLE workspace.connections ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: design_connections; Type: ROW SECURITY; Schema: workspace; Owner: workspace_owner
+--
+
+ALTER TABLE workspace.design_connections ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: connections everyone; Type: POLICY; Schema: workspace; Owner: workspace_owner
+--
+
+CREATE POLICY everyone ON workspace.connections TO cortex_agent, cortex_reader, cortex_service USING (true) WITH CHECK (true);
+
+
+--
+-- Name: design_connections everyone; Type: POLICY; Schema: workspace; Owner: workspace_owner
+--
+
+CREATE POLICY everyone ON workspace.design_connections TO cortex_agent, cortex_owner, cortex_reader, cortex_service, sonar_service USING (true) WITH CHECK (true);
+
+
+--
+-- Name: workspaces everyone; Type: POLICY; Schema: workspace; Owner: workspace_owner
+--
+
+CREATE POLICY everyone ON workspace.workspaces TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
+
+
+--
+-- Name: connections own_engine; Type: POLICY; Schema: workspace; Owner: workspace_owner
+--
+
+CREATE POLICY own_engine ON workspace.connections USING ((engine IN ( SELECT cortex.engines_of(CURRENT_USER) AS engines_of))) WITH CHECK ((engine IN ( SELECT cortex.engines_of(CURRENT_USER) AS engines_of)));
+
+
+--
+-- Name: design_connections own_engine; Type: POLICY; Schema: workspace; Owner: workspace_owner
+--
+
+CREATE POLICY own_engine ON workspace.design_connections USING ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of))) WITH CHECK ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of)));
+
+
+--
+-- Name: workspaces; Type: ROW SECURITY; Schema: workspace; Owner: workspace_owner
+--
+
+ALTER TABLE workspace.workspaces ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: SCHEMA cortex; Type: ACL; Schema: -; Owner: cortex_owner
 --
 
@@ -22907,8 +23752,12 @@ GRANT USAGE ON SCHEMA cortex TO insight_owner;
 GRANT USAGE ON SCHEMA cortex TO insight_service;
 GRANT USAGE ON SCHEMA cortex TO knowledge_owner;
 GRANT USAGE ON SCHEMA cortex TO knowledge_service;
+GRANT USAGE ON SCHEMA cortex TO sonar_owner;
+GRANT USAGE ON SCHEMA cortex TO sonar_service;
 GRANT USAGE ON SCHEMA cortex TO ui_owner;
 GRANT USAGE ON SCHEMA cortex TO ui_service;
+GRANT USAGE ON SCHEMA cortex TO workspace_owner;
+GRANT USAGE ON SCHEMA cortex TO workspace_service;
 
 
 --
@@ -22995,6 +23844,19 @@ REVOKE USAGE ON SCHEMA public FROM PUBLIC;
 
 
 --
+-- Name: SCHEMA sonar; Type: ACL; Schema: -; Owner: sonar_owner
+--
+
+GRANT USAGE ON SCHEMA sonar TO cortex_agent;
+GRANT USAGE ON SCHEMA sonar TO cortex_owner;
+GRANT USAGE ON SCHEMA sonar TO cortex_reader;
+GRANT USAGE ON SCHEMA sonar TO cortex_service;
+GRANT USAGE ON SCHEMA sonar TO engine_mysql_owner;
+GRANT USAGE ON SCHEMA sonar TO engine_mysql_service;
+GRANT USAGE ON SCHEMA sonar TO sonar_service;
+
+
+--
 -- Name: SCHEMA ui; Type: ACL; Schema: -; Owner: ui_owner
 --
 
@@ -23006,6 +23868,21 @@ GRANT USAGE ON SCHEMA ui TO ui_service;
 
 
 --
+-- Name: SCHEMA workspace; Type: ACL; Schema: -; Owner: workspace_owner
+--
+
+GRANT USAGE ON SCHEMA workspace TO cortex_agent;
+GRANT USAGE ON SCHEMA workspace TO cortex_owner WITH GRANT OPTION;
+GRANT USAGE ON SCHEMA workspace TO cortex_reader;
+GRANT USAGE ON SCHEMA workspace TO cortex_service;
+GRANT USAGE ON SCHEMA workspace TO engine_mysql_owner;
+GRANT USAGE ON SCHEMA workspace TO engine_mysql_service;
+GRANT USAGE ON SCHEMA workspace TO sonar_owner;
+GRANT USAGE ON SCHEMA workspace TO sonar_service;
+GRANT USAGE ON SCHEMA workspace TO workspace_service;
+
+
+--
 -- Name: FUNCTION attach_history(ns text, tabs text[]); Type: ACL; Schema: cortex; Owner: cortex_owner
 --
 
@@ -23014,13 +23891,6 @@ GRANT ALL ON FUNCTION cortex.attach_history(ns text, tabs text[]) TO engine_mysq
 GRANT ALL ON FUNCTION cortex.attach_history(ns text, tabs text[]) TO insight_owner;
 GRANT ALL ON FUNCTION cortex.attach_history(ns text, tabs text[]) TO knowledge_owner;
 GRANT ALL ON FUNCTION cortex.attach_history(ns text, tabs text[]) TO ui_owner;
-
-
---
--- Name: FUNCTION check_connection_not_read(); Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
-REVOKE ALL ON FUNCTION cortex.check_connection_not_read() FROM PUBLIC;
 
 
 --
@@ -23052,13 +23922,6 @@ REVOKE ALL ON FUNCTION cortex.check_plugin(plugin text) FROM PUBLIC;
 
 
 --
--- Name: FUNCTION check_read_scope_part(); Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
-REVOKE ALL ON FUNCTION cortex.check_read_scope_part() FROM PUBLIC;
-
-
---
 -- Name: FUNCTION constraint_columns_target_matches(); Type: ACL; Schema: cortex; Owner: cortex_owner
 --
 
@@ -23079,8 +23942,12 @@ GRANT ALL ON FUNCTION cortex.designs_of(asking name) TO insight_owner;
 GRANT ALL ON FUNCTION cortex.designs_of(asking name) TO insight_service;
 GRANT ALL ON FUNCTION cortex.designs_of(asking name) TO knowledge_owner;
 GRANT ALL ON FUNCTION cortex.designs_of(asking name) TO knowledge_service;
+GRANT ALL ON FUNCTION cortex.designs_of(asking name) TO sonar_owner;
+GRANT ALL ON FUNCTION cortex.designs_of(asking name) TO sonar_service;
 GRANT ALL ON FUNCTION cortex.designs_of(asking name) TO ui_owner;
 GRANT ALL ON FUNCTION cortex.designs_of(asking name) TO ui_service;
+GRANT ALL ON FUNCTION cortex.designs_of(asking name) TO workspace_owner;
+GRANT ALL ON FUNCTION cortex.designs_of(asking name) TO workspace_service;
 
 
 --
@@ -23091,10 +23958,13 @@ REVOKE ALL ON FUNCTION cortex.engines_of(asking name) FROM PUBLIC;
 GRANT ALL ON FUNCTION cortex.engines_of(asking name) TO cortex_agent;
 GRANT ALL ON FUNCTION cortex.engines_of(asking name) TO cortex_reader;
 GRANT ALL ON FUNCTION cortex.engines_of(asking name) TO cortex_service;
+GRANT ALL ON FUNCTION cortex.engines_of(asking name) TO engine_mysql_owner;
 GRANT ALL ON FUNCTION cortex.engines_of(asking name) TO engine_mysql_service;
 GRANT ALL ON FUNCTION cortex.engines_of(asking name) TO insight_service;
 GRANT ALL ON FUNCTION cortex.engines_of(asking name) TO knowledge_service;
+GRANT ALL ON FUNCTION cortex.engines_of(asking name) TO sonar_service;
 GRANT ALL ON FUNCTION cortex.engines_of(asking name) TO ui_service;
+GRANT ALL ON FUNCTION cortex.engines_of(asking name) TO workspace_service;
 
 
 --
@@ -23200,6 +24070,30 @@ REVOKE ALL ON FUNCTION engine_mysql.check_flavor() FROM PUBLIC;
 
 
 --
+-- Name: FUNCTION capture_partitioned(); Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+REVOKE ALL ON FUNCTION sonar.capture_partitioned() FROM PUBLIC;
+GRANT ALL ON FUNCTION sonar.capture_partitioned() TO sonar_service;
+
+
+--
+-- Name: FUNCTION drop_capture(capture uuid); Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+REVOKE ALL ON FUNCTION sonar.drop_capture(capture uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION sonar.drop_capture(capture uuid) TO sonar_service;
+
+
+--
+-- Name: FUNCTION open_capture(capture uuid); Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+REVOKE ALL ON FUNCTION sonar.open_capture(capture uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION sonar.open_capture(capture uuid) TO sonar_service;
+
+
+--
 -- Name: TABLE branches; Type: ACL; Schema: cortex; Owner: cortex_owner
 --
 
@@ -23223,37 +24117,6 @@ GRANT SELECT ON TABLE cortex.columns TO ui_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.columns TO cortex_agent;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.columns TO cortex_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.columns TO engine_mysql_service;
-
-
---
--- Name: TABLE connection_test_rights; Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
-GRANT SELECT ON TABLE cortex.connection_test_rights TO cortex_agent;
-GRANT SELECT ON TABLE cortex.connection_test_rights TO cortex_reader;
-GRANT SELECT,INSERT ON TABLE cortex.connection_test_rights TO cortex_service;
-
-
---
--- Name: TABLE connection_test_steps; Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
-GRANT SELECT ON TABLE cortex.connection_test_steps TO cortex_agent;
-GRANT SELECT ON TABLE cortex.connection_test_steps TO cortex_reader;
-GRANT SELECT,INSERT ON TABLE cortex.connection_test_steps TO cortex_service;
-
-
---
--- Name: TABLE connection_tests; Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
-GRANT REFERENCES ON TABLE cortex.connection_tests TO engine_mysql_owner;
-GRANT REFERENCES ON TABLE cortex.connection_tests TO insight_owner;
-GRANT REFERENCES ON TABLE cortex.connection_tests TO knowledge_owner;
-GRANT REFERENCES ON TABLE cortex.connection_tests TO ui_owner;
-GRANT SELECT ON TABLE cortex.connection_tests TO cortex_agent;
-GRANT SELECT ON TABLE cortex.connection_tests TO cortex_reader;
-GRANT SELECT,INSERT ON TABLE cortex.connection_tests TO cortex_service;
 
 
 --
@@ -23310,7 +24173,9 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.dependencies TO engine_mysql_s
 GRANT REFERENCES ON TABLE cortex.designs TO engine_mysql_owner;
 GRANT REFERENCES ON TABLE cortex.designs TO insight_owner;
 GRANT REFERENCES ON TABLE cortex.designs TO knowledge_owner;
+GRANT REFERENCES ON TABLE cortex.designs TO sonar_owner;
 GRANT REFERENCES ON TABLE cortex.designs TO ui_owner;
+GRANT REFERENCES ON TABLE cortex.designs TO workspace_owner;
 GRANT SELECT ON TABLE cortex.designs TO cortex_agent;
 GRANT SELECT ON TABLE cortex.designs TO cortex_reader;
 GRANT SELECT ON TABLE cortex.designs TO engine_mysql_service;
@@ -23327,6 +24192,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.designs TO cortex_service;
 GRANT REFERENCES ON TABLE cortex.engine_flavors TO engine_mysql_owner;
 GRANT REFERENCES ON TABLE cortex.engine_flavors TO insight_owner;
 GRANT REFERENCES ON TABLE cortex.engine_flavors TO knowledge_owner;
+GRANT REFERENCES ON TABLE cortex.engine_flavors TO sonar_owner;
 GRANT REFERENCES ON TABLE cortex.engine_flavors TO ui_owner;
 GRANT SELECT ON TABLE cortex.engine_flavors TO cortex_agent;
 GRANT SELECT ON TABLE cortex.engine_flavors TO cortex_reader;
@@ -23361,7 +24227,9 @@ GRANT SELECT ON TABLE cortex.engine_versions TO ui_service;
 GRANT REFERENCES ON TABLE cortex.engines TO engine_mysql_owner;
 GRANT REFERENCES ON TABLE cortex.engines TO insight_owner;
 GRANT REFERENCES ON TABLE cortex.engines TO knowledge_owner;
+GRANT REFERENCES ON TABLE cortex.engines TO sonar_owner;
 GRANT REFERENCES ON TABLE cortex.engines TO ui_owner;
+GRANT REFERENCES ON TABLE cortex.engines TO workspace_owner;
 GRANT SELECT ON TABLE cortex.engines TO cortex_agent;
 GRANT SELECT ON TABLE cortex.engines TO cortex_reader;
 GRANT SELECT ON TABLE cortex.engines TO cortex_service;
@@ -23369,15 +24237,6 @@ GRANT SELECT ON TABLE cortex.engines TO engine_mysql_service;
 GRANT SELECT ON TABLE cortex.engines TO insight_service;
 GRANT SELECT ON TABLE cortex.engines TO knowledge_service;
 GRANT SELECT ON TABLE cortex.engines TO ui_service;
-
-
---
--- Name: TABLE index_activity; Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
-GRANT SELECT ON TABLE cortex.index_activity TO cortex_agent;
-GRANT SELECT ON TABLE cortex.index_activity TO cortex_reader;
-GRANT SELECT,INSERT ON TABLE cortex.index_activity TO cortex_service;
 
 
 --
@@ -23404,6 +24263,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.index_parts TO engine_mysql_se
 GRANT REFERENCES ON TABLE cortex.indexes TO engine_mysql_owner;
 GRANT REFERENCES ON TABLE cortex.indexes TO insight_owner;
 GRANT REFERENCES ON TABLE cortex.indexes TO knowledge_owner;
+GRANT REFERENCES ON TABLE cortex.indexes TO sonar_owner;
 GRANT REFERENCES ON TABLE cortex.indexes TO ui_owner;
 GRANT SELECT ON TABLE cortex.indexes TO cortex_reader;
 GRANT SELECT ON TABLE cortex.indexes TO insight_service;
@@ -23514,15 +24374,6 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.namespaces TO engine_mysql_ser
 
 
 --
--- Name: TABLE object_activity; Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
-GRANT SELECT ON TABLE cortex.object_activity TO cortex_agent;
-GRANT SELECT ON TABLE cortex.object_activity TO cortex_reader;
-GRANT SELECT,INSERT ON TABLE cortex.object_activity TO cortex_service;
-
-
---
 -- Name: TABLE object_kinds; Type: ACL; Schema: cortex; Owner: cortex_owner
 --
 
@@ -23540,21 +24391,13 @@ GRANT SELECT ON TABLE cortex.object_kinds TO ui_service;
 
 
 --
--- Name: TABLE object_sizes; Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
-GRANT SELECT ON TABLE cortex.object_sizes TO cortex_agent;
-GRANT SELECT ON TABLE cortex.object_sizes TO cortex_reader;
-GRANT SELECT,INSERT ON TABLE cortex.object_sizes TO cortex_service;
-
-
---
 -- Name: TABLE objects; Type: ACL; Schema: cortex; Owner: cortex_owner
 --
 
 GRANT REFERENCES ON TABLE cortex.objects TO engine_mysql_owner;
 GRANT REFERENCES ON TABLE cortex.objects TO insight_owner;
 GRANT REFERENCES ON TABLE cortex.objects TO knowledge_owner;
+GRANT REFERENCES ON TABLE cortex.objects TO sonar_owner;
 GRANT REFERENCES ON TABLE cortex.objects TO ui_owner;
 GRANT SELECT ON TABLE cortex.objects TO cortex_reader;
 GRANT SELECT ON TABLE cortex.objects TO insight_service;
@@ -23605,33 +24448,6 @@ GRANT SELECT ON TABLE cortex.plugins TO ui_owner;
 
 
 --
--- Name: TABLE read_scope_kinds; Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
-GRANT SELECT ON TABLE cortex.read_scope_kinds TO cortex_agent;
-GRANT SELECT ON TABLE cortex.read_scope_kinds TO cortex_reader;
-GRANT SELECT,INSERT ON TABLE cortex.read_scope_kinds TO cortex_service;
-
-
---
--- Name: TABLE read_scope_objects; Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
-GRANT SELECT ON TABLE cortex.read_scope_objects TO cortex_agent;
-GRANT SELECT ON TABLE cortex.read_scope_objects TO cortex_reader;
-GRANT SELECT,INSERT ON TABLE cortex.read_scope_objects TO cortex_service;
-
-
---
--- Name: TABLE read_scopes; Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
-GRANT SELECT ON TABLE cortex.read_scopes TO cortex_agent;
-GRANT SELECT ON TABLE cortex.read_scopes TO cortex_reader;
-GRANT SELECT,INSERT ON TABLE cortex.read_scopes TO cortex_service;
-
-
---
 -- Name: TABLE row_changes; Type: ACL; Schema: cortex; Owner: cortex_owner
 --
 
@@ -23641,259 +24457,13 @@ GRANT SELECT ON TABLE cortex.row_changes TO cortex_service;
 
 
 --
--- Name: TABLE source_read_counts; Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
-GRANT SELECT ON TABLE cortex.source_read_counts TO cortex_agent;
-GRANT SELECT ON TABLE cortex.source_read_counts TO cortex_reader;
-GRANT SELECT,INSERT ON TABLE cortex.source_read_counts TO cortex_service;
-
-
---
--- Name: TABLE source_read_statements; Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
-GRANT SELECT ON TABLE cortex.source_read_statements TO cortex_agent;
-GRANT SELECT ON TABLE cortex.source_read_statements TO cortex_reader;
-GRANT SELECT,INSERT ON TABLE cortex.source_read_statements TO cortex_service;
-
-
---
--- Name: COLUMN source_read_statements.outcome; Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
-GRANT UPDATE(outcome) ON TABLE cortex.source_read_statements TO cortex_service;
-
-
---
--- Name: COLUMN source_read_statements.rows_returned; Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
-GRANT UPDATE(rows_returned) ON TABLE cortex.source_read_statements TO cortex_service;
-
-
---
--- Name: COLUMN source_read_statements.errno; Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
-GRANT UPDATE(errno) ON TABLE cortex.source_read_statements TO cortex_service;
-
-
---
--- Name: COLUMN source_read_statements.sqlstate; Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
-GRANT UPDATE(sqlstate) ON TABLE cortex.source_read_statements TO cortex_service;
-
-
---
--- Name: COLUMN source_read_statements.message; Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
-GRANT UPDATE(message) ON TABLE cortex.source_read_statements TO cortex_service;
-
-
---
--- Name: COLUMN source_read_statements.answered_at; Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
-GRANT UPDATE(answered_at) ON TABLE cortex.source_read_statements TO cortex_service;
-
-
---
--- Name: TABLE source_read_steps; Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
-GRANT SELECT ON TABLE cortex.source_read_steps TO cortex_agent;
-GRANT SELECT ON TABLE cortex.source_read_steps TO cortex_reader;
-GRANT SELECT,INSERT ON TABLE cortex.source_read_steps TO cortex_service;
-
-
---
--- Name: COLUMN source_read_steps.state; Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
-GRANT UPDATE(state) ON TABLE cortex.source_read_steps TO cortex_service;
-
-
---
--- Name: COLUMN source_read_steps.why; Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
-GRANT UPDATE(why) ON TABLE cortex.source_read_steps TO cortex_service;
-
-
---
--- Name: COLUMN source_read_steps.statements; Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
-GRANT UPDATE(statements) ON TABLE cortex.source_read_steps TO cortex_service;
-
-
---
--- Name: COLUMN source_read_steps.last_statement; Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
-GRANT UPDATE(last_statement) ON TABLE cortex.source_read_steps TO cortex_service;
-
-
---
--- Name: COLUMN source_read_steps.ended_at; Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
-GRANT UPDATE(ended_at) ON TABLE cortex.source_read_steps TO cortex_service;
-
-
---
--- Name: TABLE source_reads; Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
-GRANT REFERENCES ON TABLE cortex.source_reads TO engine_mysql_owner;
-GRANT REFERENCES ON TABLE cortex.source_reads TO insight_owner;
-GRANT REFERENCES ON TABLE cortex.source_reads TO knowledge_owner;
-GRANT REFERENCES ON TABLE cortex.source_reads TO ui_owner;
-GRANT SELECT ON TABLE cortex.source_reads TO cortex_agent;
-GRANT SELECT ON TABLE cortex.source_reads TO cortex_reader;
-GRANT SELECT,INSERT ON TABLE cortex.source_reads TO cortex_service;
-
-
---
--- Name: COLUMN source_reads.turn; Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
-GRANT UPDATE(turn) ON TABLE cortex.source_reads TO cortex_service;
-
-
---
--- Name: COLUMN source_reads.ended_at; Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
-GRANT UPDATE(ended_at) ON TABLE cortex.source_reads TO cortex_service;
-
-
---
--- Name: COLUMN source_reads.outcome; Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
-GRANT UPDATE(outcome) ON TABLE cortex.source_reads TO cortex_service;
-
-
---
--- Name: COLUMN source_reads.source_version; Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
-GRANT UPDATE(source_version) ON TABLE cortex.source_reads TO cortex_service;
-
-
---
--- Name: COLUMN source_reads.flavor; Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
-GRANT UPDATE(flavor) ON TABLE cortex.source_reads TO cortex_service;
-
-
---
--- Name: COLUMN source_reads.source_identity; Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
-GRANT UPDATE(source_identity) ON TABLE cortex.source_reads TO cortex_service;
-
-
---
--- Name: COLUMN source_reads.objects; Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
-GRANT UPDATE(objects) ON TABLE cortex.source_reads TO cortex_service;
-
-
---
--- Name: COLUMN source_reads.statements; Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
-GRANT UPDATE(statements) ON TABLE cortex.source_reads TO cortex_service;
-
-
---
--- Name: COLUMN source_reads.error; Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
-GRANT UPDATE(error) ON TABLE cortex.source_reads TO cortex_service;
-
-
---
--- Name: TABLE statement_digests; Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
-GRANT SELECT ON TABLE cortex.statement_digests TO cortex_agent;
-GRANT SELECT ON TABLE cortex.statement_digests TO cortex_reader;
-GRANT SELECT,INSERT ON TABLE cortex.statement_digests TO cortex_service;
-
-
---
 -- Name: TABLE turns; Type: ACL; Schema: cortex; Owner: cortex_owner
 --
 
+GRANT REFERENCES ON TABLE cortex.turns TO sonar_owner;
 GRANT SELECT ON TABLE cortex.turns TO cortex_reader;
 GRANT SELECT,INSERT,UPDATE ON TABLE cortex.turns TO cortex_agent;
 GRANT SELECT,INSERT,UPDATE ON TABLE cortex.turns TO cortex_service;
-
-
---
--- Name: TABLE workspace_connections; Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
-GRANT REFERENCES ON TABLE cortex.workspace_connections TO engine_mysql_owner;
-GRANT REFERENCES ON TABLE cortex.workspace_connections TO insight_owner;
-GRANT REFERENCES ON TABLE cortex.workspace_connections TO knowledge_owner;
-GRANT REFERENCES ON TABLE cortex.workspace_connections TO ui_owner;
-GRANT SELECT ON TABLE cortex.workspace_connections TO cortex_agent;
-GRANT SELECT ON TABLE cortex.workspace_connections TO cortex_reader;
-GRANT SELECT ON TABLE cortex.workspace_connections TO cortex_service;
-GRANT SELECT,INSERT,DELETE ON TABLE cortex.workspace_connections TO engine_mysql_service;
-
-
---
--- Name: COLUMN workspace_connections.name; Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
-GRANT UPDATE(name) ON TABLE cortex.workspace_connections TO engine_mysql_service;
-
-
---
--- Name: COLUMN workspace_connections.comment; Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
-GRANT UPDATE(comment) ON TABLE cortex.workspace_connections TO engine_mysql_service;
-
-
---
--- Name: TABLE workspace_design_connections; Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
-GRANT SELECT ON TABLE cortex.workspace_design_connections TO cortex_agent;
-GRANT SELECT ON TABLE cortex.workspace_design_connections TO cortex_reader;
-GRANT SELECT,INSERT ON TABLE cortex.workspace_design_connections TO cortex_service;
-
-
---
--- Name: COLUMN workspace_design_connections.connection; Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
-GRANT UPDATE(connection) ON TABLE cortex.workspace_design_connections TO cortex_service;
-
-
---
--- Name: COLUMN workspace_design_connections.scope; Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
-GRANT UPDATE(scope) ON TABLE cortex.workspace_design_connections TO cortex_service;
-
-
---
--- Name: COLUMN workspace_design_connections.updated_at; Type: ACL; Schema: cortex; Owner: cortex_owner
---
-
-GRANT UPDATE(updated_at) ON TABLE cortex.workspace_design_connections TO cortex_service;
 
 
 --
@@ -25834,6 +26404,422 @@ RESET SESSION AUTHORIZATION;
 
 
 --
+-- Name: TABLE capture_items; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT SELECT ON TABLE sonar.capture_items TO cortex_agent;
+GRANT SELECT ON TABLE sonar.capture_items TO cortex_reader;
+GRANT SELECT ON TABLE sonar.capture_items TO cortex_service;
+GRANT SELECT ON TABLE sonar.capture_items TO engine_mysql_owner;
+GRANT SELECT,INSERT ON TABLE sonar.capture_items TO sonar_service;
+
+
+--
+-- Name: COLUMN capture_items.state; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT UPDATE(state) ON TABLE sonar.capture_items TO sonar_service;
+
+
+--
+-- Name: COLUMN capture_items.tries; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT UPDATE(tries) ON TABLE sonar.capture_items TO sonar_service;
+
+
+--
+-- Name: COLUMN capture_items.rows_returned; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT UPDATE(rows_returned) ON TABLE sonar.capture_items TO sonar_service;
+
+
+--
+-- Name: COLUMN capture_items.errno; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT UPDATE(errno) ON TABLE sonar.capture_items TO sonar_service;
+
+
+--
+-- Name: COLUMN capture_items.sqlstate; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT UPDATE(sqlstate) ON TABLE sonar.capture_items TO sonar_service;
+
+
+--
+-- Name: COLUMN capture_items.message; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT UPDATE(message) ON TABLE sonar.capture_items TO sonar_service;
+
+
+--
+-- Name: COLUMN capture_items.read_at; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT UPDATE(read_at) ON TABLE sonar.capture_items TO sonar_service;
+
+
+--
+-- Name: TABLE capture_kinds; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT SELECT ON TABLE sonar.capture_kinds TO cortex_agent;
+GRANT SELECT ON TABLE sonar.capture_kinds TO cortex_reader;
+GRANT SELECT ON TABLE sonar.capture_kinds TO cortex_service;
+GRANT SELECT ON TABLE sonar.capture_kinds TO sonar_service;
+
+
+--
+-- Name: TABLE capture_rows; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT SELECT ON TABLE sonar.capture_rows TO cortex_agent;
+GRANT SELECT ON TABLE sonar.capture_rows TO cortex_reader;
+GRANT SELECT ON TABLE sonar.capture_rows TO cortex_service;
+GRANT SELECT ON TABLE sonar.capture_rows TO engine_mysql_owner;
+GRANT SELECT,INSERT ON TABLE sonar.capture_rows TO sonar_service;
+
+
+--
+-- Name: TABLE captures; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT REFERENCES ON TABLE sonar.captures TO insight_owner;
+GRANT REFERENCES ON TABLE sonar.captures TO knowledge_owner;
+GRANT REFERENCES ON TABLE sonar.captures TO ui_owner;
+GRANT SELECT ON TABLE sonar.captures TO cortex_agent;
+GRANT SELECT ON TABLE sonar.captures TO cortex_reader;
+GRANT SELECT ON TABLE sonar.captures TO cortex_service;
+GRANT SELECT,INSERT ON TABLE sonar.captures TO sonar_service;
+GRANT SELECT,REFERENCES ON TABLE sonar.captures TO engine_mysql_owner;
+
+
+--
+-- Name: COLUMN captures.source_version; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT UPDATE(source_version) ON TABLE sonar.captures TO sonar_service;
+
+
+--
+-- Name: COLUMN captures.flavor; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT UPDATE(flavor) ON TABLE sonar.captures TO sonar_service;
+
+
+--
+-- Name: COLUMN captures.source_identity; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT UPDATE(source_identity) ON TABLE sonar.captures TO sonar_service;
+
+
+--
+-- Name: COLUMN captures.account; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT UPDATE(account) ON TABLE sonar.captures TO sonar_service;
+
+
+--
+-- Name: COLUMN captures.state; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT UPDATE(state) ON TABLE sonar.captures TO sonar_service;
+
+
+--
+-- Name: COLUMN captures.why; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT UPDATE(why) ON TABLE sonar.captures TO sonar_service;
+
+
+--
+-- Name: COLUMN captures.ended_at; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT UPDATE(ended_at) ON TABLE sonar.captures TO sonar_service;
+
+
+--
+-- Name: COLUMN captures.sharing; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT UPDATE(sharing) ON TABLE sonar.captures TO sonar_service;
+
+
+--
+-- Name: COLUMN captures.design; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT UPDATE(design) ON TABLE sonar.captures TO sonar_service;
+
+
+--
+-- Name: TABLE index_activity; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT SELECT ON TABLE sonar.index_activity TO cortex_agent;
+GRANT SELECT ON TABLE sonar.index_activity TO cortex_reader;
+GRANT SELECT ON TABLE sonar.index_activity TO cortex_service;
+GRANT SELECT,INSERT ON TABLE sonar.index_activity TO sonar_service;
+
+
+--
+-- Name: TABLE object_activity; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT SELECT ON TABLE sonar.object_activity TO cortex_agent;
+GRANT SELECT ON TABLE sonar.object_activity TO cortex_reader;
+GRANT SELECT ON TABLE sonar.object_activity TO cortex_service;
+GRANT SELECT,INSERT ON TABLE sonar.object_activity TO sonar_service;
+
+
+--
+-- Name: TABLE object_sizes; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT SELECT ON TABLE sonar.object_sizes TO cortex_agent;
+GRANT SELECT ON TABLE sonar.object_sizes TO cortex_reader;
+GRANT SELECT ON TABLE sonar.object_sizes TO cortex_service;
+GRANT SELECT,INSERT ON TABLE sonar.object_sizes TO sonar_service;
+
+
+--
+-- Name: TABLE population_checks; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT SELECT ON TABLE sonar.population_checks TO cortex_agent;
+GRANT SELECT ON TABLE sonar.population_checks TO cortex_reader;
+GRANT SELECT ON TABLE sonar.population_checks TO cortex_service;
+GRANT SELECT ON TABLE sonar.population_checks TO engine_mysql_owner;
+GRANT SELECT,INSERT ON TABLE sonar.population_checks TO sonar_service;
+
+
+--
+-- Name: COLUMN population_checks.statement; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT UPDATE(statement) ON TABLE sonar.population_checks TO sonar_service;
+
+
+--
+-- Name: COLUMN population_checks.source; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT UPDATE(source) ON TABLE sonar.population_checks TO sonar_service;
+
+
+--
+-- Name: COLUMN population_checks.store; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT UPDATE(store) ON TABLE sonar.population_checks TO sonar_service;
+
+
+--
+-- Name: COLUMN population_checks.result; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT UPDATE(result) ON TABLE sonar.population_checks TO sonar_service;
+
+
+--
+-- Name: COLUMN population_checks.difference; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT UPDATE(difference) ON TABLE sonar.population_checks TO sonar_service;
+
+
+--
+-- Name: COLUMN population_checks.checked_at; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT UPDATE(checked_at) ON TABLE sonar.population_checks TO sonar_service;
+
+
+--
+-- Name: TABLE population_items; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT SELECT ON TABLE sonar.population_items TO cortex_agent;
+GRANT SELECT ON TABLE sonar.population_items TO cortex_reader;
+GRANT SELECT ON TABLE sonar.population_items TO cortex_service;
+GRANT SELECT ON TABLE sonar.population_items TO engine_mysql_owner;
+GRANT SELECT,INSERT ON TABLE sonar.population_items TO sonar_service;
+
+
+--
+-- Name: COLUMN population_items.written; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT UPDATE(written) ON TABLE sonar.population_items TO sonar_service;
+
+
+--
+-- Name: COLUMN population_items.difference; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT UPDATE(difference) ON TABLE sonar.population_items TO sonar_service;
+
+
+--
+-- Name: COLUMN population_items.state; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT UPDATE(state) ON TABLE sonar.population_items TO sonar_service;
+
+
+--
+-- Name: COLUMN population_items.tries; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT UPDATE(tries) ON TABLE sonar.population_items TO sonar_service;
+
+
+--
+-- Name: COLUMN population_items.error; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT UPDATE(error) ON TABLE sonar.population_items TO sonar_service;
+
+
+--
+-- Name: COLUMN population_items.done_at; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT UPDATE(done_at) ON TABLE sonar.population_items TO sonar_service;
+
+
+--
+-- Name: TABLE populations; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT SELECT ON TABLE sonar.populations TO cortex_agent;
+GRANT SELECT ON TABLE sonar.populations TO cortex_reader;
+GRANT SELECT ON TABLE sonar.populations TO cortex_service;
+GRANT SELECT ON TABLE sonar.populations TO engine_mysql_owner;
+GRANT SELECT,INSERT ON TABLE sonar.populations TO sonar_service;
+
+
+--
+-- Name: COLUMN populations.turn; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT UPDATE(turn) ON TABLE sonar.populations TO sonar_service;
+
+
+--
+-- Name: COLUMN populations.state; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT UPDATE(state) ON TABLE sonar.populations TO sonar_service;
+
+
+--
+-- Name: COLUMN populations.why; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT UPDATE(why) ON TABLE sonar.populations TO sonar_service;
+
+
+--
+-- Name: COLUMN populations.verified; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT UPDATE(verified) ON TABLE sonar.populations TO sonar_service;
+
+
+--
+-- Name: COLUMN populations.ended_at; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT UPDATE(ended_at) ON TABLE sonar.populations TO sonar_service;
+
+
+--
+-- Name: TABLE settings; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT REFERENCES ON TABLE sonar.settings TO engine_mysql_owner;
+GRANT SELECT ON TABLE sonar.settings TO cortex_agent;
+GRANT SELECT ON TABLE sonar.settings TO cortex_reader;
+GRANT SELECT ON TABLE sonar.settings TO cortex_service;
+GRANT SELECT ON TABLE sonar.settings TO sonar_service;
+
+
+--
+-- Name: TABLE statement_digests; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT SELECT ON TABLE sonar.statement_digests TO cortex_agent;
+GRANT SELECT ON TABLE sonar.statement_digests TO cortex_reader;
+GRANT SELECT ON TABLE sonar.statement_digests TO cortex_service;
+GRANT SELECT,INSERT ON TABLE sonar.statement_digests TO sonar_service;
+
+
+--
+-- Name: TABLE steps; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT SELECT ON TABLE sonar.steps TO cortex_agent;
+GRANT SELECT ON TABLE sonar.steps TO cortex_reader;
+GRANT SELECT ON TABLE sonar.steps TO cortex_service;
+GRANT SELECT ON TABLE sonar.steps TO sonar_service;
+
+
+--
+-- Name: TABLE workspace_settings; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT SELECT ON TABLE sonar.workspace_settings TO cortex_agent;
+GRANT SELECT ON TABLE sonar.workspace_settings TO cortex_reader;
+GRANT SELECT ON TABLE sonar.workspace_settings TO cortex_service;
+GRANT SELECT,INSERT,DELETE ON TABLE sonar.workspace_settings TO sonar_service;
+
+
+--
+-- Name: COLUMN workspace_settings.value_integer; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT UPDATE(value_integer) ON TABLE sonar.workspace_settings TO sonar_service;
+
+
+--
+-- Name: COLUMN workspace_settings.value_number; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT UPDATE(value_number) ON TABLE sonar.workspace_settings TO sonar_service;
+
+
+--
+-- Name: COLUMN workspace_settings.value_text; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT UPDATE(value_text) ON TABLE sonar.workspace_settings TO sonar_service;
+
+
+--
+-- Name: COLUMN workspace_settings.value_boolean; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT UPDATE(value_boolean) ON TABLE sonar.workspace_settings TO sonar_service;
+
+
+--
+-- Name: COLUMN workspace_settings.set_at; Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+GRANT UPDATE(set_at) ON TABLE sonar.workspace_settings TO sonar_service;
+
+
+--
 -- Name: TABLE categories; Type: ACL; Schema: ui; Owner: ui_owner
 --
 
@@ -25853,6 +26839,107 @@ GRANT SELECT ON TABLE ui.category_members TO cortex_reader;
 GRANT SELECT ON TABLE ui.category_members TO cortex_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE ui.category_members TO cortex_owner;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE ui.category_members TO ui_service;
+
+
+--
+-- Name: TABLE connection_test_rights; Type: ACL; Schema: workspace; Owner: workspace_owner
+--
+
+GRANT SELECT ON TABLE workspace.connection_test_rights TO cortex_agent;
+GRANT SELECT ON TABLE workspace.connection_test_rights TO cortex_reader;
+GRANT SELECT,INSERT ON TABLE workspace.connection_test_rights TO cortex_service;
+
+
+--
+-- Name: TABLE connection_test_steps; Type: ACL; Schema: workspace; Owner: workspace_owner
+--
+
+GRANT SELECT ON TABLE workspace.connection_test_steps TO cortex_agent;
+GRANT SELECT ON TABLE workspace.connection_test_steps TO cortex_reader;
+GRANT SELECT,INSERT ON TABLE workspace.connection_test_steps TO cortex_service;
+
+
+--
+-- Name: TABLE connection_tests; Type: ACL; Schema: workspace; Owner: workspace_owner
+--
+
+GRANT REFERENCES ON TABLE workspace.connection_tests TO cortex_owner WITH GRANT OPTION;
+GRANT REFERENCES ON TABLE workspace.connection_tests TO engine_mysql_owner;
+GRANT REFERENCES ON TABLE workspace.connection_tests TO insight_owner;
+GRANT REFERENCES ON TABLE workspace.connection_tests TO knowledge_owner;
+GRANT REFERENCES ON TABLE workspace.connection_tests TO ui_owner;
+GRANT SELECT ON TABLE workspace.connection_tests TO cortex_agent;
+GRANT SELECT ON TABLE workspace.connection_tests TO cortex_reader;
+GRANT SELECT,INSERT ON TABLE workspace.connection_tests TO cortex_service;
+
+
+--
+-- Name: TABLE connections; Type: ACL; Schema: workspace; Owner: workspace_owner
+--
+
+GRANT REFERENCES ON TABLE workspace.connections TO engine_mysql_owner;
+GRANT REFERENCES ON TABLE workspace.connections TO insight_owner;
+GRANT REFERENCES ON TABLE workspace.connections TO knowledge_owner;
+GRANT REFERENCES ON TABLE workspace.connections TO sonar_owner;
+GRANT REFERENCES ON TABLE workspace.connections TO ui_owner;
+GRANT SELECT ON TABLE workspace.connections TO cortex_agent;
+GRANT SELECT ON TABLE workspace.connections TO cortex_reader;
+GRANT SELECT ON TABLE workspace.connections TO cortex_service;
+GRANT SELECT ON TABLE workspace.connections TO sonar_service;
+GRANT SELECT,INSERT,DELETE ON TABLE workspace.connections TO engine_mysql_service;
+GRANT SELECT,INSERT,REFERENCES,DELETE,UPDATE ON TABLE workspace.connections TO cortex_owner WITH GRANT OPTION;
+
+
+--
+-- Name: COLUMN connections.name; Type: ACL; Schema: workspace; Owner: workspace_owner
+--
+
+GRANT UPDATE(name) ON TABLE workspace.connections TO engine_mysql_service;
+
+
+--
+-- Name: COLUMN connections.comment; Type: ACL; Schema: workspace; Owner: workspace_owner
+--
+
+GRANT UPDATE(comment) ON TABLE workspace.connections TO engine_mysql_service;
+
+
+--
+-- Name: TABLE design_connections; Type: ACL; Schema: workspace; Owner: workspace_owner
+--
+
+GRANT SELECT ON TABLE workspace.design_connections TO cortex_agent;
+GRANT SELECT ON TABLE workspace.design_connections TO cortex_reader;
+GRANT SELECT ON TABLE workspace.design_connections TO cortex_service;
+GRANT SELECT,INSERT ON TABLE workspace.design_connections TO sonar_service;
+
+
+--
+-- Name: COLUMN design_connections.connection; Type: ACL; Schema: workspace; Owner: workspace_owner
+--
+
+GRANT UPDATE(connection) ON TABLE workspace.design_connections TO sonar_service;
+
+
+--
+-- Name: COLUMN design_connections.updated_at; Type: ACL; Schema: workspace; Owner: workspace_owner
+--
+
+GRANT UPDATE(updated_at) ON TABLE workspace.design_connections TO sonar_service;
+
+
+--
+-- Name: TABLE workspaces; Type: ACL; Schema: workspace; Owner: workspace_owner
+--
+
+GRANT REFERENCES ON TABLE workspace.workspaces TO engine_mysql_owner;
+GRANT REFERENCES ON TABLE workspace.workspaces TO insight_owner;
+GRANT REFERENCES ON TABLE workspace.workspaces TO knowledge_owner;
+GRANT REFERENCES ON TABLE workspace.workspaces TO sonar_owner;
+GRANT REFERENCES ON TABLE workspace.workspaces TO ui_owner;
+GRANT SELECT ON TABLE workspace.workspaces TO cortex_agent;
+GRANT SELECT ON TABLE workspace.workspaces TO cortex_reader;
+GRANT SELECT ON TABLE workspace.workspaces TO cortex_service;
 
 
 --

@@ -39,7 +39,8 @@ def installed():
     text = open(f"{REPO}/schema/dump/schema_forge.sql", encoding="utf-8").read()
     unq = lambda s: s.replace("''", "'")
     out = {}
-    for m in re.finditer(r"^CREATE TABLE ([\w.]+) \(\n(.*?)\n\);", text, re.M | re.S):
+    # a table ends at its closing parenthesis, a partitioned one's followed by its PARTITION BY (decision sonar-store)
+    for m in re.finditer(r"^CREATE TABLE ([\w.]+) \(\n(.*?)\n\)(?:\s+PARTITION BY [^;\n]+)?;", text, re.M | re.S):
         cols, checks, entries, cur = [], [], [], ""
         for raw in m.group(2).splitlines():  # an entry (a column, a constraint) may span lines: joined until its parentheses close
             cur = f"{cur} {raw.strip()}" if cur else raw.strip()

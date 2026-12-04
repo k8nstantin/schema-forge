@@ -1,6 +1,6 @@
 -- sonar.capture_rows: the table whole, made as its owner, every key inline; no ALTER but row security, which
 -- CREATE TABLE cannot turn on (decision no-migrations-ever: every deployment drops and recreates it from this file).
--- Partitioned by capture: a capture's own table is made by cortex.open_capture and dropped by cortex.drop_capture
+-- Partitioned by capture: a capture's own table is made by sonar.open_capture and dropped by sonar.drop_capture
 SET ROLE sonar_owner;
 
 CREATE TABLE sonar.capture_rows (
@@ -9,13 +9,13 @@ CREATE TABLE sonar.capture_rows (
     item uuid NOT NULL,
     "position" integer NOT NULL,
     namespace text,
-    object text,
+    object_name text,
     part text,
     "row" jsonb NOT NULL,
-    CONSTRAINT capture_rows_check CHECK (((part IS NULL) OR (object IS NOT NULL))),
+    CONSTRAINT capture_rows_check CHECK (((part IS NULL) OR (object_name IS NOT NULL))),
     CONSTRAINT capture_rows_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT capture_rows_namespace_check CHECK ((length(namespace) >= 1)),
-    CONSTRAINT capture_rows_object_check CHECK ((length(object) >= 1)),
+    CONSTRAINT capture_rows_object_name_check CHECK ((length(object_name) >= 1)),
     CONSTRAINT capture_rows_part_check CHECK ((length(part) >= 1)),
     CONSTRAINT capture_rows_position_check CHECK (("position" >= 1)),
     CONSTRAINT capture_rows_row_check CHECK ((jsonb_typeof("row") = 'object'::text)),
@@ -36,13 +36,13 @@ COMMENT ON COLUMN sonar.capture_rows."position" IS 'its place in the item''s ans
 
 COMMENT ON COLUMN sonar.capture_rows.namespace IS 'the database it is of, as the source names it; NULL for the server''s own';
 
-COMMENT ON COLUMN sonar.capture_rows.object IS 'the object it is of (a table, a view, a routine); NULL for a database''s own row';
+COMMENT ON COLUMN sonar.capture_rows.object_name IS 'the object it is of (a table, a view, a routine), by its name as the source gives it; NULL for a database''s own row';
 
 COMMENT ON COLUMN sonar.capture_rows.part IS 'the part of the object it is of (a column, an index, a key, a partition); NULL for the object''s own row';
 
 COMMENT ON COLUMN sonar.capture_rows."row" IS 'the row, exactly as the source returned it: each column by the name the source gave it, its value as the source wrote it (text, number or null)';
 
-CREATE INDEX capture_rows_object ON sonar.capture_rows USING btree (capture, namespace, object, part);
+CREATE INDEX capture_rows_object ON sonar.capture_rows USING btree (capture, namespace, object_name, part);
 
 ALTER TABLE sonar.capture_rows ENABLE ROW LEVEL SECURITY;
 

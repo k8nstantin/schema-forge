@@ -70,7 +70,8 @@ def main(argv):
     # the declaration's names, against the installed schema: every kind's facts table, every trait's table and column
     dec = tomllib.load(open(os.path.join(ROOT, "engines", "mysql", "knowledge_declaration.toml"), "rb"))
     columns = {}
-    for m in re.finditer(r"^CREATE TABLE (\w+\.\w+) \(\n(.*?)\n\);", open(os.path.join(ROOT, "schema", "dump", "schema_forge.sql")).read(), re.M | re.S):
+    # a table ends at its closing parenthesis, a partitioned one's followed by its PARTITION BY
+    for m in re.finditer(r"^CREATE TABLE (\w+\.\w+) \(\n(.*?)\n\)(?:\s+PARTITION BY [^;\n]+)?;", open(os.path.join(ROOT, "schema", "dump", "schema_forge.sql")).read(), re.M | re.S):
         columns[m.group(1)] = {c.group(1) for c in re.finditer(r'^\s+"?(\w+)"? ', m.group(2), re.M)}
     bad += [f"kind {k['key']}: its facts table {k['facts']} is not installed" for k in dec["kinds"] if k["facts"] not in installed]
     bad += [f"trait {t['key']}: {t['table']}.{t['column']} is not installed" for t in dec["traits"] if t["column"] not in columns.get(t["table"], set())]

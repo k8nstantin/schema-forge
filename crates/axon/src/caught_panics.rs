@@ -80,7 +80,7 @@ mod tests {
 
     #[tokio::test]
     async fn without_the_layer_a_panic_drops_the_connection_unanswered() {
-        // what tools/app/extract_proof.py saw (RemoteDisconnected) before this layer existed
+        // what a client saw (RemoteDisconnected) before this layer existed: the connection dropped, no answer
         let app: Router = Router::new().route("/boom", get(boom));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();

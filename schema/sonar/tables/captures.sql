@@ -34,7 +34,6 @@ CREATE TABLE sonar.captures (
     CONSTRAINT captures_state_check CHECK ((state = ANY (ARRAY['probing'::text, 'listed'::text, 'reading'::text, 'paused'::text, 'captured'::text, 'failed'::text, 'cancelled'::text]))),
     CONSTRAINT captures_why_check CHECK ((length(why) >= 1)),
     CONSTRAINT captures_pkey PRIMARY KEY (id),
-    CONSTRAINT captures_workspace_id_key UNIQUE (workspace, id),
     CONSTRAINT captures_connection_fkey FOREIGN KEY (connection) REFERENCES workspace.connections(id) ON DELETE SET NULL,
     CONSTRAINT captures_design_fkey FOREIGN KEY (design) REFERENCES cortex.designs(id) ON DELETE SET NULL,
     CONSTRAINT captures_engine_fkey FOREIGN KEY (engine) REFERENCES cortex.engines(id),
@@ -89,13 +88,15 @@ CREATE INDEX captures_engine_flavor ON sonar.captures USING btree (engine, flavo
 
 CREATE INDEX captures_kind ON sonar.captures USING btree (kind);
 
+CREATE INDEX captures_workspace ON sonar.captures USING btree (workspace);
+
 ALTER TABLE sonar.captures ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY everyone ON sonar.captures TO cortex_owner, cortex_service, cortex_agent, cortex_reader, sonar_service USING (true) WITH CHECK (true);
 
 CREATE POLICY own_engine ON sonar.captures USING ((engine IN ( SELECT cortex.engines_of(CURRENT_USER) AS engines_of))) WITH CHECK ((engine IN ( SELECT cortex.engines_of(CURRENT_USER) AS engines_of)));
 
--- no DELETE: a capture is dropped whole by cortex.drop_capture alone, its own tables with it
+-- no DELETE: a capture is dropped whole by sonar.drop_capture alone, its own tables with it
 GRANT SELECT,INSERT ON TABLE sonar.captures TO sonar_service;
 GRANT SELECT ON TABLE sonar.captures TO cortex_service;
 GRANT SELECT ON TABLE sonar.captures TO cortex_agent;

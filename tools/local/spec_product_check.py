@@ -41,11 +41,9 @@ IN, REL = qa.IN, qa.REL
 NAMESPACES = qa.REPO_SCHEMAS
 # uuidv7-everywhere: the engines' declarations, keyed by their names
 DECLARATIONS = ("cortex.engines", "cortex.engine_versions", "cortex.engine_flavors", "cortex.object_kinds", "cortex.plugins")
-# database-per-schema: the tables it names as not a design's (cortex.workspace_*, the knowledge namespace and each
-# engine's k_*_at tables are matched by their names in the query)
-NOT_A_DESIGNS = ("cortex.designs", *DECLARATIONS, "cortex.plugin_tables", "cortex.connection_tests", "cortex.connection_test_steps",
-                 "cortex.connection_test_rights", "cortex.read_scopes", "cortex.read_scope_kinds", "cortex.read_scope_objects",
-                 "engine_mysql.connections")
+# database-per-schema: the tables it names as not a design's (the workspace and sonar namespaces, the knowledge
+# namespace and each engine's k_*_at tables are matched by their names in the query)
+NOT_A_DESIGNS = ("cortex.designs", *DECLARATIONS, "cortex.plugin_tables", "engine_mysql.connections")
 NOT_DESIGN_SQL = "(" + ", ".join(f"'{t}'" for t in NOT_A_DESIGNS) + ")"
 DECLARATIONS_SQL = "(" + ", ".join(f"'{t}'" for t in DECLARATIONS) + ")"
 
@@ -85,8 +83,8 @@ SELECT n.nspname || '.' || c.relname, concat_ws('; ',
   CASE WHEN NOT EXISTS (SELECT 1 FROM pg_constraint p WHERE p.conrelid = c.oid AND p.contype = 'p' AND array_length(p.conkey, 1) = 1
        AND (SELECT attname FROM pg_attribute WHERE attrelid = c.oid AND attnum = p.conkey[1]) = 'id') THEN 'its primary key is not the one column id' END)
 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-WHERE {REL} AND (n.nspname || '.' || c.relname) NOT IN {NOT_DESIGN_SQL} AND c.relname NOT LIKE 'workspace\\_%'
-AND n.nspname <> 'knowledge' AND NOT (n.nspname LIKE 'engine\\_%' AND c.relname ~ '^k_.*_at$')
+WHERE {REL} AND (n.nspname || '.' || c.relname) NOT IN {NOT_DESIGN_SQL}
+AND n.nspname NOT IN ('knowledge', 'workspace', 'sonar') AND NOT (n.nspname LIKE 'engine\\_%' AND c.relname ~ '^k_.*_at$')
 AND (NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attname = 'design' AND NOT a.attisdropped)
   OR NOT EXISTS (SELECT 1 FROM pg_constraint u WHERE u.conrelid = c.oid AND u.contype IN ('u', 'p')
        AND (SELECT array_agg(attname::text ORDER BY attname) FROM pg_attribute WHERE attrelid = c.oid AND attnum = ANY (u.conkey)) = ARRAY['design', 'id'])

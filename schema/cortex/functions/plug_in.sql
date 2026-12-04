@@ -38,6 +38,7 @@ BEGIN
     EXECUTE 'GRANT SELECT ON ' || (SELECT string_agg('cortex.' || m, ', ') FROM unnest(model) m) || format(' TO %I', p.account);
   ELSE
     EXECUTE 'GRANT SELECT, INSERT, UPDATE, DELETE ON ' || (SELECT string_agg('cortex.' || m, ', ') FROM unnest(model) m) || format(' TO %I', p.account);
+    EXECUTE format('GRANT USAGE ON SCHEMA workspace TO %I', p.account);
     EXECUTE format('GRANT SELECT, INSERT, DELETE ON workspace.connections TO %I', p.account);
     EXECUTE format('GRANT UPDATE (name, comment) ON workspace.connections TO %I', p.account);
   END IF;

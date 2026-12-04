@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Least privilege, read from the catalog and tried through the accounts themselves, on the cortex with two engines
-plugged in:
+plugged in, the workspace and Sonar's store:
 
   every account   LOGIN alone (the owner not even that), a member of no role, connects to schema_forge, makes no
                   temporary table, creates, alters or drops nothing, reads no password, touches no server file
-  every table     exactly the privileges the policy gives each account (below), no more, no less
+  every table     of the cortex, the workspace and Sonar: exactly the privileges the policy gives each account (below),
+                  no more, no less
   every function  executed only where the policy says (undo by the app and the agent, the fence's check by all)
   the fence       an engine's account sees and writes its own engine's designs only; the app, the agent and the reader
                   see every design
@@ -20,47 +21,67 @@ from sf.cortex_test_fixture import MYSQL_TABLE, MYSQL_TABLE_VALUES, in_turn, ins
 DECLARED = ("plugins", "plugin_tables", "engines", "engine_versions", "engine_flavors", "object_kinds")
 MODEL = ("namespaces", "objects", "columns", "indexes", "index_parts", "constraints", "constraint_columns", "dependencies", "instance_settings")
 ENGINE_ACCOUNTS = ("engine_mysql_service", "engine_postgresql_service")
-ACCOUNTS = ("cortex_service", "cortex_agent", "cortex_reader") + ENGINE_ACCOUNTS
-OWNERS = ("cortex_owner", "engine_mysql_owner", "engine_postgresql_owner")
+CORTEX_ACCOUNTS = ("cortex_service", "cortex_agent", "cortex_reader")
+ACCOUNTS = CORTEX_ACCOUNTS + ENGINE_ACCOUNTS + ("sonar_service", "workspace_service")
+OWNERS = ("cortex_owner", "engine_mysql_owner", "engine_postgresql_owner", "sonar_owner", "workspace_owner")
+# the schemas whose every table the policy below gives: the information system, where the work is done, and Sonar's
+# store (docs/reading_a_source.xml)
+SCHEMAS = ("cortex", "workspace", "sonar")
+IN_SCHEMAS = ", ".join(f"'{s}'" for s in SCHEMAS)
 
 
 PLUGIN_READS = ("engines", "engine_versions", "engine_flavors", "object_kinds", "designs")
-# a workspace's connections, their tests, a read's choice, and the reads (task SF-88, step 1)
-TESTS_CHOICES_READS = ("connection_tests", "connection_test_steps", "read_scopes", "read_scope_kinds", "read_scope_objects",
-                       "workspace_design_connections", "source_reads", "source_read_steps", "source_read_counts",
-                       # version 9: the statements an extract sends, an account's rights, live changes, the layers
-                       "source_read_statements", "connection_test_rights", "live_changes", "live_change_statements",
-                       "object_sizes", "object_activity", "index_activity", "statement_digests")
-READ_TABLES = ("workspace_design_connections", "source_reads", "source_read_steps", "source_read_counts",
-               "source_read_statements", "live_changes", "live_change_statements", "object_sizes", "object_activity", "index_activity", "statement_digests")
-# the columns cortex_service updates, table by table, and an engine's account of a connection; no other column of them
-UPDATES = {"cortex_service": {"workspace_design_connections": {"connection", "scope", "updated_at"},
-                              "source_reads": {"turn", "ended_at", "outcome", "source_version", "flavor", "source_identity", "objects", "statements", "error"},
-                              "source_read_steps": {"state", "why", "statements", "last_statement", "ended_at"},
-                              "source_read_statements": {"outcome", "rows_returned", "errno", "sqlstate", "message", "answered_at"},
-                              "live_changes": {"outcome", "errno", "sqlstate", "message", "turn", "ended_at"}},
-           "engine_mysql_service": {"workspace_connections": {"name", "comment"}},
-           "engine_postgresql_service": {"workspace_connections": {"name", "comment"}}}
+# a connection's tests (task SF-88, step 1), kept by the app
+TESTS = ("workspace.connection_tests", "workspace.connection_test_steps", "workspace.connection_test_rights")
+# a change sent to a live server and its statements, kept by the app
+LIVE = ("cortex.live_changes", "cortex.live_change_statements")
+# Sonar's declarations, written by the install alone
+SONAR_DECLARED = ("sonar.capture_kinds", "sonar.settings", "sonar.steps")
+# the tables of a design's own rows outside the model, fenced as the design's other tables are
+FENCED_BY_DESIGN = LIVE + ("workspace.design_connections", "sonar.object_sizes", "sonar.object_activity", "sonar.index_activity", "sonar.statement_digests")
+# the columns each account updates, table by table, where it may not update the table whole; no other column of them
+UPDATES = {"cortex_service": {"cortex.live_changes": {"outcome", "errno", "sqlstate", "message", "turn", "ended_at"}},
+           "engine_mysql_service": {"workspace.connections": {"name", "comment"}},
+           "engine_postgresql_service": {"workspace.connections": {"name", "comment"}},
+           "sonar_service": {"workspace.design_connections": {"connection", "updated_at"},
+                             "sonar.captures": {"source_version", "flavor", "source_identity", "account", "state", "why", "ended_at", "sharing", "design"},
+                             "sonar.capture_items": {"state", "tries", "rows_returned", "errno", "sqlstate", "message", "read_at"},
+                             "sonar.populations": {"turn", "state", "why", "verified", "ended_at"},
+                             "sonar.population_items": {"written", "difference", "state", "tries", "error", "done_at"},
+                             "sonar.population_checks": {"statement", "source", "store", "result", "difference", "checked_at"},
+                             "sonar.workspace_settings": {"value_integer", "value_number", "value_text", "value_boolean", "set_at"}}}
 
 
-def policy(account, table):
-    """The privileges the policy gives an account on a cortex table: the least each one's work needs (UPDATE of some
-    columns alone is in UPDATES, not here: has_table_privilege counts a table-wide grant only)."""
-    engine = account in ENGINE_ACCOUNTS
-    if engine:
+def policy(account, qualified):
+    """The privileges the policy gives an account on a table of SCHEMAS: the least each one's work needs (UPDATE of
+    some columns alone is in UPDATES, not here: has_table_privilege counts a table-wide grant only)."""
+    schema, table = qualified.split(".")
+    cortex = account in CORTEX_ACCOUNTS
+    if schema == "workspace":
+        if table == "connections":
+            # an engine's account writes its own engine's connections (fenced by engine); the app and Sonar read them
+            return {"SELECT", "INSERT", "DELETE"} if account in ENGINE_ACCOUNTS else {"SELECT"} if cortex or account == "sonar_service" else set()
+        if table == "design_connections":
+            return {"SELECT", "INSERT"} if account == "sonar_service" else {"SELECT"} if cortex else set()
+        if qualified in TESTS:
+            return {"SELECT", "INSERT"} if account == "cortex_service" else {"SELECT"} if cortex else set()
+        return {"SELECT"} if cortex else set()
+    if schema == "sonar":
+        if account == "sonar_service":
+            return {"SELECT"} if qualified in SONAR_DECLARED else {"SELECT", "INSERT", "DELETE"} if table == "workspace_settings" else {"SELECT", "INSERT"}
+        return {"SELECT"} if cortex else set()
+    if account in ("sonar_service", "workspace_service"):
+        return set()
+    if account in ENGINE_ACCOUNTS:
         # a plugin's service account: its declarations and designs to read, the model to read and write, its operations
-        # to add to the app's turn, its own engine's connections to write; nothing else
+        # to add to the app's turn; nothing else of the cortex
         if table in MODEL:
             return {"SELECT", "INSERT", "UPDATE", "DELETE"}
-        if table == "workspace_connections":
-            return {"SELECT", "INSERT", "DELETE"}
         return {"SELECT"} if table in PLUGIN_READS else {"SELECT", "INSERT"} if table == "operations" else set()
     if table in DECLARED or account == "cortex_reader":
         return {"SELECT"}
-    if table in TESTS_CHOICES_READS:
+    if qualified in LIVE:
         return {"SELECT", "INSERT"} if account == "cortex_service" else {"SELECT"}
-    if table == "workspace_connections":
-        return {"SELECT"}
     if table in MODEL:
         return {"SELECT", "INSERT", "UPDATE", "DELETE"}
     return {
@@ -75,7 +96,9 @@ def policy(account, table):
 
 FENCES = {"cortex.designs_of(name)", "cortex.engines_of(name)"}
 FUNCTIONS = {"cortex_service": FENCES | {"cortex.undo(uuid)"}, "cortex_agent": FENCES | {"cortex.undo(uuid)"},
-             "cortex_reader": FENCES, "engine_mysql_service": FENCES, "engine_postgresql_service": FENCES}
+             "cortex_reader": FENCES, "engine_mysql_service": FENCES, "engine_postgresql_service": FENCES,
+             "sonar_service": FENCES | {"sonar.capture_partitioned()", "sonar.open_capture(uuid)", "sonar.drop_capture(uuid)"},
+             "workspace_service": FENCES}
 
 
 def add_connections(store):
@@ -83,7 +106,7 @@ def add_connections(store):
     declared a plug in cortex.plugin_tables by cortex_owner, as the source declares every plugin table, and fitted by
     cortex.fit_plugin again."""
     store.sql("""BEGIN; SET ROLE engine_postgresql_owner;
-        CREATE TABLE engine_postgresql.connections (id UUID NOT NULL PRIMARY KEY REFERENCES cortex.workspace_connections (id) ON DELETE CASCADE, host TEXT);
+        CREATE TABLE engine_postgresql.connections (id UUID NOT NULL PRIMARY KEY REFERENCES workspace.connections (id) ON DELETE CASCADE, host TEXT);
         RESET ROLE; SET ROLE cortex_owner;
         INSERT INTO cortex.plugin_tables (plugin, name, extends, comment) VALUES ('postgresql', 'connections', 'workspace_connections', 'a test connection');
         RESET ROLE; SET ROLE engine_postgresql_owner;
@@ -102,7 +125,7 @@ def connection(store, engine, name, account=None):
     ns = f"engine_{engine}"
     cols, values = CONNECTION_ROW[engine]
     rc, out, err = store.sql(f"""BEGIN; SET ROLE {account or ns + '_service'};
-        WITH c AS (INSERT INTO cortex.workspace_connections (name, engine) VALUES ('{name}', '{engine}') RETURNING id)
+        WITH c AS (INSERT INTO workspace.connections (name, engine) VALUES ('{name}', '{engine}') RETURNING id)
         SELECT set_config('sf.connection', id::text, true) FROM c \\gset
         INSERT INTO {ns}.connections (id, {cols}) VALUES (current_setting('sf.connection')::uuid, {values}) RETURNING id;
         COMMIT;""", check=False)
@@ -141,21 +164,23 @@ def main():
             check(temp == "f", f"{a} makes no temporary table")
             create = store.value(f"SELECT coalesce(string_agg(nspname, ' '), '') FROM pg_namespace WHERE has_schema_privilege('{a}', oid, 'CREATE')")
             check(create == "", f"{a} creates in no schema ({create or 'none'})")
-        print("== every cortex table, against the policy")
-        tables = store.value("SELECT string_agg(relname, ' ' ORDER BY relname) FROM pg_class WHERE relnamespace = 'cortex'::regnamespace AND relkind = 'r'").split()
+        print(f"== every table of {', '.join(SCHEMAS)}, against the policy")
+        # every table and partitioned parent (a capture's partitions are made by sonar.open_capture, none at install)
+        tables = store.value("SELECT string_agg(n.nspname || '.' || c.relname, ' ' ORDER BY n.nspname, c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+                             f"WHERE n.nspname IN ({IN_SCHEMAS}) AND c.relkind IN ('r', 'p') AND NOT c.relispartition").split()
         for a in ACCOUNTS:
             wrong = []
             for t in tables:
                 have = set(store.value(f"SELECT coalesce(string_agg(p, ' '), '') FROM unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) p "
-                                       f"WHERE has_table_privilege('{a}', 'cortex.{t}', p)").split())
+                                       f"WHERE has_table_privilege('{a}', '{t}', p)").split())
                 if have != policy(a, t):
                     wrong.append(f"{t} has {sorted(have)} wants {sorted(policy(a, t))}")
             check(not wrong, f"{a}: {len(tables)} tables as the policy gives them" + ("" if not wrong else ": " + "; ".join(wrong[:5])))
         print("== the columns each may update where it may not update a whole table")
         for a in ACCOUNTS:
             wrong = []
-            for t in ("workspace_connections",) + TESTS_CHOICES_READS:
-                have = set(store.value(f"SELECT coalesce(string_agg(attname, ' '), '') FROM pg_attribute WHERE attrelid = 'cortex.{t}'::regclass AND attnum > 0 "
+            for t in (t for t in tables if "UPDATE" not in policy(a, t)):
+                have = set(store.value(f"SELECT coalesce(string_agg(attname, ' '), '') FROM pg_attribute WHERE attrelid = '{t}'::regclass AND attnum > 0 "
                                        f"AND NOT attisdropped AND has_column_privilege('{a}', attrelid, attnum, 'UPDATE')").split())
                 if have != UPDATES.get(a, {}).get(t, set()):
                     wrong.append(f"{t} {sorted(have)} wants {sorted(UPDATES.get(a, {}).get(t, set()))}")
@@ -163,18 +188,19 @@ def main():
         print("== the functions each may execute")
         for a in ACCOUNTS:
             fns = set(store.value(f"SELECT coalesce(string_agg(p.oid::regprocedure::text, '|'), '') FROM pg_proc p "
-                                  f"WHERE p.pronamespace IN ('cortex'::regnamespace, 'engine_mysql'::regnamespace, 'engine_postgresql'::regnamespace) "
+                                  f"WHERE p.pronamespace IN ('cortex'::regnamespace, 'engine_mysql'::regnamespace, 'engine_postgresql'::regnamespace, "
+                                  f"'workspace'::regnamespace, 'sonar'::regnamespace) "
                                   f"AND has_function_privilege('{a}', p.oid, 'EXECUTE')").split("|")) - {""}
             check(fns == FUNCTIONS[a], f"{a} executes {sorted(fns)}")
-        print("== the connections and the reads (task SF-88, step 1)")
+        print("== the connections and their tests (task SF-88, step 1)")
         rc, mine = connection(store, "mysql", "shop")
         rc2, theirs = connection(store, "postgresql", "warehouse")
-        seen = store.value("BEGIN; SET ROLE engine_mysql_service; SELECT string_agg(name, ' ') FROM cortex.workspace_connections; COMMIT;")
+        seen = store.value("BEGIN; SET ROLE engine_mysql_service; SELECT string_agg(name, ' ') FROM workspace.connections; COMMIT;")
         own_rows = store.value("BEGIN; SET ROLE engine_mysql_service; SELECT count(*) FROM engine_mysql.connections; COMMIT;")
         cross, cross_err = connection(store, "postgresql", "by mysql", account="engine_mysql_service")
-        rc3, _, err3 = store.sql(f"BEGIN; SET ROLE engine_mysql_service; UPDATE cortex.workspace_connections SET engine = 'postgresql' WHERE id = '{mine}'; COMMIT;", check=False)
-        gone = store.value(f"BEGIN; SET ROLE engine_mysql_service; DELETE FROM cortex.workspace_connections WHERE id = '{theirs}' RETURNING id; COMMIT;")
-        renamed = store.value(f"BEGIN; SET ROLE engine_mysql_service; UPDATE cortex.workspace_connections SET name = 'shop on the laptop' WHERE id = '{mine}' RETURNING name; COMMIT;")
+        rc3, _, err3 = store.sql(f"BEGIN; SET ROLE engine_mysql_service; UPDATE workspace.connections SET engine = 'postgresql' WHERE id = '{mine}'; COMMIT;", check=False)
+        gone = store.value(f"BEGIN; SET ROLE engine_mysql_service; DELETE FROM workspace.connections WHERE id = '{theirs}' RETURNING id; COMMIT;")
+        renamed = store.value(f"BEGIN; SET ROLE engine_mysql_service; UPDATE workspace.connections SET name = 'shop on the laptop' WHERE id = '{mine}' RETURNING name; COMMIT;")
         check(rc == 0 and rc2 == 0 and seen == "shop" and own_rows == "1" and cross != 0 and rc3 != 0 and gone == "" and renamed == "shop on the laptop",
               "an engine's account writes its own engine's connections whole and sees no other engine's",
               f"{mine} {theirs}; sees {seen!r}, its own rows {own_rows}; writes another engine's: {cross} {cross_err[:120]}; changes an engine: {rc3}; "
@@ -186,55 +212,45 @@ def main():
         check(logged == "0" and fenced == "2" and changes == "0", "a plugin table extending connections is accepted fenced by engine and never logged",
               f"log_row on {logged}, fenced by engine {fenced} of 2, rows logged {changes}")
         d, b = new_design(store, "read here", "mysql", "8.0", "mysql")
-        rc, out, err = store.sql(f"""BEGIN; SET ROLE cortex_service;
-            WITH s AS (INSERT INTO cortex.read_scopes (connection, everything) VALUES ('{mine}', false) RETURNING id) SELECT set_config('sf.scope', id::text, true) FROM s \\gset
-            INSERT INTO cortex.read_scope_kinds (scope, kind) VALUES (current_setting('sf.scope')::uuid, 'mysql/table');
-            INSERT INTO cortex.read_scope_objects (scope, kind, namespace, name) VALUES (current_setting('sf.scope')::uuid, 'mysql/table', 'shop', 'orders');
-            INSERT INTO cortex.workspace_design_connections (design, connection, scope) VALUES ('{d}', '{mine}', current_setting('sf.scope')::uuid);
-            WITH r AS (INSERT INTO cortex.source_reads (design, connection, scope, connections, account) VALUES ('{d}', '{mine}', current_setting('sf.scope')::uuid, 4, 'root@%') RETURNING id)
-            SELECT set_config('sf.read', id::text, true) FROM r \\gset
-            WITH s AS (INSERT INTO cortex.source_read_steps (design, read, position, step, name) VALUES ('{d}', current_setting('sf.read')::uuid, 1, 'version', 'the version') RETURNING id)
-            SELECT set_config('sf.step', id::text, true) FROM s \\gset
-            INSERT INTO cortex.source_read_counts (design, step, position, label, value) VALUES ('{d}', current_setting('sf.step')::uuid, 1, 'tables', 3);
-            UPDATE cortex.source_read_steps SET state = 'done', statements = 2, last_statement = 'SELECT VERSION()', ended_at = now() WHERE id = current_setting('sf.step')::uuid;
-            UPDATE cortex.source_reads SET outcome = 'failed', ended_at = now(), error = 'the app stopped while it read' WHERE id = current_setting('sf.read')::uuid;
-            WITH t AS (INSERT INTO cortex.connection_tests (connection, passed, source_version) VALUES ('{mine}', true, '8.0.40') RETURNING id)
-            INSERT INTO cortex.connection_test_steps (test, position, step, outcome, said) SELECT id, 1, 'reach', 'passed', 'reached' FROM t;
-            SELECT current_setting('sf.read');
+        rc, _, err = store.sql(f"""BEGIN; SET ROLE cortex_service;
+            WITH t AS (INSERT INTO workspace.connection_tests (connection, passed, source_version) VALUES ('{mine}', true, '8.0.40') RETURNING id)
+            INSERT INTO workspace.connection_test_steps (test, position, step, outcome, said) SELECT id, 1, 'reach', 'passed', 'reached' FROM t;
             COMMIT;""", check=False)
-        read = out.split()[-1] if rc == 0 else None
-        refused = [w for w, sql in [("change a read's account", f"UPDATE cortex.source_reads SET account = 'x' WHERE id = '{read}';"),
-                                    ("change a read's design", f"UPDATE cortex.source_reads SET design = design WHERE id = '{read}';"),
-                                    ("change a choice", "UPDATE cortex.read_scopes SET everything = true;"),
-                                    ("delete a read", f"DELETE FROM cortex.source_reads WHERE id = '{read}';"),
-                                    ("write a connection", f"INSERT INTO cortex.workspace_connections (name, engine) VALUES ('by the app', 'mysql');"),
-                                    ("change a test", "UPDATE cortex.connection_tests SET passed = false;")]
+        refused = [w for w, sql in [("write a connection", "INSERT INTO workspace.connections (name, engine) VALUES ('by the app', 'mysql');"),
+                                    ("change a test", "UPDATE workspace.connection_tests SET passed = false;"),
+                                    ("delete a test", "DELETE FROM workspace.connection_tests;"),
+                                    ("link a design to its connection", f"INSERT INTO workspace.design_connections (design, connection) VALUES ('{d}', '{mine}');")]
                    if store.sql(f"BEGIN; SET ROLE cortex_service; {sql} ROLLBACK;", check=False)[0] != 0]
-        check(rc == 0 and len(refused) == 6, "cortex_service writes tests choices and reads and updates only the columns it is given",
+        check(rc == 0 and len(refused) == 4, "cortex_service writes a connection's tests, changes none, and links no design to a connection",
               f"{err.strip()[:300]} refused: {refused}")
+        rc, _, err = store.sql(f"BEGIN; SET ROLE sonar_service; INSERT INTO workspace.design_connections (design, connection) VALUES ('{d}', '{mine}'); COMMIT;", check=False)
+        check(rc == 0, "sonar_service links a design to the connection it is captured from", err)
         wrote = []
         for a in ("cortex_agent", "cortex_reader"):
-            n = store.value(f"BEGIN; SET ROLE {a}; SELECT (SELECT count(*) FROM cortex.workspace_connections) + (SELECT count(*) FROM engine_mysql.connections) "
-                            f"+ (SELECT count(*) FROM cortex.read_scopes) + (SELECT count(*) FROM cortex.source_reads) + (SELECT count(*) FROM cortex.source_read_counts); COMMIT;")
-            wrote += [f"{a}: {w}" for w, sql in [("a connection", "INSERT INTO cortex.workspace_connections (name, engine) VALUES ('x', 'mysql');"),
-                                                 ("a choice", f"INSERT INTO cortex.read_scopes (connection, everything) VALUES ('{mine}', true);"),
-                                                 ("a read", f"UPDATE cortex.source_reads SET error = 'x' WHERE id = '{read}';"),
-                                                 ("a test", f"INSERT INTO cortex.connection_tests (connection, passed) VALUES ('{mine}', true);")]
+            n = store.value(f"BEGIN; SET ROLE {a}; SELECT (SELECT count(*) FROM workspace.connections) + (SELECT count(*) FROM engine_mysql.connections) "
+                            f"+ (SELECT count(*) FROM workspace.connection_tests) + (SELECT count(*) FROM workspace.design_connections); COMMIT;")
+            wrote += [f"{a}: {w}" for w, sql in [("a connection", "INSERT INTO workspace.connections (name, engine) VALUES ('x', 'mysql');"),
+                                                 ("a link", f"UPDATE workspace.design_connections SET updated_at = now() WHERE design = '{d}';"),
+                                                 ("a test", f"INSERT INTO workspace.connection_tests (connection, passed) VALUES ('{mine}', true);")]
                       if store.sql(f"BEGIN; SET ROLE {a}; {sql} ROLLBACK;", check=False)[0] == 0]
-            wrote += [f"{a} read {n} rows of 6"] if n != "6" else []
-        check(not wrote, "cortex_agent and cortex_reader read connections, choices and reads and write none", "; ".join(wrote))
-        plugin_reads = [f"{a} {t}" for a in ENGINE_ACCOUNTS for t in TESTS_CHOICES_READS
-                        if store.sql(f"BEGIN; SET ROLE {a}; SELECT count(*) FROM cortex.{t}; ROLLBACK;", check=False)[0] == 0]
+            # two connections (MySQL's and the test engine's), MySQL's own row of one, a test, a link
+            wrote += [f"{a} read {n} rows of 5"] if n != "5" else []
+        check(not wrote, "cortex_agent and cortex_reader read connections, tests and links and write none", "; ".join(wrote))
+        not_engines = TESTS + LIVE + SONAR_DECLARED + ("workspace.design_connections", "workspace.workspaces", "sonar.captures", "sonar.object_sizes")
+        plugin_reads = [f"{a} {t}" for a in ENGINE_ACCOUNTS for t in not_engines
+                        if store.sql(f"BEGIN; SET ROLE {a}; SELECT count(*) FROM {t}; ROLLBACK;", check=False)[0] == 0]
         fence = store.value("SELECT pg_get_expr(polqual, polrelid) FROM pg_policy WHERE polrelid = 'cortex.objects'::regclass AND polname = 'own_engine'")
-        unfenced = store.value("SELECT coalesce(string_agg(c.relname, ' '), '') FROM pg_class c WHERE c.oid = ANY (ARRAY["
-                               + ", ".join(f"'cortex.{t}'::regclass" for t in READ_TABLES) + "]) AND NOT (c.relrowsecurity "
+        unfenced = store.value("SELECT coalesce(string_agg(c.oid::regclass::text, ' '), '') FROM pg_class c WHERE c.oid = ANY (ARRAY["
+                               + ", ".join(f"'{t}'::regclass" for t in FENCED_BY_DESIGN) + "]) AND NOT (c.relrowsecurity "
                                "AND EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid AND p.polname = 'everyone' AND pg_get_expr(p.polqual, p.polrelid) = 'true') "
                                f"AND EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid AND p.polname = 'own_engine' AND pg_get_expr(p.polqual, p.polrelid) = '{fence.replace(chr(39), chr(39) * 2)}'))")
-        check(unfenced == "" and "designs_of" in fence, "the tables of a read are fenced as the design's other tables are", f"not fenced so: {unfenced}")
+        check(unfenced == "" and "designs_of" in fence, "a design's own rows outside the model (live changes, its connection, its statistics) are fenced as its other tables are",
+              f"not fenced so: {unfenced}")
         public = store.value("SELECT coalesce(string_agg(p.oid::regprocedure::text, ' '), '') FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace "
-                             "WHERE n.nspname IN (SELECT namespace FROM cortex.plugins) AND (p.proacl IS NULL OR EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0))")
-        check(public == "", "no function of the cortex or of any plugin is executable by PUBLIC", public)
-        # the design read into goes, its read, steps and counts with it, so the fence below counts the two designs
+                             "WHERE (n.nspname IN (SELECT namespace FROM cortex.plugins) OR n.nspname IN ('workspace', 'sonar')) "
+                             "AND (p.proacl IS NULL OR EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0))")
+        check(public == "", "no function of the cortex, the workspace, Sonar or any plugin is executable by PUBLIC", public)
+        # the design goes, its link with it, so the fence below counts the two designs
         store.sql(f"BEGIN; SET ROLE cortex_service; DELETE FROM cortex.designs WHERE id = '{d}'; COMMIT;")
         print("== the fence between engines")
         m, mb = new_design(store, "shop_mysql", "mysql", "8.4", "percona")
@@ -317,12 +333,12 @@ def main():
                                  ("change the model", f"UPDATE cortex.namespaces SET name = 'x' WHERE design = '{m}';")]
                 if store.sql(f"BEGIN; SET ROLE notes_service; {sql} ROLLBACK;", check=False)[0] == 0]
         check(not took, "a feature's service account may change nothing of the cortex" + ("" if not took else f" (it may: {', '.join(took)})"))
-        feature_reads = [w for w, sql in [("read a connection", "SELECT count(*) FROM cortex.workspace_connections;"),
+        feature_reads = [w for w, sql in [("read a connection", "SELECT count(*) FROM workspace.connections;"),
                                           ("read an engine's connection", "SELECT count(*) FROM engine_mysql.connections;"),
-                                          ("write a connection", "INSERT INTO cortex.workspace_connections (name, engine) VALUES ('by a feature', 'mysql');")]
-                         + [(f"read {t}", f"SELECT count(*) FROM cortex.{t};") for t in TESTS_CHOICES_READS]
+                                          ("write a connection", "INSERT INTO workspace.connections (name, engine) VALUES ('by a feature', 'mysql');")]
+                         + [(f"read {t}", f"SELECT count(*) FROM {t};") for t in not_engines]
                          if store.sql(f"BEGIN; SET ROLE notes_service; {sql} ROLLBACK;", check=False)[0] == 0]
-        check(not plugin_reads and not feature_reads, "no plugin's account reads or writes tests choices or reads and no feature's account reads or writes connections",
+        check(not plugin_reads and not feature_reads, "no plugin's account reads tests, links, live changes or Sonar's rows and no feature's account reads or writes connections",
               f"engines' accounts read: {plugin_reads}; the feature's account may: {feature_reads}")
         print("== what no account may do")
         tries = [("make a table", "CREATE TABLE cortex.x (id int);"), ("drop a table", "DROP TABLE cortex.namespaces;"),

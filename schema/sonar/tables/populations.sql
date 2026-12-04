@@ -44,7 +44,7 @@ COMMENT ON COLUMN sonar.populations.workspace IS 'the workspace';
 
 COMMENT ON COLUMN sonar.populations.capture IS 'the capture it populates from; NULL once that capture is dropped';
 
-COMMENT ON COLUMN sonar.populations.capture_dropped_at IS 'when its capture was dropped (cortex.drop_capture marks it); NULL while the capture is kept';
+COMMENT ON COLUMN sonar.populations.capture_dropped_at IS 'when its capture was dropped (sonar.drop_capture marks it); NULL while the capture is kept';
 
 COMMENT ON COLUMN sonar.populations.kind IS 'its capture''s kind: what it populates';
 
@@ -63,10 +63,6 @@ COMMENT ON COLUMN sonar.populations.verified IS 'the counts written, counted whe
 COMMENT ON COLUMN sonar.populations.started_at IS 'when it began';
 
 COMMENT ON COLUMN sonar.populations.ended_at IS 'when it ended; NULL while it runs';
-
-CREATE INDEX populations_capture ON sonar.populations USING btree (capture);
-
-CREATE INDEX populations_design ON sonar.populations USING btree (design);
 
 CREATE INDEX populations_kind ON sonar.populations USING btree (kind);
 

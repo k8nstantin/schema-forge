@@ -10,7 +10,7 @@ CREATE TABLE sonar.capture_items (
     source text NOT NULL,
     statement text NOT NULL,
     namespace text,
-    object text,
+    object_name text,
     state text DEFAULT 'planned'::text NOT NULL,
     tries integer DEFAULT 0 NOT NULL,
     rows_returned bigint,
@@ -25,7 +25,7 @@ CREATE TABLE sonar.capture_items (
     CONSTRAINT capture_items_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT capture_items_message_check CHECK ((length(message) >= 1)),
     CONSTRAINT capture_items_namespace_check CHECK ((length(namespace) >= 1)),
-    CONSTRAINT capture_items_object_check CHECK ((length(object) >= 1)),
+    CONSTRAINT capture_items_object_name_check CHECK ((length(object_name) >= 1)),
     CONSTRAINT capture_items_position_check CHECK (("position" >= 1)),
     CONSTRAINT capture_items_rows_returned_check CHECK ((rows_returned >= 0)),
     CONSTRAINT capture_items_source_check CHECK ((length(source) >= 1)),
@@ -56,7 +56,7 @@ COMMENT ON COLUMN sonar.capture_items.statement IS 'the statement, exactly as it
 
 COMMENT ON COLUMN sonar.capture_items.namespace IS 'the database it reads, as the source names it; NULL for the server''s own';
 
-COMMENT ON COLUMN sonar.capture_items.object IS 'the one object it reads (a SHOW CREATE''s); NULL for a batch';
+COMMENT ON COLUMN sonar.capture_items.object_name IS 'the one object it reads, by its name as the source gives it (a SHOW CREATE''s); NULL for a batch';
 
 COMMENT ON COLUMN sonar.capture_items.state IS 'planned; done; gone (its object was dropped before it was read); refused (the source''s error below); skipped (left out by the person, or after the capture stopped)';
 

@@ -1,6 +1,6 @@
 -- sonar.population_items: the table whole, made as its owner, every key inline; no ALTER but row security, which
 -- CREATE TABLE cannot turn on (decision no-migrations-ever: every deployment drops and recreates it from this file).
--- Partitioned by capture: a capture's own table is made by cortex.open_capture and dropped by cortex.drop_capture
+-- Partitioned by capture: a capture's own table is made by sonar.open_capture and dropped by sonar.drop_capture
 SET ROLE sonar_owner;
 
 CREATE TABLE sonar.population_items (
@@ -10,7 +10,7 @@ CREATE TABLE sonar.population_items (
     "position" integer NOT NULL,
     step text NOT NULL,
     namespace text,
-    object text,
+    object_name text,
     statement text NOT NULL,
     expected jsonb NOT NULL,
     written jsonb,
@@ -27,7 +27,7 @@ CREATE TABLE sonar.population_items (
     CONSTRAINT population_items_expected_check CHECK ((jsonb_typeof(expected) = 'object'::text)),
     CONSTRAINT population_items_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT population_items_namespace_check CHECK ((length(namespace) >= 1)),
-    CONSTRAINT population_items_object_check CHECK ((length(object) >= 1)),
+    CONSTRAINT population_items_object_name_check CHECK ((length(object_name) >= 1)),
     CONSTRAINT population_items_position_check CHECK (("position" >= 1)),
     CONSTRAINT population_items_state_check CHECK ((state = ANY (ARRAY['planned'::text, 'done'::text, 'failed'::text, 'skipped'::text]))),
     CONSTRAINT population_items_statement_check CHECK ((length(statement) >= 1)),
@@ -53,7 +53,7 @@ COMMENT ON COLUMN sonar.population_items.step IS 'the step it belongs to, as its
 
 COMMENT ON COLUMN sonar.population_items.namespace IS 'the database of the object it writes';
 
-COMMENT ON COLUMN sonar.population_items.object IS 'the object it writes; NULL for a step''s rows not of one object';
+COMMENT ON COLUMN sonar.population_items.object_name IS 'the object it writes, by its name as the source gives it; NULL for a step''s rows not of one object';
 
 COMMENT ON COLUMN sonar.population_items.statement IS 'the statement that writes it, exactly as run in the store: what the terminal types';
 

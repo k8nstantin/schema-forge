@@ -27,7 +27,8 @@ def main():
     body = re.sub(r"^COMMENT ON .*?';$", "", text, flags=re.M | re.S)
     body = re.sub(r"--[^\n]*", "", body)
     hits = []
-    for m in re.finditer(r"^CREATE TABLE ((\w+)\.(\w+)) \(\n(.*?)\n\);", body, re.M | re.S):
+    # a table ends at its closing parenthesis, a partitioned one's followed by its PARTITION BY
+    for m in re.finditer(r"^CREATE TABLE ((\w+)\.(\w+)) \(\n(.*?)\n\)(?:\s+PARTITION BY [^;\n]+)?;", body, re.M | re.S):
         if m.group(2) not in SHARED:
             continue
         name, inner = m.group(1), m.group(4)

@@ -50,7 +50,7 @@ def main():
         rc, _, err = store.sql("BEGIN; SET ROLE cortex_service; INSERT INTO cortex.designs (name, engine, engine_version, flavor) VALUES ('aurora84', 'mysql', '8.4', 'aurora'); COMMIT;", check=False)
         check(rc != 0 and "does not run mysql 8.4" in err, "an Aurora design of MySQL 8.4 is refused (its flavor runs 8.0 alone)")
         # a change applied live (super mode, cortex.live_changes): the word typed and the method are the database's to require
-        conn = store.value("INSERT INTO cortex.workspace_connections (name, engine) VALUES ('live', 'mysql') RETURNING id;").splitlines()[-1]
+        conn = store.value("INSERT INTO workspace.connections (name, engine) VALUES ('live', 'mysql') RETURNING id;").splitlines()[-1]
         live = "INSERT INTO cortex.live_changes (design, connection, object_name, what, method, typed, script) VALUES ('{d}', '{c}', 'shop.p', {w}, {m}, {t}, 'x');"
         for what, values, good in ((f"a drop with no word typed", ("'drop'", "NULL", "NULL"), False),
                                    (f"a setting with no method", ("'setting'", "NULL", "NULL"), False),
