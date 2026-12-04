@@ -1,0 +1,662 @@
+#!/usr/bin/env python3
+"""Sonar's probe (docs/reading_a_source.xml, the owner, 2026-12-04): a short-lived tool that learns, on real servers and
+the real store, what the Rust crates are to build. Phase 1, capture and landing: a MySQL schema read the two ways Sonar
+reads one, from a dump file replayed into a throwaway server of its version, and from a live server through a saved
+connection; every statement Sonar will send, on N sessions at once, timed; every answer landed in the store as Sonar
+lands it (sonar.captures, capture_items, and each row of each answer a JSONB row of sonar.capture_rows, in the
+capture's own partition, written as sonar_service); then what it cost and what it holds, counted, and the two ways in
+compared row for row. Phases 2 (populate) and 3 (verify) follow, each run and reported before the next.
+
+What it reads, per database: SCHEMATA; TABLES, COLUMNS, STATISTICS and PARTITIONS by batches of tables; VIEWS,
+ROUTINES and PARAMETERS, and one SHOW CREATE per view, routine, trigger and event; TRIGGERS and EVENTS; the keys
+(TABLE_CONSTRAINTS, KEY_COLUMN_USAGE, REFERENTIAL_CONSTRAINTS, CHECK_CONSTRAINTS where the version has it). Each
+catalog query selects every column the server's own information_schema gives that table at its version, but the
+statistics columns the manual names as fetched from the engine (TABLE_ROWS, DATA_LENGTH, CARDINALITY ...), which a
+schema read never selects. A statement a version refuses is kept refused, with the server's errno, as Sonar keeps it.
+
+The sources, each read on each version it loads on: the repository's sample (tools/mysql/samples) and, when on this
+machine, the owner's private schema (~/schema-forge-lab-private/mysql-baseline.sql: only counts printed, never a
+name of it). The store: the source installed in a container (tools/sf/source_loader.py), dropped after.
+
+  python3 tools/sonar/sonar_probe.py [--sessions 4] [--batch 500] [--versions 5.7,8.0] [--sample-only] [--keep]
+"""
+import concurrent.futures
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from sf.server_containers import MySQL  # noqa: E402
+from sf.source_loader import ROOT, install_all  # noqa: E402
+from sf.store_container import Store  # noqa: E402
+
+ARGS = sys.argv[1:]
+
+
+def arg(name, default):
+    return ARGS[ARGS.index(name) + 1] if name in ARGS and ARGS.index(name) + 1 < len(ARGS) else default
+
+
+SESSIONS = int(arg("--sessions", "4"))
+BATCH = int(arg("--batch", "500"))
+VERSIONS = arg("--versions", "5.7,8.0").split(",")
+SAMPLES = os.path.join(ROOT, "tools", "mysql", "samples")
+PRIVATE = os.path.expanduser("~/schema-forge-lab-private/mysql-baseline.sql")
+SYSTEM = ("mysql", "sys", "information_schema", "performance_schema")
+# the columns MySQL's manual names as statistics, fetched from the engine (information_schema_stats_expiry) or measured:
+# a schema read never selects them (docs/reading_a_source.xml, MySQL's own costs)
+STATISTICS = {"TABLE_ROWS", "AVG_ROW_LENGTH", "DATA_LENGTH", "MAX_DATA_LENGTH", "INDEX_LENGTH", "DATA_FREE", "AUTO_INCREMENT",
+              "CREATE_TIME", "UPDATE_TIME", "CHECK_TIME", "CHECKSUM", "CARDINALITY"}
+# what Sonar reads of a schema is engine_mysql's knowledge, never the person's: every catalog table its catalog map
+# (engines/mysql/catalog_map.toml) classes design, as many of them as the server's version has
+CATALOG_MAP = os.path.join(ROOT, "engines", "mysql", "catalog_map.toml")
+# which of a catalog table's columns names the database, the object and the part, by the names MySQL gives them (the
+# probe's reading of them; for Sonar, engine_mysql's driver's knowledge)
+SCHEMA_COLUMNS = ("TABLE_SCHEMA", "SCHEMA_NAME", "ROUTINE_SCHEMA", "SPECIFIC_SCHEMA", "TRIGGER_SCHEMA", "EVENT_SCHEMA", "CONSTRAINT_SCHEMA",
+                  "VIEW_SCHEMA", "DB")
+OBJECT_COLUMNS = ("TABLE_NAME", "ROUTINE_NAME", "SPECIFIC_NAME", "TRIGGER_NAME", "EVENT_NAME", "VIEW_NAME", "NAME")
+PART_COLUMNS = ("COLUMN_NAME", "INDEX_NAME", "PARTITION_NAME", "PARAMETER_NAME", "CONSTRAINT_NAME")
+# each read catalog table, for the source being read: {"schema.table": (step, schema column, object column, part
+# column, batched by tables)}; filled by plan()
+CATALOG = {}
+
+
+def step_of(table):
+    """The step a design catalog table is read in (the gears' names, sonar.steps): the probe's grouping, to be
+    engine_mysql's in the catalog map."""
+    t = table.split(".", 1)[1].upper()
+    if "CONSTRAINT" in t or t == "KEY_COLUMN_USAGE":
+        return "keys"
+    if t.startswith(("VIEW", "ROUTINE", "JSON_DUALITY")) or t in ("PARAMETERS", "LIBRARIES", "PROC", "FUNC"):
+        return "views_routines"
+    if t in ("TRIGGERS", "EVENTS", "EVENT"):
+        return "triggers_events"
+    if "PRIV" in t or t.startswith(("USER", "ROLE", "DEFAULT_ROLES", "GLOBAL_GRANTS", "DB")):
+        return "accounts"
+    if t.startswith(("SCHEMATA", "TABLES", "COLUMNS", "STATISTICS", "PARTITIONS", "COLUMN_STATISTICS")) and not t.startswith("TABLESPACES"):
+        return "tables"
+    return "server"
+
+
+def design_tables():
+    """Every catalog table engine_mysql's catalog map classes design."""
+    import tomllib
+    return [e["t"] for e in tomllib.load(open(CATALOG_MAP, "rb"))["tables"] if e.get("class") == "design" and "*" not in e["t"]]
+# a SHOW CREATE per object of these kinds: (its step, its statement, its catalog query listing (schema, name))
+SHOW_CREATE = {
+    "VIEW": ("views_routines", "SHOW CREATE VIEW", "SELECT TABLE_SCHEMA, TABLE_NAME FROM information_schema.VIEWS"),
+    "PROCEDURE": ("views_routines", "SHOW CREATE PROCEDURE", "SELECT ROUTINE_SCHEMA, ROUTINE_NAME FROM information_schema.ROUTINES WHERE ROUTINE_TYPE = 'PROCEDURE'"),
+    "FUNCTION": ("views_routines", "SHOW CREATE FUNCTION", "SELECT ROUTINE_SCHEMA, ROUTINE_NAME FROM information_schema.ROUTINES WHERE ROUTINE_TYPE = 'FUNCTION'"),
+    "TRIGGER": ("triggers_events", "SHOW CREATE TRIGGER", "SELECT TRIGGER_SCHEMA, TRIGGER_NAME FROM information_schema.TRIGGERS"),
+    "EVENT": ("triggers_events", "SHOW CREATE EVENT", "SELECT EVENT_SCHEMA, EVENT_NAME FROM information_schema.EVENTS"),
+}
+NIL = "{http://www.w3.org/2001/XMLSchema-instance}nil"
+# fields each server keeps of its own, never the schema's: when an object was made or changed, when a grant was given,
+# an account's salted hash and when it was set. Comparing two servers of one schema sets these aside, by name
+SERVERS_OWN = {"CREATED", "LAST_ALTERED", "Created", "created", "modified", "Timestamp", "authentication_string", "password_last_changed",
+               # found by the probe: 8.0 runs the event scheduler by default, so each server's events run and record when
+               # (5.7's is off): live state, a counter of the server's, not the schema
+               "LAST_EXECUTED", "last_executed"}
+# which privilege each read needs, by MySQL's manual (the probe's statement of it; for Sonar, engine_mysql's knowledge,
+# kept by version by the harvester): a read the account cannot make is planned skipped, naming what it needs.
+# (kind, at): kind global (a privilege on *.*), db (on the object's database or *.*), mysql (SELECT on mysql)
+NEEDS = {
+    "SHOW CREATE VIEW": ("SHOW VIEW", "db"),
+    "SHOW CREATE PROCEDURE": ("SHOW_ROUTINE", "global"),   # 8.0.20 and later; 5.7: SELECT on mysql.proc (below)
+    "SHOW CREATE FUNCTION": ("SHOW_ROUTINE", "global"),
+    "SHOW CREATE TRIGGER": ("TRIGGER", "db"),
+    "SHOW CREATE EVENT": ("EVENT", "db"),
+    "mysql": ("SELECT", "mysql"),
+    "performance_schema": ("SELECT", "performance_schema"),
+    # found by the probe: the server refuses these without PROCESS (ERROR 1227), on 5.7 and 8.0
+    "information_schema.FILES": ("PROCESS", "global"),
+    "information_schema.TABLESPACES": ("PROCESS", "global"),
+}
+# what an account needs to see an object at all: information_schema leaves out an object the account holds no
+# privilege for, silently (by kind; a routine on 5.7: SELECT on mysql.proc)
+SEE = {"table": ("SELECT", "db"), "view": ("SELECT", "db"), "trigger": ("TRIGGER", "db"), "event": ("EVENT", "db"),
+       "procedure": ("SHOW_ROUTINE", "global"), "function": ("SHOW_ROUTINE", "global")}
+
+
+def say(line):
+    print(line, flush=True)
+
+
+# the owner's private schema: none of its names is ever printed; a name of it reads as "a database" or "an object"
+MASK = {"on": False}
+
+
+def nm(name, what="a database"):
+    return what if MASK["on"] else name
+
+
+def q(s):
+    """A MySQL string literal."""
+    return "'" + s.replace("\\", "\\\\").replace("'", "''") + "'"
+
+
+def ident(s):
+    return "`" + s.replace("`", "``") + "`"
+
+
+class Source:
+    """A MySQL server in a container, read as Sonar reads it: each statement on a session of its own, its answer in
+    the client's XML form (a NULL is xsi:nil, never the text NULL), every value as the server gave it."""
+
+    def __init__(self, server, user="root", password=None):
+        self.server, self.user, self.password = server, user, password
+
+    def run(self, statement):
+        """(rows, seconds, error): rows as [{column: value}], in the server's order; error (errno, sqlstate, message)."""
+        start = time.monotonic()
+        env = ["-e", f"MYSQL_PWD={self.password}"] if self.password else []
+        r = subprocess.run(["docker", "exec", *env, "-i", self.server.name, "mysql", f"-u{self.user}", "--default-character-set=utf8mb4", "--xml",
+                            "-e", statement], capture_output=True)
+        took = time.monotonic() - start
+        if r.returncode:
+            text = r.stderr.decode("utf-8", "replace").strip()
+            m = re.search(r"ERROR (\d+) \((\w{5})\)[^:]*: (.*)", text)
+            return None, took, (int(m.group(1)), m.group(2), m.group(3)) if m else (0, "HY000", text[:400])
+        rows = []
+        out = r.stdout.decode("utf-8", "replace").strip()
+        if out:
+            for row in ET.fromstring(out).iter("row"):
+                rows.append({f.get("name"): (None if f.get(NIL) == "true" else (f.text or "")) for f in row.iter("field")})
+        return rows, took, None
+
+
+def plan(src, version, catalog=None):
+    """The capture's plan: every statement Sonar sends, in order, each (step, source, statement, namespace, object).
+    The version's catalog tables and their columns are read through catalog (an account that sees them all): what a
+    version has is engine_mysql's knowledge of the version, never what one account happens to see."""
+    catalog = catalog or src
+    items = [("settings", "server", "SELECT @@version AS version, @@version_comment AS version_comment, @@server_uuid AS server_uuid, "
+              "CURRENT_USER() AS account, @@read_only AS read_only, @@sql_mode AS sql_mode, @@lower_case_table_names AS lower_case_table_names, "
+              "@@character_set_server AS character_set_server, @@collation_server AS collation_server", None, None),
+             ("settings", "load", "SHOW GLOBAL STATUS WHERE Variable_name IN ('Threads_running', 'Threads_connected')", None, None)]
+    # the catalog tables this version has, with their columns, as the server gives them
+    have, _, _ = catalog.run("SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME FROM information_schema.COLUMNS "
+                         "WHERE TABLE_SCHEMA IN ('information_schema', 'mysql', 'performance_schema') ORDER BY TABLE_SCHEMA, TABLE_NAME, ORDINAL_POSITION")
+    columns = {}
+    for r in have:
+        columns.setdefault(f"{r['TABLE_SCHEMA']}.{r['TABLE_NAME']}".lower(), (f"{r['TABLE_SCHEMA']}.{r['TABLE_NAME']}", []))[1].append(r["COLUMN_NAME"])
+    dbs = [r["SCHEMA_NAME"] for r in src.run("SELECT SCHEMA_NAME FROM information_schema.SCHEMATA ORDER BY SCHEMA_NAME")[0] if r["SCHEMA_NAME"] not in SYSTEM]
+    tables = {}
+    for r in src.run(f"SELECT TABLE_SCHEMA, TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA NOT IN ({', '.join(map(q, SYSTEM))}) "
+                     "ORDER BY TABLE_SCHEMA, TABLE_NAME")[0]:
+        tables.setdefault(r["TABLE_SCHEMA"], []).append(r["TABLE_NAME"])
+    CATALOG.clear()
+    plan.absent = []
+    for wanted in design_tables():
+        found = columns.get(wanted.lower())
+        if not found:
+            plan.absent.append(wanted)  # classed design, not on this version
+            continue
+        table, cols = found
+        upper = {c.upper(): c for c in cols}
+        pick = lambda names: next((upper[n] for n in names if n in upper), None)  # noqa: E731
+        schema_col, object_col, part_col = pick(SCHEMA_COLUMNS), pick(OBJECT_COLUMNS), pick(PART_COLUMNS)
+        by_tables = object_col is not None and object_col.upper() == "TABLE_NAME" and schema_col is not None
+        CATALOG[table] = (step_of(table), schema_col, object_col, part_col, by_tables)
+        chosen = [c for c in cols if c.upper() not in STATISTICS]
+        select = ", ".join(ident(c) for c in chosen)
+        # finding: a catalog read without ORDER BY comes back in whatever order the server keeps, which differs between
+        # two servers of one schema: every read orders its rows by every column it selects, so a row's place is its own
+        order = " ORDER BY " + ", ".join(str(i) for i in range(1, len(chosen) + 1))
+        if schema_col is None:
+            # the server's own (accounts, tablespaces, plugins): read whole, once
+            items.append((step_of(table), table, f"SELECT {select} FROM {table}{order}", None, None))
+            continue
+        for db in dbs:
+            base = f"SELECT {select} FROM {table} WHERE {ident(schema_col)} = {q(db)}"
+            if by_tables:
+                names = tables.get(db, [])
+                for i in range(0, len(names), BATCH):
+                    items.append((step_of(table), table, base + f" AND {ident(object_col)} IN ({', '.join(map(q, names[i:i + BATCH]))}){order}", db, None))
+            else:
+                items.append((step_of(table), table, base + order, db, None))
+    for kind, (step, show, listing) in SHOW_CREATE.items():
+        for r in src.run(listing)[0]:
+            s, n = list(r.values())
+            if s not in SYSTEM:
+                items.append((step, show, f"{show} {ident(s)}.{ident(n)}", s, n))
+    return items
+
+
+def grants(src):
+    """The account's privileges, as SHOW GRANTS gives them: {scope: {privilege}}, scope *.* or db.* or db.table."""
+    rows, _, err = src.run("SHOW GRANTS")
+    out = {}
+    for r in rows or []:
+        line = list(r.values())[0]
+        m = re.match(r"GRANT (.+?) ON (\S+) TO ", line)
+        if m:
+            scope = m.group(2).replace("`", "")
+            out.setdefault(scope, set()).update(p.strip().upper() for p in m.group(1).split(","))
+    return out
+
+
+def need_of(item, version):
+    """(privilege, at) a read needs, or None when it needs none (information_schema answers every account, leaving
+    out what it may not see)."""
+    step, source, statement, ns, obj = item
+    if source.startswith("SHOW CREATE"):
+        if source in ("SHOW CREATE PROCEDURE", "SHOW CREATE FUNCTION") and version.startswith("5."):
+            return ("SELECT", "mysql")  # 5.7 keeps routines' bodies in mysql.proc; SHOW_ROUTINE came in 8.0.20
+        return NEEDS[source]
+    if source in NEEDS:
+        return NEEDS[source]
+    for schema in ("mysql", "performance_schema"):
+        if source.startswith(schema + "."):
+            return NEEDS[schema]
+    return None
+
+
+def held(g, need, db):
+    """Whether the grants g give a need for a database."""
+    priv, at = need
+    def has(scope):
+        p = g.get(scope, set())
+        return priv in p or "ALL PRIVILEGES" in p
+    if has("*.*"):
+        return True
+    if at in ("mysql", "performance_schema"):
+        return has(f"{at}.*")
+    if at == "db" and db:
+        return has(f"{db}.*") or any(s.startswith(f"{db}.") and has(s) for s in g)
+    return False
+
+
+def picked(pick, db, name=None):
+    """Whether the person's pick takes a database, or an object of it: no pick takes everything."""
+    if not pick:
+        return True
+    return db in pick or (name is not None and f"{db}.{name}" in pick) or (name is None and any(p.startswith(f"{db}.") for p in pick))
+
+
+def object_of(source, row):
+    """(namespace, object, part) of an answer's row, by its catalog table's columns."""
+    if source in CATALOG:
+        _, s, o, p, _ = CATALOG[source]
+        part = row.get(p) if p else None
+        if source.upper().endswith(".STATISTICS") and part is not None:
+            part = f"{part}#{row.get('SEQ_IN_INDEX')}"
+        obj = row.get(o) if o else None
+        return (row.get(s) or None) if s else None, obj or None, (part or None) if obj else None
+    return None, None, None
+
+
+def read(src, items):
+    """Every item run, SESSIONS at once, in the plan's order of start: [(item, rows, seconds, error)]."""
+    with concurrent.futures.ThreadPoolExecutor(SESSIONS) as pool:
+        return list(zip(items, pool.map(lambda it: src.run(it[2]), items)))
+
+
+def copy_text(v):
+    """A value as COPY's text format writes it."""
+    if v is None:
+        return "\\N"
+    return str(v).replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n").replace("\r", "\\r")
+
+
+def land(store, workspace, how, dump, results, probe):
+    """The capture written as Sonar writes it, as sonar_service: the capture, its partition opened, every item with
+    its outcome, every row of every answer. Returns the capture's id."""
+    version = probe.get("version")
+    extra = (f", dump_name, dump_sha256) VALUES ('{workspace}', 'schema', 'mysql', 'dump', {pq(dump[0])}, '{dump[1]}'"
+             if how == "dump" else f") VALUES ('{workspace}', 'schema', 'mysql', 'connection'")
+    out = store.sql(f"""BEGIN; SET ROLE sonar_service;
+        INSERT INTO sonar.captures (workspace, kind, engine, source{extra}) RETURNING id;
+        COMMIT;""")[1].split()
+    cap = out[0]
+    store.sql(f"BEGIN; SET ROLE sonar_service; SELECT sonar.open_capture('{cap}'); "
+              f"UPDATE sonar.captures SET source_version = {pq(version)}, source_identity = {pq(probe.get('server_uuid'))}, "
+              f"account = {pq(probe.get('account'))}, state = 'listed' WHERE id = '{cap}'; COMMIT;")
+    # finding: COPY FROM is refused on a table with row security for any role but its owner, so Sonar, writing as
+    # sonar_service, lands its rows by INSERT, many rows a statement
+    items, rows = [], []
+    for pos, ((step, source, statement, ns, obj), answer, took, err) in enumerate(results, 1):
+        item = new_uuid7()
+        if err and err[0] == "skip":
+            # planned, not sent: the account may not make it; what it needs is kept as its message
+            priv, at = err[1]
+            need = f"needs {priv} on {'*.*' if at == 'global' else (ns + '.*' if at == 'db' else at + '.*')}"
+            items.append("(" + ", ".join((f"'{item}'", f"'{cap}'", str(pos), pq(step), pq(source), pq(statement), pq(ns), pq(obj), "'skipped'", "0",
+                                          "NULL", "NULL", "NULL", pq(need), "NULL")) + ")")
+            continue
+        state = "refused" if err else "done"
+        items.append("(" + ", ".join((f"'{item}'", f"'{cap}'", str(pos), pq(step), pq(source), pq(statement), pq(ns), pq(obj), pq(state), "1",
+                                      "NULL" if err else str(len(answer)), str(err[0]) if err else "NULL", pq(err[1]) if err else "NULL",
+                                      pq(err[2]) if err else "NULL", "now()")) + ")")
+        for i, row in enumerate(answer or [], 1):
+            n, o, p = object_of(source, row)
+            if obj:
+                n, o = ns, obj
+            rows.append(f"('{cap}', '{item}', {i}, {pq(n)}, {pq(o)}, {pq(p)}, {pq(json.dumps(row, ensure_ascii=False))}::jsonb)")
+    parts = [f"BEGIN; SET ROLE sonar_service; UPDATE sonar.captures SET state = 'reading' WHERE id = '{cap}';"]
+    for i in range(0, len(items), 1000):
+        parts.append("INSERT INTO sonar.capture_items (id, capture, position, step, source, statement, namespace, object_name, state, tries, "
+                     "rows_returned, errno, sqlstate, message, read_at) VALUES\n" + ",\n".join(items[i:i + 1000]) + ";")
+    for i in range(0, len(rows), 1000):
+        parts.append("INSERT INTO sonar.capture_rows (capture, item, position, namespace, object_name, part, row) VALUES\n" + ",\n".join(rows[i:i + 1000]) + ";")
+    parts.append(f"UPDATE sonar.captures SET state = 'captured', ended_at = now() WHERE id = '{cap}'; COMMIT;")
+    store.sql("\n".join(parts))
+    return cap
+
+
+def pq(v):
+    return "NULL" if v is None else "'" + str(v).replace("'", "''") + "'"
+
+
+def new_uuid7():
+    t = int(time.time() * 1000).to_bytes(6, "big")
+    b = bytearray(t + os.urandom(10))
+    b[6] = 0x70 | (b[6] & 0x0F)
+    b[8] = 0x80 | (b[8] & 0x3F)
+    h = b.hex()
+    return f"{h[:8]}-{h[8:12]}-{h[12:16]}-{h[16:20]}-{h[20:]}"
+
+
+def kinds_of(objects):
+    k = {}
+    for (kind, _, _) in objects:
+        k[kind] = k.get(kind, 0) + 1
+    return ", ".join(f"{n} {kind}s" for kind, n in k.items()) or "none"
+
+
+def capture(store, workspace, src, how, dump, label, everything=None, pick=None):
+    """One capture, from probe to landing, reported, built from three lists: all the source holds (as an account that
+    may read everything sees it: everything), what this account's privileges make available, and what the person
+    picked of that. Returns (capture id, each read's fingerprint, rows landed, findings)."""
+    t0 = time.monotonic()
+    probe_rows, _, _ = src.run("SELECT @@version AS version, @@server_uuid AS server_uuid, CURRENT_USER() AS account")
+    probe = probe_rows[0] if probe_rows else {}
+    version = probe.get("version", "")
+    # list 1, all: what the source holds, every object with its parts, as an account that may read everything sees it
+    all_objects = object_list(everything or src)
+    # list 2, available: what this account sees, and of each read whether its privileges let it make it
+    g = grants(src)
+    seen = object_list(src)
+    items_all = plan(src, version, everything)
+    available, unavailable = [], []
+    for it in items_all:
+        need = need_of(it, version)
+        (available if need is None or held(g, need, it[3]) else unavailable).append((it, need))
+    hidden = sorted(set(all_objects) - set(seen))
+    say(f"  list 1, all: {len(all_objects)} objects ({kinds_of(all_objects)})")
+    say(f"  list 2, available to {probe.get('account')}: {len(seen)} objects seen ({kinds_of(seen)}); {len(available)} reads it may make, "
+        f"{len(unavailable)} it may not")
+    by_need = {}
+    for kind, ns, name in hidden:
+        priv, at = ("SELECT", "mysql") if kind in ("procedure", "function") and version.startswith("5.") else SEE[kind]
+        by_need.setdefault(f"{priv} on {'*.*' if at == 'global' else (nm(ns) + '.*' if at == 'db' else at + '.*')}", []).append((kind, ns, name))
+    for n, objs in sorted(by_need.items()):
+        say(f"    not available: {len(objs)} objects the account does not see ({kinds_of(objs)}): information_schema leaves them out; they need {n}")
+    needs = {}
+    for it, need in unavailable:
+        needs.setdefault(f"{need[0]} on {'*.*' if need[1] == 'global' else (nm(it[3]) + '.*' if need[1] == 'db' else need[1] + '.*')}", []).append(it)
+    for n, its in sorted(needs.items()):
+        say(f"    not available: {len(its)} reads ({', '.join(sorted({i[1] for i in its}))}) need {n}")
+    # list 3, selected: of what is available, what the person picked (no pick: all of it)
+    items = [it for it, _ in available if it[3] is None and not pick or it[3] is not None and picked(pick, it[3], it[4])]
+    skipped = [(it, need) for it, need in unavailable if it[3] is None and not pick or it[3] is not None and picked(pick, it[3], it[4])]
+    objects = {k: v for k, v in seen.items() if picked(pick, k[1], k[2])}
+    # a definition the account may not read is not expected of the capture: it is reported above, with its need
+    for (kind, ns, name), parts in objects.items():
+        if parts.get("definition"):
+            show = {"view": "SHOW CREATE VIEW", "procedure": "SHOW CREATE PROCEDURE", "function": "SHOW CREATE FUNCTION",
+                    "trigger": "SHOW CREATE TRIGGER", "event": "SHOW CREATE EVENT"}[kind]
+            need = need_of(("", show, "", ns, name), version)
+            if not held(g, need, ns):
+                parts["definition"] = 0
+    say(f"  list 3, selected{' (' + ', '.join(sorted(nm(p) for p in pick)) + ')' if pick else ' (all of it)'}: {len(objects)} objects ({kinds_of(objects)}); "
+        f"{len(items)} reads to make, {len(skipped)} planned skipped for want of a privilege")
+    # the selected reads' rows expected, before anything is read: each catalog table's rows per database, counted
+    expected = counts(src, items)
+    t1 = time.monotonic()
+    results = [(it, *r) for it, r in read(src, items)] + [(it, None, 0.0, ("skip", need)) for it, need in skipped]
+    t2 = time.monotonic()
+    cap = land(store, workspace, how, dump, results, probe)
+    t3 = time.monotonic()
+    done = [r for r in results if not r[3]]
+    refused = [r for r in results if r[3] and r[3][0] != "skip"]
+    n_rows = sum(len(r[1]) for r in done)
+    by_step = {}
+    for (step, *_), answer, took, err in results:
+        s = by_step.setdefault(step, [0, 0, 0.0])
+        s[0] += 1
+        s[1] += len(answer or [])
+        s[2] += took
+    part = store.value(f"SELECT format('%s rows, %s bytes on disk, %s bytes of JSON', count(*), pg_total_relation_size('sonar.capture_rows_' || replace('{cap}', '-', '')), "
+                       f"sum(pg_column_size(row))) FROM sonar.capture_rows WHERE capture = '{cap}'")
+    say(f"  {label}, from {how}: MySQL {probe.get('version')}; {len(items)} items planned in {t1 - t0:.1f} s, read on {SESSIONS} sessions in {t2 - t1:.1f} s, "
+        f"landed in {t3 - t2:.1f} s")
+    say(f"    done {len(done)}, refused {len(refused)}; {n_rows} rows landed; the capture's partition: {part}")
+    for step, (n, r, s) in by_step.items():
+        say(f"    step {step:<16} {n:>5} statements {r:>7} rows {s:8.1f} s summed over sessions")
+    for (step, source, statement, *_), answer, took, err in sorted(results, key=lambda r: -r[2])[:3]:
+        say(f"    slowest: {took:.2f} s {source} ({len(answer or [])} rows)")
+    for (step, source, statement, *_), _, _, err in refused[:5]:
+        say(f"    refused: {source}: ERROR {err[0]} ({err[1]}) {err[2][:100]}")
+    findings = (verify_landing(store, cap, results) + verify_source(src, store, cap, expected) + verify_objects(store, cap, objects)
+                + missing(src, store, cap))
+    for f in findings:
+        say(f"    FAIL  {f}")
+    # the rows of the schema, for comparing two captures of it: the settings step's rows are each server's own (its
+    # identity, its load at that moment) and are left out
+    # each read's rows, fingerprinted, so two captures compare read by read; two servers of one schema keep their own
+    # times of creation and change and their own salted password hashes: those fields alone are set aside, named
+    fp = {}
+    own = "ARRAY[" + ", ".join(map(pq, sorted(SERVERS_OWN))) + "]"
+    for line in store.sql(f"COPY (SELECT i.statement, md5(string_agg(md5(concat_ws('|', r.namespace, r.object_name, r.part, r.position, (r.row - {own}::text[])::text)), '' "
+                          f"ORDER BY r.position)) FROM sonar.capture_rows r JOIN sonar.capture_items i ON i.id = r.item "
+                          f"WHERE r.capture = '{cap}' AND i.step <> 'settings' GROUP BY i.statement) TO STDOUT")[1].splitlines():
+        statement, h = line.rsplit("\t", 1)
+        fp[statement] = h
+    return cap, fp, n_rows, findings
+
+
+def verify_landing(store, cap, results):
+    """What landed against what was gathered: each item's rows read back from the store, value for value, in order."""
+    out = store.sql(f"COPY (SELECT i.position, r.position, r.row FROM sonar.capture_rows r JOIN sonar.capture_items i ON i.id = r.item "
+                    f"WHERE r.capture = '{cap}' ORDER BY i.position, r.position) TO STDOUT")[1]
+    landed = {}
+    for line in out.splitlines():
+        ip, rp, row = line.split("\t", 2)
+        landed.setdefault(int(ip), []).append(json.loads(row.replace("\\\\", "\\")))
+    items = store.value(f"SELECT count(*) FILTER (WHERE state = 'done') || ' ' || count(*) FILTER (WHERE state = 'refused') FROM sonar.capture_items WHERE capture = '{cap}'")
+    bad, rows = [], 0
+    for pos, (_, answer, _, err) in enumerate(results, 1):
+        got = landed.get(pos, [])
+        rows += len(got)
+        if (answer or []) != got:
+            bad.append(f"item {pos} ({results[pos - 1][0][1]}): gathered {len(answer or [])} rows, landed {len(got)}"
+                       + ("" if len(answer or []) != len(got) else ", the same count but values differ"))
+    want = f"{sum(1 for r in results if not r[3])} {sum(1 for r in results if r[3] and r[3][0] != 'skip')}"
+    if items != want:
+        bad.append(f"the items' outcomes: landed {items} (done, refused), gathered {want}")
+    say(f"    {'pass' if not bad else 'FAIL'}  landed against gathered: {len(results)} items, {rows} rows read back from the store, value for value")
+    return bad
+
+
+def object_list(src):
+    """Every object the source holds, before anything is read, each with what it is to bring: {(kind, database,
+    name): {part: count}}. A table or view: its columns, its index parts, its constraints; a routine, trigger or event:
+    its definition (one SHOW CREATE row)."""
+    sys_in = ", ".join(map(q, SYSTEM))
+    out = {}
+    for r in src.run(f"SELECT TABLE_SCHEMA s, TABLE_NAME n, IF(TABLE_TYPE = 'VIEW', 'view', 'table') k FROM information_schema.TABLES WHERE TABLE_SCHEMA NOT IN ({sys_in})")[0]:
+        out[(r["k"], r["s"], r["n"])] = {"columns": 0, "index parts": 0, "constraints": 0, "definition": 1 if r["k"] == "view" else 0}
+    for part, sql in (("columns", "SELECT TABLE_SCHEMA s, TABLE_NAME n, COUNT(*) c FROM information_schema.COLUMNS"),
+                      ("index parts", "SELECT TABLE_SCHEMA s, TABLE_NAME n, COUNT(*) c FROM information_schema.STATISTICS"),
+                      ("constraints", "SELECT TABLE_SCHEMA s, TABLE_NAME n, COUNT(*) c FROM information_schema.TABLE_CONSTRAINTS")):
+        for r in src.run(f"{sql} WHERE TABLE_SCHEMA NOT IN ({sys_in}) GROUP BY TABLE_SCHEMA, TABLE_NAME")[0]:
+            for k in ("table", "view"):
+                if (k, r["s"], r["n"]) in out:
+                    out[(k, r["s"], r["n"])][part] = int(r["c"])
+    for kind, (_, _, listing) in SHOW_CREATE.items():
+        if kind == "VIEW":
+            continue
+        for r in src.run(listing)[0]:
+            s, n = list(r.values())
+            if s not in SYSTEM:
+                out[(kind.lower(), s, n)] = {"definition": 1}
+    return out
+
+
+def verify_objects(store, cap, objects):
+    """The whole list, object by object, against what landed: each object present, each of its parts there as many
+    times as the source counted it before the walk."""
+    landed = {}
+    out = store.sql(f"COPY (SELECT i.source, r.namespace, r.object_name, count(*) FROM sonar.capture_rows r JOIN sonar.capture_items i ON i.id = r.item "
+                    f"WHERE r.capture = '{cap}' AND r.object_name IS NOT NULL GROUP BY i.source, r.namespace, r.object_name) TO STDOUT")[1]
+    for line in out.splitlines():
+        source, ns, name, n = line.split("\t")
+        landed[(source, ns, name)] = int(n)
+    part_source = {"columns": "information_schema.COLUMNS", "index parts": "information_schema.STATISTICS",
+                   "constraints": "information_schema.TABLE_CONSTRAINTS"}
+    show = {"view": "SHOW CREATE VIEW", "procedure": "SHOW CREATE PROCEDURE", "function": "SHOW CREATE FUNCTION",
+            "trigger": "SHOW CREATE TRIGGER", "event": "SHOW CREATE EVENT"}
+    bad, whole = [], 0
+    for (kind, ns, name), parts in sorted(objects.items()):
+        short = []
+        if kind in ("table", "view") and landed.get(("information_schema.TABLES", ns, name), 0) != 1:
+            short.append("its row of TABLES")
+        for part, n in parts.items():
+            got = landed.get((show.get(kind), ns, name), 0) if part == "definition" else landed.get((part_source[part], ns, name), 0)
+            if got != n:
+                short.append(f"{part} {got} of {n}")
+        if short:
+            bad.append(f"a {kind} of the list not captured whole: " + ", ".join(short))
+        else:
+            whole += 1
+    say(f"    {'pass' if not bad else 'FAIL'}  the whole list, object by object: {whole} of {len(objects)} objects captured whole, every part as the source counted it")
+    return bad[:20] + ([f"... {len(bad) - 20} more objects not whole"] if len(bad) > 20 else [])
+
+
+def counts(src, items):
+    """{(catalog table, database): rows}, each counted by the server: the list's expected rows. A table the version
+    lacks has no count (its item is refused, and kept so)."""
+    out = {}
+    for source, ns in sorted({(s, n or "") for _, s, _, n, _ in items if s in CATALOG}):
+        where = f" WHERE {ident(CATALOG[source][1])} = {q(ns)}" if CATALOG[source][1] else ""
+        rows, _, err = src.run(f"SELECT COUNT(*) AS n FROM {source}{where}")
+        if not err:
+            out[(source, ns)] = int(rows[0]["n"])
+    return out
+
+
+def verify_source(src, store, cap, expected):
+    """What landed against the source: each catalog table's rows per database, landed, against the list's expected
+    count taken before the walk and against the server's count asked again after it."""
+    landed = {}
+    for line in store.value(f"SELECT string_agg(i.source || '|' || coalesce(i.namespace, '') || '|' || count_rows, E'\\n') FROM "
+                            f"(SELECT i.source, i.namespace, sum(i.rows_returned) AS count_rows FROM sonar.capture_items i WHERE i.capture = '{cap}' "
+                            f"AND i.state = 'done' AND i.source NOT LIKE 'SHOW %' AND i.step <> 'settings' GROUP BY i.source, i.namespace) i").splitlines():
+        s, n, c = line.split("|")
+        landed[(s, n)] = int(c)
+    after = counts(src, [(None, s, None, n, None) for s, n in expected])
+    bad = []
+    for key in sorted(set(expected) | set(landed)):
+        e, l, a = expected.get(key), landed.get(key), after.get(key)
+        if not (e == l == a):
+            bad.append(f"{key[0]} of a database: expected {e}, landed {l}, the source now {a}")
+    say(f"    {'pass' if not bad else 'FAIL'}  landed against the list and the source: {len(expected)} catalog tables by database, "
+        f"{sum(landed.values())} rows landed of {sum(expected.values())} expected, the server's count the same after the walk")
+    return bad
+
+
+def missing(src, store, cap):
+    """What the source holds that the capture did not take: each information_schema table the server has and Sonar
+    does not read (listed for the owner to decide, not a failure), and each view, routine, trigger and event without
+    its definition landed (a failure)."""
+    import tomllib
+    classed = {e["t"].lower() for e in tomllib.load(open(CATALOG_MAP, "rb"))["tables"]}
+    have = [f"{r['TABLE_SCHEMA']}.{r['TABLE_NAME']}" for r in src.run(
+        "SELECT TABLE_SCHEMA, TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA IN ('information_schema', 'mysql', 'performance_schema') "
+        "ORDER BY TABLE_SCHEMA, TABLE_NAME")[0]]
+    unclassed = [t for t in have if t.lower() not in classed and f"{t.split('.')[0].lower()}.*" not in classed]
+    say(f"    read  {len(CATALOG)} catalog tables engine_mysql's map classes design and this version has; "
+        f"{len(plan.absent)} classed design are not on this version ({', '.join(plan.absent) or 'none'})")
+    if unclassed:
+        say(f"    note  {len(unclassed)} catalog tables of this server engine_mysql's map does not class (for the harvester): {', '.join(unclassed[:30])}")
+    # each definition is checked, object by object, against what the account may read, by verify_objects
+    return []
+
+
+def main():
+    sources = [("the sample", [os.path.join(SAMPLES, "schema-objects-mysql-5.7.sql"), os.path.join(SAMPLES, "schema-objects-mysql-8.0.sql")], [])]
+    if os.path.exists(PRIVATE) and "--sample-only" not in ARGS:
+        # written for servers with InnoDB's strict mode off, as tools/cortex/shared_model_samples_proof.py loads it
+        sources.append(("the owner's private schema", [PRIVATE], ["--innodb-strict-mode=OFF"]))
+    bad = []
+    with Store("sf-sonar-probe") as store:
+        install_all(store)
+        workspace = store.value("SELECT id FROM workspace.workspaces LIMIT 1")
+        say(f"== the store: the source installed in a container; workspace {workspace}; {SESSIONS} sessions, batches of {BATCH} tables")
+        for label, files, options in sources:
+            MASK["on"] = label != "the sample"
+            for version in VERSIONS:
+                # the 8.0 sample's statements are 8.0's: a 5.7 server loads the 5.7 file alone
+                load = [f for f in files if not (version == "5.7" and f.endswith("mysql-8.0.sql"))]
+                say(f"\n== {label} on MySQL {version}")
+                fps = {}
+                for how in ("dump", "connection"):
+                    with MySQL(f"mysql:{version}", name=f"sf-sonar-{how}", options=options) as my:
+                        try:
+                            for f in load:
+                                my.load(f)
+                        except Exception as e:  # noqa: BLE001 (a load a version refuses is a finding, not a crash)
+                            say(f"  FAIL  {label} does not load on MySQL {version}: {str(e)[:200]}")
+                            bad.append(f"{label} on {version}: not loaded")
+                            break
+                        digest = hashlib.sha256(b"".join(open(f, "rb").read() for f in load)).hexdigest()
+                        dump = ("+".join(os.path.basename(f) if label == "the sample" else "the private schema" for f in load), digest)
+                        root = Source(my)
+                        cap, fp, n, findings = capture(store, workspace, root, how, dump, label)
+                        fps[how] = (fp, n)
+                        bad += [f"{label} on {version}, from {how}: {f}" for f in findings]
+                        if how != "connection":
+                            continue
+                        dbs = [r["SCHEMA_NAME"] for r in root.run("SELECT SCHEMA_NAME FROM information_schema.SCHEMATA")[0] if r["SCHEMA_NAME"] not in SYSTEM]
+                        # the same server through an account given SELECT on the schema's databases alone (no SHOW VIEW,
+                        # TRIGGER, EVENT, SHOW_ROUTINE, nor SELECT on mysql): what it makes available, what it may not
+                        pw = os.urandom(12).hex()
+                        my.sql(f"CREATE USER 'sonar_limited'@'%' IDENTIFIED BY '{pw}';\n" + "".join(f"GRANT SELECT ON {ident(d)}.* TO 'sonar_limited'@'%';\n" for d in dbs))
+                        say(f"\n  -- the same server, as an account with SELECT on the schema's {len(dbs)} databases alone")
+                        _, _, _, findings = capture(store, workspace, Source(my, "sonar_limited", pw), how, dump, label, everything=root)
+                        bad += [f"{label} on {version}, as a limited account: {f}" for f in findings]
+                        # the person's pick: one database of the source, all of what is available in it
+                        pick = {sorted(dbs)[0]} if dbs else set()
+                        say(f"\n  -- the same server, as root, the person picking one database")
+                        _, _, _, findings = capture(store, workspace, root, how, dump, label, pick=pick)
+                        bad += [f"{label} on {version}, picked: {f}" for f in findings]
+                if len(fps) == 2:
+                    a, b = fps["dump"][0], fps["connection"][0]
+                    differ = sorted(s for s in set(a) | set(b) if a.get(s) != b.get(s))
+                    say(f"  {'pass' if not differ else 'FAIL'}  the dump and the connection land the same rows, read by read ({fps['dump'][1]} and "
+                        f"{fps['connection'][1]} rows; {len(differ)} of {len(set(a) | set(b))} reads differ)")
+                    for s in differ[:10]:
+                        # a read's statement names the schema's objects: of the private schema, its catalog table alone
+                        say(f"      differs: {re.search(r'FROM (\S+)', s).group(1) if MASK['on'] and re.search(r'FROM (\S+)', s) else ('a read' if MASK['on'] else s[:160])}")
+                    if differ:
+                        bad.append(f"{label} on {version}: the two ways in differ in {len(differ)} reads")
+        total = store.value("SELECT format('%s captures, %s items, %s rows; sonar.capture_rows and its partitions %s on disk', "
+                            "(SELECT count(*) FROM sonar.captures), (SELECT count(*) FROM sonar.capture_items), (SELECT count(*) FROM sonar.capture_rows), "
+                            "pg_size_pretty((SELECT sum(pg_total_relation_size(c.oid)) FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid "
+                            "WHERE i.inhparent = 'sonar.capture_rows'::regclass)))")
+        say(f"\n== the store after the probe: {total}")
+        if "--keep" in ARGS:
+            say(f"  kept: the store container {store.name}")
+            input("  press Enter to drop it ")
+    say(f"{'pass' if not bad else 'FAIL'}  sonar probe, phase 1: {len(bad)} findings")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
