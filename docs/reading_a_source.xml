@@ -32,6 +32,7 @@
 
   <section title="A dump file">
     <p>The same reader reads a dump. The file's header names the server it came from (mysqldump writes "-- Server version"); the app starts a throwaway server of that version in a container, the file is replayed into it as the dump asks (its own SET statements; InnoDB's strict mode off where the schema was written for it, as tools/ui/sample_design_load.py already loads the owner's private schema), and the reader reads that server as it reads a live one, with no load limit to keep. Nothing parses SQL: the server that wrote the dump's statements reads them (Atlas's dev database, Skeema's workspace). A dump whose version no container here runs is said so, and is not read on another version.</p>
+    <p>The dump path's first use is the install's own (the owner, 2026-12-04): the one preloaded schema, the repository's sample, is a mysqldump file made once from the sample loaded into a MySQL container (definitions, routines, events and triggers, no data) and committed; every install reads it through this process, as any dump is read, and lands it as an import with its captures in the workspace. tools/ui/sample_design_load.py, which writes the sample by a shortcut around the process, is retired once the dump path works; until then it keeps Home from being empty.</p>
   </section>
 
   <section title="The parameters">
