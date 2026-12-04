@@ -102,6 +102,14 @@ SERVERS_OWN = {"CREATED", "LAST_ALTERED", "Created", "created", "modified", "Tim
                # found by the probe: 8.0 runs the event scheduler by default, so each server's events run and record when
                # (5.7's is off): live state, a counter of the server's, not the schema
                "LAST_EXECUTED", "last_executed"}
+# what a real mysqldump does not carry, found by the probe (2026-12-04, MySQL 8.0): (catalog table, column): why. A
+# difference there between a live server and its dump is named, not failed; any other fails. Sonar tells the person
+# what a dump cannot know (a lost option is unknown from a dump, never reported as off)
+DUMP_LIMITS = {
+    ("information_schema.SCHEMATA_EXTENSIONS", "OPTIONS"): "lost: mysqldump writes no ALTER DATABASE ... READ ONLY, so a dump cannot say a database is read only",
+    ("information_schema.STATISTICS", "NULLABLE"): "derived: a functional key part's NULLABLE is the server's report of its hidden column, written by no CREATE, "
+                                                   "and changes when the index is made again from a dump",
+}
 # which privilege each read needs, by MySQL's manual (the probe's statement of it; for Sonar, engine_mysql's knowledge,
 # kept by version by the harvester): a read the account cannot make is planned skipped, naming what it needs.
 # (kind, at): kind global (a privilege on *.*), db (on the object's database or *.*), mysql (SELECT on mysql)
@@ -1128,21 +1136,37 @@ def main():
                 # the 8.0 sample's statements are 8.0's: a 5.7 server loads the 5.7 file alone
                 load = [f for f in files if not (version == "5.7" and f.endswith("mysql-8.0.sql"))]
                 say(f"\n== {label} on MySQL {version}")
-                fps = {}
-                for how in ("dump", "connection"):
-                    with MySQL(f"mysql:{version}", name=f"sf-sonar-{how}", options=options) as my:
+                fps, dump_file = {}, None
+                # first the live server, the source loaded into it; then a real mysqldump of it (definitions, routines,
+                # events, triggers, no data), its version read from its own header, replayed into a throwaway server of
+                # that version: the way a person's dump file comes to Sonar
+                for how in ("connection", "dump"):
+                    image = version
+                    if how == "dump":
+                        if not dump_file:
+                            break
+                        head = re.search(r"^-- Server version\s+(\S+)", open(dump_file, encoding="utf-8", errors="replace").read(4096), re.M)
+                        if not head:
+                            say("  FAIL  the dump names no server version in its header")
+                            bad.append(f"{label} on {version}: the dump's header names no version")
+                            break
+                        image = ".".join(head.group(1).split(".")[:2])
+                        say(f"\n  -- a mysqldump of it: its header names MySQL {head.group(1)}; replayed into a throwaway MySQL {image} server")
+                    with MySQL(f"mysql:{image}", name=f"sf-sonar-{how}", options=options) as my:
+                        files_in = [dump_file] if how == "dump" else load
                         try:
-                            for f in load:
+                            for f in files_in:
                                 my.load(f)
                         except Exception as e:  # noqa: BLE001 (a load a version refuses is a finding, not a crash)
-                            say(f"  FAIL  {label} does not load on MySQL {version}: {str(e)[:200]}")
-                            bad.append(f"{label} on {version}: not loaded")
+                            say(f"  FAIL  {label} does not load on MySQL {image}: {str(e)[:200]}")
+                            bad.append(f"{label} on {version}: not loaded ({how})")
                             break
-                        digest = hashlib.sha256(b"".join(open(f, "rb").read() for f in load)).hexdigest()
-                        dump = ("+".join(os.path.basename(f) if label == "the sample" else "the private schema" for f in load), digest)
+                        digest = hashlib.sha256(b"".join(open(f, "rb").read() for f in files_in)).hexdigest()
+                        named = "the private schema's dump" if MASK["on"] else os.path.basename(dump_file) if how == "dump" else "+".join(os.path.basename(f) for f in load)
+                        dump = (named, digest)
                         root = Source(my)
                         cap, fp, n, findings = capture(store, workspace, root, how, dump, label)
-                        fps[how] = (fp, n)
+                        fps[how] = (fp, n, cap)
                         bad += [f"{label} on {version}, from {how}: {f}" for f in findings]
                         if how == "dump":
                             # phase 2: the dump's capture populated, and compared with the proven reader of this server
@@ -1165,16 +1189,58 @@ def main():
                         say(f"\n  -- the same server, as root, the person picking one database")
                         _, _, _, findings = capture(store, workspace, root, how, dump, label, pick=pick)
                         bad += [f"{label} on {version}, picked: {f}" for f in findings]
+                        # the real mysqldump the dump way reads: kept with the owner's private files, mode 600, removed after
+                        folder = os.path.expanduser("~/schema-forge-lab-private/sonar-probe")
+                        os.makedirs(folder, mode=0o700, exist_ok=True)
+                        dump_file = os.path.join(folder, f"{'private' if MASK['on'] else 'sample'}-mysql-{version}.sql")
+                        r = subprocess.run(["docker", "exec", my.name, "mysqldump", "-uroot", "--no-data", "--routines", "--events", "--triggers",
+                                            "--databases", *dbs], capture_output=True)
+                        if r.returncode:
+                            say(f"  FAIL  mysqldump: {r.stderr.decode('utf-8', 'replace').strip()[:200]}")
+                            bad.append(f"{label} on {version}: mysqldump failed")
+                            dump_file = None
+                        else:
+                            fd = os.open(dump_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                            with os.fdopen(fd, "wb") as out_f:
+                                out_f.write(r.stdout)
+                if dump_file and os.path.exists(dump_file):
+                    os.remove(dump_file)
                 if len(fps) == 2:
                     a, b = fps["dump"][0], fps["connection"][0]
                     differ = sorted(s for s in set(a) | set(b) if a.get(s) != b.get(s))
-                    say(f"  {'pass' if not differ else 'FAIL'}  the dump and the connection land the same rows, read by read ({fps['dump'][1]} and "
-                        f"{fps['connection'][1]} rows; {len(differ)} of {len(set(a) | set(b))} reads differ)")
+                    limited = []
+                    # the facts first; the verdict after, once each difference is named or not
+                    say(f"  the dump and the connection, read by read: {fps['dump'][1]} and {fps['connection'][1]} rows; "
+                        f"{len(differ)} of {len(set(a) | set(b))} reads differ")
                     for s in differ[:10]:
                         # a read's statement names the schema's objects: of the private schema, its catalog table alone
-                        say(f"      differs: {re.search(r'FROM (\S+)', s).group(1) if MASK['on'] and re.search(r'FROM (\S+)', s) else ('a read' if MASK['on'] else s[:160])}")
-                    if differ:
-                        bad.append(f"{label} on {version}: the two ways in differ in {len(differ)} reads")
+                        table = re.search(r"FROM (\S+)", s)
+                        say(f"      differs: {table.group(1) if table else 'a read'}{'' if MASK['on'] else ': ' + s[:120]}")
+                        # which columns differ, row against row, between the two ways in (the values themselves for the sample alone)
+                        got = {}
+                        for how_ in ("connection", "dump"):
+                            out = store.sql(f"COPY (SELECT r.position, r.row FROM sonar.capture_rows r JOIN sonar.capture_items i ON i.id = r.item "
+                                            f"WHERE r.capture = '{fps[how_][2]}' AND i.statement = {pq(s)} ORDER BY r.position) TO STDOUT")[1]
+                            got[how_] = [json.loads(l.split("\t", 1)[1].replace("\\\\", "\\")) for l in out.splitlines()]
+                        a_rows, b_rows = got["connection"], got["dump"]
+                        if len(a_rows) != len(b_rows):
+                            say(f"        rows: the live server {len(a_rows)}, the dump {len(b_rows)}")
+                        cols_all = set()
+                        for ra, rb in zip(a_rows, b_rows):
+                            cols = [c for c in set(ra) | set(rb) if ra.get(c) != rb.get(c) and c not in SERVERS_OWN]
+                            if cols and not cols_all:
+                                say("        " + "; ".join(f"{c}: the live server {ra.get(c)!r}, the dump {rb.get(c)!r}" if not MASK["on"] else c for c in sorted(cols)))
+                            cols_all.update(cols)
+                        named = [(table.group(1) if table else "", c) for c in cols_all]
+                        if len(a_rows) == len(b_rows) and named and all(n in DUMP_LIMITS for n in named):
+                            for n in sorted(set(named)):
+                                say(f"        named, a limit of a dump: {n[0]}.{n[1]}: {DUMP_LIMITS[n]}")
+                            limited.append(s)
+                    unexplained = [s for s in differ if s not in limited]
+                    if unexplained:
+                        bad.append(f"{label} on {version}: the two ways in differ in {len(unexplained)} reads no named limit of a dump explains")
+                    else:
+                        say(f"  pass  every difference between the live server and its dump is a named limit of a dump ({len(limited)} reads)")
         total = store.value("SELECT format('%s captures, %s items, %s rows; sonar.capture_rows and its partitions %s on disk', "
                             "(SELECT count(*) FROM sonar.captures), (SELECT count(*) FROM sonar.capture_items), (SELECT count(*) FROM sonar.capture_rows), "
                             "pg_size_pretty((SELECT sum(pg_total_relation_size(c.oid)) FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid "
