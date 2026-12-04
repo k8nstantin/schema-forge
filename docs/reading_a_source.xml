@@ -91,6 +91,7 @@
       <row><cell>sonar</cell><cell>the tie: capture, then populate, then verify, each handed the one before's id from the store, the events streamed; axon calls it, a command line runs it for the proofs. It holds no logic of its own</cell><cell>no</cell></row>
     </table>
     <p>Each stage reads only what the stage before committed, so each can be run, run again or resumed on its own; the tie only orders them.</p>
+    <p><b>Extendable, à la carte</b> (the owner, 2026-12-04: it must be extendable, all the statistics will be added, à la carte). The three stages run any kind of capture: what a kind reads, populates and verifies is its rows of sonar.steps, never a crate's code. Objects is one kind; statistics is another, and each of its measures (object sizes, object activity, index activity, statement digests, and every one added later) is a step of its own the person picks, one, some or all, for each capture. A new measure is rows, not a new Sonar: its step in sonar.steps, its driver's statement for the source, its populate function in the engine's schema, its table in sonar partitioned by capture (found by sonar.capture_partitioned, so open_capture and drop_capture need no change). The person's pick is kept with the capture (its plan's items, one per measure picked), so what a capture took is always known, and two captures of different picks are never compared as the same.</p>
     <steps>
       <item><b>The core crates name no engine</b>: what the stages run by is read from the store: the settings (sonar.workspace_settings over sonar.settings), each engine's steps of each stage (sonar.steps), the kinds of capture (sonar.capture_kinds); a capture's tables are made and dropped by sonar.open_capture and sonar.drop_capture. They write no statement for a source.</item>
       <item><b>A driver per engine</b>, behind one interface the core alone calls:
@@ -105,7 +106,8 @@
         4. sonar_capture: the sample's dump, then the owner's complex schema, every item landed;
         5. sonar_populate: every item verified written equal to expected;
         6. sonar_verify: every object asked of the source again, the counts compared;
-        7. sonar, the tie: axon's routes, and the gears and the terminal of the first cut's screen 08 in the UI.</item>
+        7. sonar, the tie: axon's routes, and the gears and the terminal of the first cut's screen 08 in the UI;
+        8. statistics, à la carte: each measure a step the person picks, proved by adding them one at a time with no change to the core crates (the proof that Sonar is extendable).</item>
     </steps>
     <p>For the owner to decide before any code:</p>
     <list>
