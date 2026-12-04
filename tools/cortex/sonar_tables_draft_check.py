@@ -24,6 +24,7 @@ SECTION = "The store change, a draft for the owner's review"
 # the order they load in: each after what its keys name
 ORDER = ["cortex.workspaces", "cortex.sonar_capture_kinds", "cortex.sonar_settings", "cortex.workspace_captures",
          "cortex.workspace_capture_items", "cortex.workspace_capture_rows", "cortex.workspace_sonar_settings",
+         "cortex.workspace_populations", "cortex.workspace_population_items", "cortex.workspace_population_checks",
          "cortex.open_capture and cortex.drop_capture", "cortex.engines_of, changed"]
 # the parts that are functions, not tables: no constraint names to compare
 FUNCTIONS = {"cortex.open_capture and cortex.drop_capture", "cortex.engines_of, changed"}
@@ -119,6 +120,40 @@ def main():
         rc, out, err = store.sql("BEGIN; SET ROLE engine_mysql_owner; UPDATE cortex.workspace_captures SET sharing = 'global'; COMMIT;", check=False)
         check(rc != 0 and "permission denied" in err, "engine_mysql_owner writes no capture", err.strip())
 
+        # a populate of it: its list's items kept in the capture's own table, each verified
+        design = store.value("INSERT INTO cortex.designs (name, engine, engine_version, flavor) VALUES ('sonar-draft', 'mysql', '8.0', 'mysql') RETURNING id")
+        rc, out, err = as_service(f"INSERT INTO cortex.workspace_populations (workspace, capture, kind, design, expected) VALUES "
+                                  f"('{ws}', '{cap}', 'schema', '{design}', '{{\"objects\": 1, \"columns\": 1}}') RETURNING id;")
+        pop = out.split()[0] if rc == 0 and out.split() else None
+        check(pop is not None, "a populate of the capture is kept, its expected counts with it", err)
+        items_part = f"workspace_population_items_{cap.replace('-', '')}"
+        rc, _, err = as_service(f"INSERT INTO cortex.workspace_population_items (capture, population, position, step, namespace, object, statement, expected) VALUES "
+                                f"('{cap}', '{pop}', 1, 'objects', 'shop', 'customers', 'SELECT 1', '{{\"columns\": 1}}');")
+        check(rc == 0 and store.value(f"SELECT count(*) FROM cortex.{items_part}") == "1", "its list's items land in the capture's own table", err)
+        rc, _, err = as_service(f"UPDATE cortex.workspace_population_items SET state = 'done', written = '{{\"columns\": 2}}', done_at = now() WHERE population = '{pop}';")
+        check(rc != 0 and "workspace_population_items_check" in err, "an item written otherwise than expected is never done (the store verifies too)", err)
+        rc, _, err = as_service(f"UPDATE cortex.workspace_population_items SET state = 'done', written = '{{\"columns\": 1}}', done_at = now() WHERE population = '{pop}';")
+        check(rc == 0, "an item written as expected is done", err)
+        rc, _, err = as_service(f"UPDATE cortex.workspace_population_items SET state = 'done', difference = '{{\"columns\": [1, 2]}}' WHERE population = '{pop}';")
+        check(rc != 0 and "workspace_population_items_check" in err, "an item with a difference is never done", err)
+        rc, _, err = as_service(f"UPDATE cortex.workspace_population_items SET state = 'failed', written = '{{\"columns\": 2}}', difference = '{{\"columns\": [1, 2]}}' WHERE population = '{pop}';")
+        check(rc == 0, "an item whose counts differ is failed, what was written and the difference both kept", err)
+
+        # the check after the load: the source asked again, each object against the store
+        checks_part = f"workspace_population_checks_{cap.replace('-', '')}"
+        rc, _, err = as_service(f"INSERT INTO cortex.workspace_population_checks (capture, population, position, namespace, kind, object) VALUES "
+                                f"('{cap}', '{pop}', 1, 'shop', 'table', 'customers'), ('{cap}', '{pop}', 2, 'shop', 'table', 'orders');")
+        check(rc == 0 and store.value(f"SELECT count(*) FROM cortex.{checks_part}") == "2", "the check's objects land in the capture's own table", err)
+        rc, _, err = as_service(f"UPDATE cortex.workspace_population_checks SET result = 'match', statement = 'SELECT 1', source = '{{\"columns\": 1}}', "
+                                f"store = '{{\"columns\": 2}}', checked_at = now() WHERE population = '{pop}' AND position = 1;")
+        check(rc != 0 and "workspace_population_checks_check1" in err, "a match whose source and store counts differ is refused", err)
+        rc, _, err = as_service(f"UPDATE cortex.workspace_population_checks SET result = 'match', statement = 'SELECT 1', source = '{{\"columns\": 1}}', "
+                                f"store = '{{\"columns\": 1}}', checked_at = now() WHERE population = '{pop}' AND position = 1;")
+        check(rc == 0, "a match is kept", err)
+        rc, _, err = as_service(f"UPDATE cortex.workspace_population_checks SET result = 'missing', statement = 'SELECT 1', source = '{{\"columns\": 4}}', "
+                                f"checked_at = now() WHERE population = '{pop}' AND position = 2;")
+        check(rc == 0, "an object the source has and the store has not is missing", err)
+
         rc, _, err = as_service(f"SELECT cortex.drop_capture('{cap}');")
         check(rc != 0 and "cancel it first" in err, "drop_capture refuses a capture still reading", err)
         rc, _, err = as_service(f"UPDATE cortex.workspace_captures SET state = 'captured', ended_at = now() WHERE id = '{cap}';")
@@ -127,6 +162,10 @@ def main():
         left = store.value(f"SELECT (SELECT count(*) FROM cortex.workspace_captures) || ' ' || (SELECT count(*) FROM cortex.workspace_capture_items) || ' ' || "
                            f"(SELECT count(*) FROM cortex.workspace_sonar_settings WHERE capture IS NOT NULL) || ' ' || (to_regclass('cortex.{part}') IS NULL)")
         check(rc == 0 and left == "0 0 0 true", f"drop_capture drops its table, the capture, its items and its settings: {left}", err)
+        marked = store.value(f"SELECT (capture IS NULL) || ' ' || (capture_dropped_at IS NOT NULL) || ' ' || "
+                             f"(to_regclass('cortex.{items_part}') IS NULL AND to_regclass('cortex.{checks_part}') IS NULL) || ' ' || "
+                             f"(SELECT count(*) FROM cortex.designs WHERE id = '{design}') FROM cortex.workspace_populations WHERE id = '{pop}'")
+        check(marked == "true true true 1", f"its populate kept, marked capture deleted, its items' table dropped, its schema kept: {marked}", marked)
     print(f"{'pass' if not bad else 'FAIL'}  the Sonar draft: {len(bad)} findings")
     return 1 if bad else 0
 

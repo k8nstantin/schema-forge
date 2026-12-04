@@ -193,13 +193,15 @@ GRANT SELECT ON TABLE cortex.sonar_settings TO cortex_service, cortex_agent, cor
 GRANT REFERENCES ON TABLE cortex.sonar_settings TO engine_mysql_owner;
 
 INSERT INTO cortex.sonar_settings (id, engine, name, value_type, default_integer, default_number, minimum, maximum, unit, meaning, "position") VALUES
-    ('sessions', NULL, 'Sessions at once', 'integer', 1, NULL, 1, 8, 'sessions', 'how many sessions read the source at once, each taking the next item', 1),
-    ('batch', NULL, 'Names per catalog batch', 'integer', 500, NULL, 1, 5000, 'names', 'how many objects one catalog query names', 2),
-    ('check_every', NULL, 'Load checked every', 'integer', 1000, NULL, 100, 60000, 'ms', 'how often the source''s load is asked for while the read runs', 3),
-    ('nice_ratio', NULL, 'Rest after each item', 'number', NULL, 0, 0, 10, NULL, 'a session rests this many times the time an item took before the next', 4),
-    ('statement_limit', NULL, 'A statement''s time limit', 'integer', 10000, NULL, 100, 600000, 'ms', 'the longest one statement may run on the source', 5),
-    ('lock_wait', NULL, 'A lock wait', 'integer', 5, NULL, 1, 60, 's', 'the longest a statement waits for a lock before it is given up and tried again later', 6),
-    ('tries', NULL, 'Tries of an item', 'integer', 3, NULL, 1, 10, NULL, 'how many times an item refused for a lock wait is tried', 7),
+    -- no maximum anywhere: the person sets what their hardware and their source take (the owner, 2026-12-04); a floor
+    -- only where less means nothing runs; the defaults a gentle start
+    ('sessions', NULL, 'Sessions at once', 'integer', 1, NULL, 1, NULL, 'sessions', 'how many sessions work at once, each taking the next item: capture, populate and check alike', 1),
+    ('batch', NULL, 'Names per catalog batch', 'integer', 500, NULL, 1, NULL, 'names', 'how many objects one catalog query names', 2),
+    ('check_every', NULL, 'Load checked every', 'integer', 1000, NULL, 1, NULL, 'ms', 'how often the source''s load is asked for while the read runs', 3),
+    ('nice_ratio', NULL, 'Rest after each item', 'number', NULL, 0, 0, NULL, NULL, 'a session rests this many times the time an item took before the next', 4),
+    ('statement_limit', NULL, 'A statement''s time limit', 'integer', 10000, NULL, 1, NULL, 'ms', 'the longest one statement may run on the source', 5),
+    ('lock_wait', NULL, 'A lock wait', 'integer', 5, NULL, 1, NULL, 's', 'the longest a statement waits for a lock before it is given up and tried again later', 6),
+    ('tries', NULL, 'Tries of an item', 'integer', 3, NULL, 1, NULL, NULL, 'how many times an item refused for a lock wait is tried', 7),
     ('keep_captures', NULL, 'Captures kept per schema', 'integer', NULL, NULL, 1, NULL, 'captures', 'how many of a schema''s captures are kept, newest first; NULL: every one', 8),
     ('mysql/pause_above', 'mysql', 'Pause above (Threads_running)', 'integer', NULL, NULL, 1, NULL, 'threads', 'every session waits while the server''s Threads_running is above it; NULL: the probe''s reading plus a fifth, at least 25', 20),
     ('mysql/stop_above', 'mysql', 'Stop above (Threads_running)', 'integer', NULL, NULL, 1, NULL, 'threads', 'the read stops, keeping what it read, when Threads_running is above it; NULL: double the probe''s reading, at least 50', 21)
@@ -455,6 +457,204 @@ GRANT INSERT ON TABLE cortex.workspace_capture_rows TO cortex_service;
 
 RESET ROLE;]]></code>
     </part>
+    <part title="cortex.workspace_populations">
+      <p>Populate is a process of its own, as capture is (the owner, 2026-12-04): its list made from the capture, one item an object, each with the counts it is to have (JSON, read from the capture), and the totals of the whole list kept first; then the list gone through by the sessions the settings allow, an item a short transaction of its own under the schema's import turn, each item verified (what was written counted against what was expected) and retried as the settings say; the schema populating until every item is verified, then its totals checked against the list's, the turn committed and the schema ready. A statistics populate is the same process, its own list. Every stage runs on screen as the first cut's screen 08 draws it and the owner's processing standard says (the gear train, a gear a step; the terminal typing each statement as it runs, then its check, e.g. "orders: columns 12/12 · keys 3/3 · indexes 4/4 ✓"; an error breaking its gear and printed in red): an item committed alone is an item seen at once. The process is mechanical and Sonar, in Rust, drives it, every stage by the settings kept in the store (cortex.workspace_sonar_settings), made and changed in the app, never in a file or a flag (the owner, 2026-12-04): a screen of Sonar's settings, the workspace's and a connection's, joins the plan. A population's items are kept by capture, a partition of each capture's own; dropping a capture drops them, and marks its populations "capture deleted" with when, the schemas they made kept.</p>
+      <code><![CDATA[SET ROLE cortex_owner;
+
+CREATE TABLE cortex.workspace_populations (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    workspace uuid NOT NULL,
+    capture uuid,
+    capture_dropped_at timestamp with time zone,
+    kind text NOT NULL,
+    design uuid NOT NULL,
+    turn uuid,
+    state text DEFAULT 'listing'::text NOT NULL,
+    why text,
+    expected jsonb NOT NULL,
+    verified jsonb,
+    started_at timestamp with time zone DEFAULT now() NOT NULL,
+    ended_at timestamp with time zone,
+    CONSTRAINT workspace_populations_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT workspace_populations_check CHECK (((capture IS NULL) = (capture_dropped_at IS NOT NULL))),
+    CONSTRAINT workspace_populations_state_check CHECK ((state = ANY (ARRAY['listing'::text, 'populating'::text, 'verifying'::text, 'populated'::text, 'failed'::text, 'cancelled'::text]))),
+    CONSTRAINT workspace_populations_check1 CHECK (((state = ANY (ARRAY['listing'::text, 'populating'::text, 'verifying'::text])) = (ended_at IS NULL))),
+    CONSTRAINT workspace_populations_check2 CHECK (((state = ANY (ARRAY['failed'::text, 'cancelled'::text])) = (why IS NOT NULL))),
+    CONSTRAINT workspace_populations_why_check CHECK ((length(why) >= 1)),
+    CONSTRAINT workspace_populations_expected_check CHECK ((jsonb_typeof(expected) = 'object'::text)),
+    CONSTRAINT workspace_populations_verified_check CHECK ((jsonb_typeof(verified) = 'object'::text)),
+    CONSTRAINT workspace_populations_check3 CHECK (((state = 'populated'::text) = (verified IS NOT NULL))),
+    CONSTRAINT workspace_populations_pkey PRIMARY KEY (id),
+    CONSTRAINT workspace_populations_workspace_fkey FOREIGN KEY (workspace) REFERENCES cortex.workspaces(id) ON DELETE CASCADE,
+    CONSTRAINT workspace_populations_capture_fkey FOREIGN KEY (capture) REFERENCES cortex.workspace_captures(id) ON DELETE SET NULL,
+    CONSTRAINT workspace_populations_kind_fkey FOREIGN KEY (kind) REFERENCES cortex.sonar_capture_kinds(id),
+    CONSTRAINT workspace_populations_design_fkey FOREIGN KEY (design) REFERENCES cortex.designs(id) ON DELETE CASCADE,
+    CONSTRAINT workspace_populations_turn_fkey FOREIGN KEY (turn) REFERENCES cortex.turns(id) ON DELETE SET NULL
+);
+
+COMMENT ON TABLE cortex.workspace_populations IS 'one populate: a capture turned into a schema''s rows (a schema capture''s into its definitions, a statistics capture''s into its measures), as a process: a list of items with their expected counts, gone through and each verified; kept when its capture is dropped, marked so';
+COMMENT ON COLUMN cortex.workspace_populations.id IS 'a UUIDv7 made with its row';
+COMMENT ON COLUMN cortex.workspace_populations.workspace IS 'the workspace';
+COMMENT ON COLUMN cortex.workspace_populations.capture IS 'the capture it populates from; NULL once that capture is dropped';
+COMMENT ON COLUMN cortex.workspace_populations.capture_dropped_at IS 'when its capture was dropped (cortex.drop_capture marks it); NULL while the capture is kept';
+COMMENT ON COLUMN cortex.workspace_populations.kind IS 'its capture''s kind: what it populates';
+COMMENT ON COLUMN cortex.workspace_populations.design IS 'the schema it populates';
+COMMENT ON COLUMN cortex.workspace_populations.turn IS 'the import turn its items are written under; NULL until it opens';
+COMMENT ON COLUMN cortex.workspace_populations.state IS 'listing, populating, verifying (the totals against the list''s), populated, failed, cancelled';
+COMMENT ON COLUMN cortex.workspace_populations.why IS 'why it failed or was cancelled, in words';
+COMMENT ON COLUMN cortex.workspace_populations.expected IS 'the counts the whole list is to write, by what is counted ({"objects": 25, "columns": 120, ...}), kept before any item is written';
+COMMENT ON COLUMN cortex.workspace_populations.verified IS 'the counts written, counted when every item was verified; equal to expected when it is populated';
+COMMENT ON COLUMN cortex.workspace_populations.started_at IS 'when it began';
+COMMENT ON COLUMN cortex.workspace_populations.ended_at IS 'when it ended; NULL while it runs';
+
+CREATE INDEX workspace_populations_workspace ON cortex.workspace_populations USING btree (workspace);
+CREATE INDEX workspace_populations_capture ON cortex.workspace_populations USING btree (capture);
+CREATE INDEX workspace_populations_kind ON cortex.workspace_populations USING btree (kind);
+CREATE INDEX workspace_populations_design ON cortex.workspace_populations USING btree (design);
+CREATE INDEX workspace_populations_turn ON cortex.workspace_populations USING btree (turn);
+
+ALTER TABLE cortex.workspace_populations ENABLE ROW LEVEL SECURITY;
+CREATE POLICY everyone ON cortex.workspace_populations TO cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+
+GRANT SELECT ON TABLE cortex.workspace_populations TO cortex_service, cortex_agent, cortex_reader, engine_mysql_owner;
+GRANT INSERT ON TABLE cortex.workspace_populations TO cortex_service;
+GRANT UPDATE (turn, state, why, verified, ended_at) ON TABLE cortex.workspace_populations TO cortex_service;
+
+RESET ROLE;]]></code>
+    </part>
+    <part title="cortex.workspace_population_items">
+      <code><![CDATA[SET ROLE cortex_owner;
+
+CREATE TABLE cortex.workspace_population_items (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    capture uuid NOT NULL,
+    population uuid NOT NULL,
+    "position" integer NOT NULL,
+    step text NOT NULL,
+    namespace text,
+    object text,
+    statement text NOT NULL,
+    expected jsonb NOT NULL,
+    written jsonb,
+    difference jsonb,
+    state text DEFAULT 'planned'::text NOT NULL,
+    tries integer DEFAULT 0 NOT NULL,
+    error text,
+    done_at timestamp with time zone,
+    CONSTRAINT workspace_population_items_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT workspace_population_items_position_check CHECK (("position" >= 1)),
+    CONSTRAINT workspace_population_items_step_check CHECK ((step ~ '^[a-z][a-z0-9_]*$'::text)),
+    CONSTRAINT workspace_population_items_namespace_check CHECK ((length(namespace) >= 1)),
+    CONSTRAINT workspace_population_items_object_check CHECK ((length(object) >= 1)),
+    CONSTRAINT workspace_population_items_statement_check CHECK ((length(statement) >= 1)),
+    CONSTRAINT workspace_population_items_expected_check CHECK ((jsonb_typeof(expected) = 'object'::text)),
+    CONSTRAINT workspace_population_items_written_check CHECK ((jsonb_typeof(written) = 'object'::text)),
+    CONSTRAINT workspace_population_items_difference_check CHECK ((jsonb_typeof(difference) = 'object'::text)),
+    CONSTRAINT workspace_population_items_state_check CHECK ((state = ANY (ARRAY['planned'::text, 'done'::text, 'failed'::text, 'skipped'::text]))),
+    CONSTRAINT workspace_population_items_tries_check CHECK ((tries >= 0)),
+    CONSTRAINT workspace_population_items_check CHECK (((state = 'done'::text) = ((written IS NOT NULL) AND (difference IS NULL) AND (written = expected)))),
+    CONSTRAINT workspace_population_items_check1 CHECK (((state = 'failed'::text) = ((difference IS NOT NULL) OR (error IS NOT NULL)))),
+    CONSTRAINT workspace_population_items_error_check CHECK ((length(error) >= 1)),
+    CONSTRAINT workspace_population_items_check2 CHECK (((state = ANY (ARRAY['planned'::text, 'skipped'::text])) = (done_at IS NULL))),
+    CONSTRAINT workspace_population_items_capture_population_position_key UNIQUE (capture, population, "position"),
+    CONSTRAINT workspace_population_items_pkey PRIMARY KEY (capture, id),
+    CONSTRAINT workspace_population_items_population_fkey FOREIGN KEY (population) REFERENCES cortex.workspace_populations(id) ON DELETE CASCADE
+) PARTITION BY LIST (capture);
+
+COMMENT ON TABLE cortex.workspace_population_items IS 'the list of a populate, an item a row: one object (or one step''s rows), the statement that writes it, the counts it is to have and what was written, verified; what the terminal types and the gears turn by. Partitioned by capture, as the capture''s rows are: cortex.open_capture makes its table, cortex.drop_capture drops it';
+COMMENT ON COLUMN cortex.workspace_population_items.id IS 'a UUIDv7 made with its row';
+COMMENT ON COLUMN cortex.workspace_population_items.capture IS 'the capture it populates from: its partition';
+COMMENT ON COLUMN cortex.workspace_population_items.population IS 'the populate';
+COMMENT ON COLUMN cortex.workspace_population_items."position" IS 'its place in the list: 1 first';
+COMMENT ON COLUMN cortex.workspace_population_items.step IS 'the step it belongs to (databases, objects, columns, keys, indexes, the engine''s details, dependencies): a gear';
+COMMENT ON COLUMN cortex.workspace_population_items.namespace IS 'the database of the object it writes';
+COMMENT ON COLUMN cortex.workspace_population_items.object IS 'the object it writes; NULL for a step''s rows not of one object';
+COMMENT ON COLUMN cortex.workspace_population_items.statement IS 'the statement that writes it, exactly as run in the store: what the terminal types';
+COMMENT ON COLUMN cortex.workspace_population_items.expected IS 'the counts it is to write ({"columns": 12, "keys": 3, "indexes": 4}), read from the capture when the list was made';
+COMMENT ON COLUMN cortex.workspace_population_items.written IS 'the counts written, counted in the store after it was written';
+COMMENT ON COLUMN cortex.workspace_population_items.difference IS 'what differs between expected and written, by what is counted; NULL when they are equal';
+COMMENT ON COLUMN cortex.workspace_population_items.state IS 'planned; done (written and verified); failed (a difference, or an error); skipped';
+COMMENT ON COLUMN cortex.workspace_population_items.tries IS 'how many times it was run';
+COMMENT ON COLUMN cortex.workspace_population_items.error IS 'the store''s error when it failed to write, in its words';
+COMMENT ON COLUMN cortex.workspace_population_items.done_at IS 'when it ended';
+
+CREATE INDEX workspace_population_items_state ON cortex.workspace_population_items USING btree (capture, population, state);
+CREATE INDEX workspace_population_items_population ON cortex.workspace_population_items USING btree (population);
+
+ALTER TABLE cortex.workspace_population_items ENABLE ROW LEVEL SECURITY;
+CREATE POLICY everyone ON cortex.workspace_population_items TO cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+
+GRANT SELECT ON TABLE cortex.workspace_population_items TO cortex_service, cortex_agent, cortex_reader, engine_mysql_owner;
+GRANT INSERT ON TABLE cortex.workspace_population_items TO cortex_service;
+GRANT UPDATE (written, difference, state, tries, error, done_at) ON TABLE cortex.workspace_population_items TO cortex_service;
+
+RESET ROLE;]]></code>
+    </part>
+    <part title="cortex.workspace_population_checks">
+      <p>After the load, Sonar goes back to the original source (the owner, 2026-12-04), not to anything it kept: it asks the source again, object by object, at the pace the settings allow, for what each object has (its columns, keys, indexes, triggers, counted), and checks each against what the store now holds. A dump's throwaway server is kept until this check is done. Every object of the source and of the schema gets a result: match; missing (the source has it, the store does not); extra (the store has it, the source does not); differs (the counts disagree, the difference kept). A populate is populated only when every object matches; a change made on the source since the capture shows as a difference, never hidden. The gears and the terminal show it as every stage: each statement sent to the source as it is sent, then its result.</p>
+      <code><![CDATA[SET ROLE cortex_owner;
+
+CREATE TABLE cortex.workspace_population_checks (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    capture uuid NOT NULL,
+    population uuid NOT NULL,
+    "position" integer NOT NULL,
+    namespace text,
+    kind text NOT NULL,
+    object text NOT NULL,
+    statement text,
+    source jsonb,
+    store jsonb,
+    result text,
+    difference jsonb,
+    checked_at timestamp with time zone,
+    CONSTRAINT workspace_population_checks_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT workspace_population_checks_position_check CHECK (("position" >= 1)),
+    CONSTRAINT workspace_population_checks_namespace_check CHECK ((length(namespace) >= 1)),
+    CONSTRAINT workspace_population_checks_kind_check CHECK ((kind ~ '^[a-z][a-z0-9_]*$'::text)),
+    CONSTRAINT workspace_population_checks_object_check CHECK ((length(object) >= 1)),
+    CONSTRAINT workspace_population_checks_statement_check CHECK ((length(statement) >= 1)),
+    CONSTRAINT workspace_population_checks_source_check CHECK ((jsonb_typeof(source) = 'object'::text)),
+    CONSTRAINT workspace_population_checks_store_check CHECK ((jsonb_typeof(store) = 'object'::text)),
+    CONSTRAINT workspace_population_checks_difference_check CHECK ((jsonb_typeof(difference) = 'object'::text)),
+    CONSTRAINT workspace_population_checks_result_check CHECK ((result = ANY (ARRAY['match'::text, 'missing'::text, 'extra'::text, 'differs'::text]))),
+    CONSTRAINT workspace_population_checks_check CHECK (((result IS NULL) = (checked_at IS NULL))),
+    CONSTRAINT workspace_population_checks_check1 CHECK (((result <> 'match'::text) OR ((source IS NOT NULL) AND (store IS NOT NULL) AND (source = store) AND (difference IS NULL)))),
+    CONSTRAINT workspace_population_checks_check2 CHECK (((result <> 'missing'::text) OR ((source IS NOT NULL) AND (store IS NULL)))),
+    CONSTRAINT workspace_population_checks_check3 CHECK (((result <> 'extra'::text) OR ((source IS NULL) AND (store IS NOT NULL)))),
+    CONSTRAINT workspace_population_checks_check4 CHECK (((result <> 'differs'::text) OR ((source IS NOT NULL) AND (store IS NOT NULL) AND (difference IS NOT NULL)))),
+    CONSTRAINT workspace_population_checks_capture_population_position_key UNIQUE (capture, population, "position"),
+    CONSTRAINT workspace_population_checks_pkey PRIMARY KEY (capture, id),
+    CONSTRAINT workspace_population_checks_population_fkey FOREIGN KEY (population) REFERENCES cortex.workspace_populations(id) ON DELETE CASCADE
+) PARTITION BY LIST (capture);
+
+COMMENT ON TABLE cortex.workspace_population_checks IS 'the check after a populate: every object of the source, asked again, and of the schema, each against the other, a row each, in the order checked; what the terminal types for the last stage. Partitioned by capture: cortex.open_capture makes its table, cortex.drop_capture drops it';
+COMMENT ON COLUMN cortex.workspace_population_checks.id IS 'a UUIDv7 made with its row';
+COMMENT ON COLUMN cortex.workspace_population_checks.capture IS 'the capture the populate came from: its partition';
+COMMENT ON COLUMN cortex.workspace_population_checks.population IS 'the populate it checks';
+COMMENT ON COLUMN cortex.workspace_population_checks."position" IS 'its place in the check: 1 first';
+COMMENT ON COLUMN cortex.workspace_population_checks.namespace IS 'the database of the object';
+COMMENT ON COLUMN cortex.workspace_population_checks.kind IS 'the object''s kind, as its engine names it (table, view, procedure)';
+COMMENT ON COLUMN cortex.workspace_population_checks.object IS 'the object';
+COMMENT ON COLUMN cortex.workspace_population_checks.statement IS 'the statement sent to the source to check it, exactly as sent; NULL for an object only the store has';
+COMMENT ON COLUMN cortex.workspace_population_checks.source IS 'what the source has of it now, counted ({"columns": 12, "keys": 3}); NULL when the source has it not';
+COMMENT ON COLUMN cortex.workspace_population_checks.store IS 'what the store holds of it, counted the same way; NULL when the store has it not';
+COMMENT ON COLUMN cortex.workspace_population_checks.result IS 'match; missing (in the source, not the store); extra (in the store, not the source); differs (both, their counts not the same); NULL until checked';
+COMMENT ON COLUMN cortex.workspace_population_checks.difference IS 'what differs, by what is counted; a differs''s alone';
+COMMENT ON COLUMN cortex.workspace_population_checks.checked_at IS 'when it was checked: the moment the source was asked';
+
+CREATE INDEX workspace_population_checks_result ON cortex.workspace_population_checks USING btree (capture, population, result);
+CREATE INDEX workspace_population_checks_population ON cortex.workspace_population_checks USING btree (population);
+
+ALTER TABLE cortex.workspace_population_checks ENABLE ROW LEVEL SECURITY;
+CREATE POLICY everyone ON cortex.workspace_population_checks TO cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+
+GRANT SELECT ON TABLE cortex.workspace_population_checks TO cortex_service, cortex_agent, cortex_reader, engine_mysql_owner;
+GRANT INSERT ON TABLE cortex.workspace_population_checks TO cortex_service;
+GRANT UPDATE (statement, source, store, result, difference, checked_at) ON TABLE cortex.workspace_population_checks TO cortex_service;
+
+RESET ROLE;]]></code>
+    </part>
     <part title="cortex.open_capture and cortex.drop_capture">
       <code><![CDATA[SET ROLE cortex_owner;
 
@@ -463,39 +663,47 @@ CREATE FUNCTION cortex.open_capture(capture uuid) RETURNS text
     SET search_path TO 'pg_catalog', 'cortex'
     AS $$
 DECLARE
-  part text := 'workspace_capture_rows_' || replace(capture::text, '-', '');
+  hex  text := replace(capture::text, '-', '');
+  part text;
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM cortex.workspace_captures c WHERE c.id = open_capture.capture) THEN
     RAISE EXCEPTION 'open_capture: no capture %', capture USING ERRCODE = 'foreign_key_violation';
   END IF;
-  -- IF NOT EXISTS: two calls at once make it once
-  EXECUTE format('CREATE TABLE IF NOT EXISTS cortex.%I PARTITION OF cortex.workspace_capture_rows FOR VALUES IN (%L)', part, capture);
-  RETURN part;
+  -- IF NOT EXISTS: two calls at once make each once
+  FOREACH part IN ARRAY ARRAY['workspace_capture_rows', 'workspace_population_items', 'workspace_population_checks'] LOOP
+    EXECUTE format('CREATE TABLE IF NOT EXISTS cortex.%I PARTITION OF cortex.%I FOR VALUES IN (%L)', part || '_' || hex, part, capture);
+  END LOOP;
+  RETURN 'workspace_capture_rows_' || hex;
 END $$;
 
-COMMENT ON FUNCTION cortex.open_capture(capture uuid) IS 'makes the table a capture''s rows are kept in, a partition of cortex.workspace_capture_rows named for the capture (workspace_capture_rows_<its id, hex>); the one way a table is made outside the source''s files; a second call finds it made';
+COMMENT ON FUNCTION cortex.open_capture(capture uuid) IS 'makes a capture''s own tables: its rows'' (a partition of cortex.workspace_capture_rows), its populates'' items'' and their checks'' (partitions of cortex.workspace_population_items and workspace_population_checks), each named for the capture (<table>_<its id, hex>); the one way a table is made outside the source''s files; a second call finds them made; returns its rows'' table''s name';
 
 CREATE FUNCTION cortex.drop_capture(capture uuid) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'cortex'
     AS $$
 DECLARE
-  part text := 'workspace_capture_rows_' || replace(capture::text, '-', '');
+  hex  text := replace(capture::text, '-', '');
+  part text;
   st   text := (SELECT c.state FROM cortex.workspace_captures c WHERE c.id = drop_capture.capture FOR UPDATE);
 BEGIN
   -- a capture still reading is stopped first (cancelled), never dropped under its writer
   IF st IN ('probing', 'listed', 'reading', 'paused') THEN
     RAISE EXCEPTION 'drop_capture: capture % is %: cancel it first', capture, st USING ERRCODE = 'object_in_use';
   END IF;
-  -- dropping the partition locks cortex.workspace_capture_rows for a moment (DETACH ... CONCURRENTLY cannot run in a function)
-  IF to_regclass(format('cortex.%I', part)) IS NOT NULL THEN
-    EXECUTE format('ALTER TABLE cortex.workspace_capture_rows DETACH PARTITION cortex.%I', part);
-    EXECUTE format('DROP TABLE cortex.%I', part);
-  END IF;
+  -- its populates are kept, marked: their capture gone, and when (both in one statement, as their check asks)
+  UPDATE cortex.workspace_populations p SET capture = NULL, capture_dropped_at = now() WHERE p.capture = drop_capture.capture;
+  -- dropping a partition locks its parent for a moment (DETACH ... CONCURRENTLY cannot run in a function)
+  FOREACH part IN ARRAY ARRAY['workspace_capture_rows', 'workspace_population_items', 'workspace_population_checks'] LOOP
+    IF to_regclass(format('cortex.%I', part || '_' || hex)) IS NOT NULL THEN
+      EXECUTE format('ALTER TABLE cortex.%I DETACH PARTITION cortex.%I', part, part || '_' || hex);
+      EXECUTE format('DROP TABLE cortex.%I', part || '_' || hex);
+    END IF;
+  END LOOP;
   DELETE FROM cortex.workspace_captures c WHERE c.id = drop_capture.capture;
 END $$;
 
-COMMENT ON FUNCTION cortex.drop_capture(capture uuid) IS 'drops a capture that has ended whole: its rows'' table, then the capture, its items and the settings it ran with going with it by their keys; refuses one still reading (cancel it first); the one way such a table is dropped';
+COMMENT ON FUNCTION cortex.drop_capture(capture uuid) IS 'drops a capture that has ended whole: its populates marked capture deleted (kept, with the schemas they made), its own tables dropped (its rows'', its populates'' items'' and their checks''), then the capture, its items and the settings it ran with going with it by their keys; refuses one still reading (cancel it first); the one way such a table is dropped';
 
 REVOKE ALL ON FUNCTION cortex.open_capture(capture uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION cortex.drop_capture(capture uuid) FROM PUBLIC;
