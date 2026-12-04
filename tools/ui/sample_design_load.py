@@ -1,15 +1,12 @@
 #!/usr/bin/env python3
-"""The two schemas that come preloaded, so Home is never empty (specs/tasks/SF-208-ui-phases.xml, step 1): each read
-from a MySQL 8.0 server in a container, from the server's own catalog, with the reader the cortex's samples proof
-already proves (tools/sf/shared_model_catalog.py mysql_model), and written as cortex_service in ONE transaction: the
-design, its branch main and one import turn carrying every row, so a failure leaves nothing behind. Then it is read
-back from the store and compared field by field with what the server gave.
-
-  sample-mysql-8.0   the repository's sample: tools/mysql/samples/schema-objects-mysql-5.7.sql, then
-                     schema-objects-mysql-8.0.sql (its header: loaded after the 5.7 one)
-  mysql-baseline     the owner's private schema, ~/schema-forge-lab-private/mysql-baseline.sql where it exists (it holds
-                     private names: never committed, only counts printed); its server runs with InnoDB's strict mode
-                     off, as the schema was written for
+"""The one schema that comes preloaded, so Home is never empty (specs/tasks/SF-208-ui-phases.xml, step 1): the
+repository's sample (tools/mysql/samples/schema-objects-mysql-5.7.sql, then schema-objects-mysql-8.0.sql, its header:
+loaded after the 5.7 one), read from a MySQL 8.0 server in a container, from the server's own catalog, with the
+reader the cortex's samples proof already proves (tools/sf/shared_model_catalog.py mysql_model), and written as
+cortex_service in ONE transaction: the design sample-mysql-8.0, its branch main and one import turn carrying every
+row, so a failure leaves nothing behind. Then it is read back from the store and compared field by field with what the
+server gave. Every other schema comes from a dump or a connection (the owner, 2026-12-04: only the simple sample is
+preloaded until capture works end to end; the owner's private schema is read by the proofs, never preloaded).
 
   python3 tools/ui/sample_design_load.py --container   a store installed from the source in a container: the proof
   python3 tools/ui/sample_design_load.py --local       the owner's store (127.0.0.1:5432, schema_forge), signed in as
@@ -26,7 +23,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from sf.cortex_test_fixture import in_turn, installed  # noqa: E402
 from sf.server_containers import MySQL  # noqa: E402
-from sf.shared_model_catalog import PRIVATE, count, cortex_model, differences, drop_outside_keys, model_sql, mysql_model, q, uuid7  # noqa: E402
+from sf.shared_model_catalog import count, cortex_model, differences, drop_outside_keys, model_sql, mysql_model, q, uuid7  # noqa: E402
 from sf.source_loader import ROOT  # noqa: E402
 from sf.store_container import Failed  # noqa: E402
 
@@ -109,12 +106,6 @@ def read_sample():
         return mysql_model(my)
 
 
-def read_private():
-    with MySQL("mysql:8.0", name="sf-baseline", options=["--innodb-strict-mode=OFF"]) as my:
-        my.load(os.path.join(PRIVATE, "mysql-baseline.sql"))
-        return mysql_model(my)
-
-
 def main():
     if ("--container" in ARGS) == ("--local" in ARGS):
         print(__doc__)
@@ -125,13 +116,9 @@ def main():
     account = AsService(store) if "--container" in ARGS else store
     try:
         load(account, "sample-mysql-8.0", "the repository's MySQL 8.0 sample (tools/mysql/samples): its tables and views", read_sample(), bad)
-        if os.path.exists(os.path.join(PRIVATE, "mysql-baseline.sql")):
-            load(account, "mysql-baseline", "the owner's private MySQL schema, read from a MySQL 8.0 server", read_private(), bad)
-        else:
-            print("  note  mysql-baseline: the private file is not on this machine, not loaded")
         if "--container" in ARGS:
             seen = store.value("SELECT count(*) FROM cortex.designs", user="cortex_reader")
-            ok = seen == ("2" if os.path.exists(os.path.join(PRIVATE, "mysql-baseline.sql")) else "1")
+            ok = seen == "1"
             print(f"  {'pass' if ok else 'FAIL'}  cortex_reader, the account axon signs in as, sees {seen} designs")
             if not ok:
                 bad.append("cortex_reader does not see the designs")

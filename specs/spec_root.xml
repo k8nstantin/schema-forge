@@ -97,7 +97,7 @@
       <tool path="tools/ui/home_design_history.py">Every design Home has had, oldest first, set on one page for the owner to choose from</tool>
       <tool path="tools/ui/page_script_check.py">Checks the syntax of every inline &lt;script&gt; of an HTML page with node --check, so a page whose script cannot parse (and so draws nothing) is caught before it is published</tool>
       <tool path="tools/ui/page_text_audit.py">Lists every place a design page says one of the given phrases (case-insensitive), with its line and the text around it, so a review can check each claim, count or forbidden wording against its source</tool>
-      <tool path="tools/ui/sample_design_load.py">The two schemas that come preloaded, so Home is never empty (specs/tasks/SF-208-ui-phases.xml, step 1)</tool>
+      <tool path="tools/ui/sample_design_load.py">The one schema that comes preloaded, so Home is never empty (specs/tasks/SF-208-ui-phases.xml, step 1)</tool>
       <tool path="tools/ui/screen_compare.py">The builder's comparison before the owner sees a screen (specs/tasks/SF-208-ui-phases.xml, rule builder-compares-first)</tool>
       <tool path="tools/ui/screen_map_check.py">Checks ui/screen_map.toml against the installed schema (rule structures-first)</tool>
       <tool path="tools/ui/ui_engine_neutral_check.py">No engine named in axon's or the UI's code (specs/tasks/SF-208-ui-phases.xml, rule no-engine-name)</tool>
