@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<doc id="reading-a-source" title="Reading a source: probe, list, then a paced read">
-  <p>A proposal for the owner (2026-12-04), not yet decided: "read gradually, do not hammer the system: probe the engine, generate lists, then proceed through the lists with parameters and controlled parallelism; study how others do it, on mysqldump and on the connection, and build a better process". It replaces how step 3's reader (specs/tasks/SF-208-ui-phases.xml) reads today, five steps run back to back on one session, and it comes before step 5 keeps the engine's details. What others do is below, each read from its own documentation or source on 2026-12-04; then the design; then what the owner decides.</p>
+<doc id="reading-a-source" title="Sonar: probe, list, then a paced read">
+  <p><b>Sonar</b> is the engine that reads a source (named by the owner, 2026-12-04): it probes, lists, reads at a pace that does not hammer the server, and captures what the server answered; the store's typed rows are populated from its captures. A proposal for the owner (2026-12-04), its parts decided as marked below. The owner's direction, paraphrased: read gradually and never hammer the system; probe the engine, make lists, then go through the lists with parameters and controlled parallelism; study how others do it, on mysqldump and on the connection, and build a better process. It replaces how step 3's reader (specs/tasks/SF-208-ui-phases.xml) reads today, five steps run back to back on one session, and it comes before step 5 keeps the engine's details. What others do is below, each read from its own documentation or source on 2026-12-04; then the design; then what the owner decides.</p>
 
   <section title="What others do">
     <table>
@@ -56,6 +56,19 @@
       <item><b>No global lock</b>: the read gets metadata; objects read at slightly different moments are accepted, each item recording when it was read.</item>
       <item><b>Statistics are a read of their own</b>; the relationships are built from the read.</item>
     </list>
+  </section>
+
+  <section title="The store change, a draft for the owner's review">
+    <p>Decided with the owner on 2026-12-04: captures belong to the workspace, one workspace to many captures, each capture a row; what the server answered hangs under its capture as rows of their own (typed keys, the server's row as jsonb); sharing is set on the capture (private now; shared and global later), ownership a column and never a place; users, roles and permissions come later, on top. All in cortex, written by cortex_service, read by the app (cortex_reader) and the MCP (cortex_agent), with row security as the workspace's other tables have it. Nothing is kept through a deployment until Sonar works end to end, so no migration is written.</p>
+    <table>
+      <head><cell>Table</cell><cell>One row is</cell><cell>Its columns</cell></head>
+      <row><cell>cortex.workspaces</cell><cell>a workspace (one, written by the install, until there are users)</cell><cell>id; name; created_at</cell></row>
+      <row><cell>cortex.workspace_sonar_settings</cell><cell>a workspace's defaults for Sonar, optionally one connection's own</cell><cell>workspace; connection (NULL: the workspace's default); sessions (1); batch (500); pause_above and stop_above (Threads_running; NULL: from the probe); check_every_ms (1000); nice_ratio (0); statement_limit_ms (10000); lock_wait_s (5); tries (3); keep_captures (how many of a schema's captures are kept; NULL: all)</cell></row>
+      <row><cell>cortex.workspace_captures</cell><cell>one capture: a read of a source, from a connection or a dump</cell><cell>workspace; kind (schema or statistics); connection (NULL once removed, or for a dump); dump_file (its name and checksum, for a dump); source_version, flavor, source_identity, account (as the probe found them); the settings it ran with (the same columns as the settings, copied when it starts); state (probing, listed, reading, paused, captured, failed, cancelled) and why; started_at, ended_at; sharing (private, shared, global); design (the schema populated from it, NULL until then)</cell></row>
+      <row><cell>cortex.workspace_capture_items</cell><cell>one item of the plan: a catalog batch or one SHOW CREATE</cell><cell>capture; position; step (the engine's id for it); statement (as it will be sent); namespace and object (what it reads); state (planned, done, gone, refused, skipped); tries; rows; errno, sqlstate, message (when refused); read_at (when it was answered)</cell></row>
+      <row><cell>cortex.workspace_capture_rows</cell><cell>one row the server answered</cell><cell>capture; item; position (in the answer); source (information_schema.COLUMNS, SHOW CREATE VIEW, ...); namespace, object, part (a column, an index, a key: what the row is of, typed, for finding it); row (jsonb, the server's row exactly as it came)</cell></row>
+    </table>
+    <p>The read rows step 3 built (cortex.source_reads, source_read_steps, source_read_statements, source_read_counts, and read_scopes with its kinds and objects) are a design's, made for a read straight into a design. With Sonar a read is a capture first and a design is populated from it, so for the owner to decide: those tables are replaced by the capture tables (a populate is then recorded on the design's import turn alone), or they stay as the record of each populate. The builder's lean: replaced, one record of a read, not two.</p>
   </section>
 
   <section title="Open: how what is read becomes the store's rows">
