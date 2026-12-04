@@ -1225,13 +1225,18 @@ def main():
                         a_rows, b_rows = got["connection"], got["dump"]
                         if len(a_rows) != len(b_rows):
                             say(f"        rows: the live server {len(a_rows)}, the dump {len(b_rows)}")
-                        cols_all = set()
+                        named, shown = [], False
                         for ra, rb in zip(a_rows, b_rows):
                             cols = [c for c in set(ra) | set(rb) if ra.get(c) != rb.get(c) and c not in SERVERS_OWN]
-                            if cols and not cols_all:
+                            if cols and not shown:
                                 say("        " + "; ".join(f"{c}: the live server {ra.get(c)!r}, the dump {rb.get(c)!r}" if not MASK["on"] else c for c in sorted(cols)))
-                            cols_all.update(cols)
-                        named = [(table.group(1) if table else "", c) for c in cols_all]
+                                shown = True
+                            for c in cols:
+                                key = (table.group(1) if table else "", c)
+                                # a key part's NULLABLE is a named limit only for a functional part (no column of its own)
+                                if key == ("information_schema.STATISTICS", "NULLABLE") and ra.get("COLUMN_NAME") is not None:
+                                    key = (key[0], "NULLABLE of a column's key part")
+                                named.append(key)
                         if len(a_rows) == len(b_rows) and named and all(n in DUMP_LIMITS for n in named):
                             for n in sorted(set(named)):
                                 say(f"        named, a limit of a dump: {n[0]}.{n[1]}: {DUMP_LIMITS[n]}")
