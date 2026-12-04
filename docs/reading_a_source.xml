@@ -133,15 +133,17 @@
   </section>
 
   <section title="Sonar's model: every rule a variable, read from the store">
-    <p>The owner, 2026-12-04: model it with variables, so no bad practice is carried over; garbage in, garbage out. Nothing the probe wrote into its code passes into Rust: each rule it held as a constant is a row of the store, harvested and proven per version, which the crates read at run time. A proposal for the owner's review; no table is made before it is agreed.</p>
+    <p>The owner, 2026-12-04: model it with variables, so no bad practice is carried over; garbage in, garbage out. Nothing the probe wrote into its code passes into Rust: each rule it held as a constant is a row of the store, which the crates read at run time. A proposal for the owner's review; no table is made before it is agreed.</p>
+    <p><b>Sonar and the harvester are apart</b> (the owner, 2026-12-04: do not mix them). The harvester learns MySQL itself, version by version, on fresh servers: what each version's catalog holds and how each of its tables and columns is classed, which privilege each read needs; it writes that knowledge into engine_mysql, proven, and is its own work, never Sonar's. Sonar reads a person's source and only reads that knowledge, never writes it. Where the knowledge Sonar needs is not harvested yet (the probe held it as code), that is the harvester's work to do first, so Sonar never starts on garbage.</p>
     <table>
-      <head><cell>The probe held it as code</cell><cell>Sonar reads it from</cell></head>
-      <row><cell>which catalog tables a capture reads</cell><cell>engine_mysql's catalog knowledge per build: each table's class (design, knowledge, live, derived, layer), from the catalog map, harvested</cell></row>
-      <row><cell>which columns are statistics, which are each server's own</cell><cell>the same knowledge, per column: design, statistics or the server's own</cell></row>
-      <row><cell>how a catalog table names its database, object and part; its step</cell><cell>the same knowledge, per table; its step a row of sonar.steps</cell></row>
-      <row><cell>which privilege each read, and each kind of object, needs</cell><cell>engine_mysql's privilege knowledge per build, each proven by a probe with and without it</cell></row>
-      <row><cell>populate's statements</cell><cell>engine_mysql.populate_* functions, named by sonar.steps.function, proved with the schema</cell></row>
-      <row><cell>verify's per-object questions</cell><cell>the engine driver's, one per kind of object, its shape the model's</cell></row>
+      <head><cell>The probe held it as code</cell><cell>Sonar reads it from</cell><cell>Whose work</cell></head>
+      <row><cell>which catalog tables a capture reads</cell><cell>engine_mysql's catalog knowledge per build: each table's class (design, knowledge, live, derived, layer)</cell><cell>the harvester</cell></row>
+      <row><cell>which columns are statistics, which are each server's own</cell><cell>the same knowledge, per column</cell><cell>the harvester</cell></row>
+      <row><cell>how a catalog table names its database, object and part</cell><cell>the same knowledge, per table</cell><cell>the harvester</cell></row>
+      <row><cell>which privilege each read, and each kind of object, needs</cell><cell>engine_mysql's privilege knowledge per build, each proven with and without it</cell><cell>the harvester</cell></row>
+      <row><cell>the step a read belongs to</cell><cell>sonar.steps, Sonar's own declarations</cell><cell>Sonar</cell></row>
+      <row><cell>populate's statements</cell><cell>engine_mysql.populate_* functions, named by sonar.steps.function, proved with the schema</cell><cell>Sonar's engine driver</cell></row>
+      <row><cell>verify's per-object questions</cell><cell>the engine driver, one per kind of object, its shape the model's</cell><cell>Sonar's engine driver</cell></row>
     </table>
   </section>
 
