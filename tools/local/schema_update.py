@@ -39,8 +39,10 @@ seed or a deployment writes.
                                                   tested on a copy, deployed to the local store, then verified
   python3 tools/local/schema_update.py --verify   the owner, any time (and the last step of every deploy): a fresh
                                                   dump of the local store into after, identical to before; the local
-                                                  store exactly the source files (store_drift_check); after's schema
-                                                  QA; last, the spec against the schema, advisory; deploys nothing,
+                                                  store exactly the lock (store_drift_check); after exactly the source
+                                                  installed afresh (definitions alone, every object, the whole dump);
+                                                  after's schema QA; the deep QA through each service account, the
+                                                  store left as it was; last, the spec, advisory; deploys nothing,
                                                   keeps both containers
 
 For its proof only (tools/local/test_schema_update.py): --local-host H --local-port P (another store as the local
@@ -807,8 +809,8 @@ def against_source(after):
     say("== the store against the source itself: schema/ installed afresh into a container of its own")
     files = source_loader.manifest()  # [(file, sql)]; stops the run on any ALTER but row security's
     alters = sum(1 for _, sql in files for l in sql.splitlines() if l.lstrip().upper().startswith("ALTER "))
-    say(f"  pass  the source is definitions alone: {len(files)} files of schema/schema_load_order.txt, every one a CREATE; "
-        f"no ALTER but the {alters} that turn row security on, which CREATE TABLE cannot")
+    say(f"  pass  the source is definitions alone: {len(files)} files of schema/schema_load_order.txt (CREATE with their comments, "
+        f"rows, grants and policies); no ALTER but the {alters} that turn row security on, which CREATE TABLE cannot")
     with Store(PREFIX + "source") as src:
         made = source_loader.install_all(src)
         src_objects = store_inventory.parse(src.sql(store_inventory.lines_sql(), user="cortex_reader")[1])
@@ -942,7 +944,9 @@ def main():
     if not report(differ, named, tested["name"], after["name"], t):
         raise SystemExit("FAIL  the local store after the change is not what was tested: every container kept to read")
     # the seed, table by table: every row the local store held of it before the deploy, held again after, whole, ids
-    # and times included (the hash of each table's rows whole, as before held them)
+    # and times included (the hash of each table's rows whole, as before held them). It compares the whole table, so
+    # it holds while the store holds the seed alone (the owner, 2026-12-04: only the sample kept until capture works);
+    # a store holding other designs would show them dropped, as the deploy drops them
     bf_seed = fingerprint(before)
     say(f"== the seed, table by table: {before['name']} (the store before) against {after['name']} (the store after), every row whole, ids included")
     lost = []
