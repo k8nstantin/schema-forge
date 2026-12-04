@@ -137,23 +137,23 @@
     <p><b>Sonar and the harvester are apart</b> (the owner, 2026-12-04: do not mix them). Two jobs, two kinds of knowledge:</p>
     <list>
       <item><b>The harvester knows the engine, whole.</b> Everything there is to know about the product itself, for every version supported (MySQL 5.7, 8.0, 8.4, 9.7): every catalog and its every detail, every variable, privilege, type, keyword and behaviour, gathered from the servers themselves, the vendor's documentation and, where chosen, the product's own codebase; kept in a database, so the store knows more about MySQL than the vendor does. It writes engine_mysql's knowledge, proven by a probe on the real server. Its own work, never Sonar's.</item>
-      <item><b>Sonar knows the person's schema.</b> It finds the person's own objects, the custom ones, and everything about them, exactly as their server holds them. It learns nothing while it gathers (the owner, 2026-12-04): it probes, detects the version, and gathers what the engine's rules for that version say. Those rules are the engine's, in the engine (below); the probe's own lists, written by hand, do not carry over.</item>
+      <item><b>Sonar knows the person's schema.</b> It finds the person's own objects, the custom ones, and everything about them, exactly as their server holds them. It builds its list itself, as its design always said (the owner, 2026-12-04: leave the harvester alone; Sonar is capable of building the list): it probes the server, lists what is there, makes available what the account's privileges allow, and suggests what more could be had, with which privileges. It does not wait on the harvester; the app works without the harvester's intelligence, as most tools do today, and gains it later.</item>
       <item><b>The app joins the two</b>: each of the person's objects matched against everything known of its engine and version, to say what the object truly is, what a change does and how to patch it.</item>
     </list>
     <table>
       <head><cell>The probe held it as code</cell><cell>Sonar reads it from</cell><cell>Whose work</cell></head>
-      <row><cell>which catalog tables a capture reads, per version</cell><cell>engine_mysql.capture_rules: the version's rules</cell><cell>the harvester builds it</cell></row>
-      <row><cell>which columns are design, statistics, or each server's own</cell><cell>the same rules, per table read</cell><cell>the harvester builds it</cell></row>
-      <row><cell>how a catalog table names its database, object and part</cell><cell>the same rules, per table read</cell><cell>the harvester builds it</cell></row>
-      <row><cell>which privilege each read, each definition and each kind of object needs</cell><cell>the same rules, each proven with and without it on the real server</cell><cell>the harvester builds it</cell></row>
+      <row><cell>which catalog tables a capture reads</cell><cell>the server itself: what its catalog holds, found by the probe of the capture; Sonar's driver's own read declarations say which of them hold a schema</cell><cell>Sonar's driver</cell></row>
+      <row><cell>which columns are statistics, or each server's own</cell><cell>Sonar's driver's read declarations, per catalog table</cell><cell>Sonar's driver</cell></row>
+      <row><cell>how a catalog table names its database, object and part</cell><cell>the same declarations; and, where a table is new to them, its own columns' names</cell><cell>Sonar's driver</cell></row>
+      <row><cell>which privilege each read, each definition and each kind of object needs</cell><cell>the same declarations, each proven with and without it on the real server; what the server refuses is kept, with what it said</cell><cell>Sonar's driver</cell></row>
       <row><cell>the step a read belongs to</cell><cell>sonar.steps, Sonar's own declarations</cell><cell>Sonar</cell></row>
       <row><cell>populate's statements</cell><cell>engine_mysql.populate_* functions, named by sonar.steps.function, proved with the schema</cell><cell>Sonar's engine driver</cell></row>
       <row><cell>verify's per-object questions</cell><cell>the engine driver, one per kind of object, its shape the model's</cell><cell>Sonar's engine driver</cell></row>
     </table>
   </section>
 
-  <section title="The capture rules: the contract between the harvester and Sonar">
-    <p>Agreed with the owner on 2026-12-04: the engine's knowledge of a version, prebuilt as one JSON document of rules, in the engine, so Sonar reads one row, not the engine's knowledge tables: <b>engine_mysql.capture_rules</b>, one row per version line (5.7, 8.0, 8.4, 9.7): engine_version (cortex.engine_versions), rules (jsonb), built_from (the harvested builds it was made from), built_at.</p>
+  <section title="Later: the capture rules, the harvester's gift to Sonar">
+    <p><b>Not now</b> (the owner, 2026-12-04: leave the harvester alone; the harvester's intelligence comes later). Sonar builds its list itself and does not wait on these. When the harvester comes to it, it may prebuild the engine's knowledge of a version as one JSON document of rules, in the engine, so Sonar reads one row, not the engine's knowledge tables: <b>engine_mysql.capture_rules</b>, one row per version line (5.7, 8.0, 8.4, 9.7): engine_version (cortex.engine_versions), rules (jsonb), built_from (the harvested builds it was made from), built_at.</p>
     <code><![CDATA[{ "version": "8.0", "builds": ["8.0.46"],
   "reads": [
     { "table": "information_schema.COLUMNS", "step": "tables",
@@ -168,7 +168,7 @@
       <item><b>The harvester</b> builds the four documents from its knowledge as its last step, and proves each on its version's real server: every table and column it names there, every privilege's need holding with and without it.</item>
       <item><b>Sonar</b> probes, detects the version, loads that one document, builds the three lists (all, available, selected) and gathers; it writes nothing back.</item>
       <item><b>Open for the owner</b>: a build not harvested (8.0.47) read by its version line's rules, the person told on which builds they were proved; a version line with none (10.0) refused, saying so. The name capture_rules, unless the owner names it otherwise.</item>
-      <item><b>Order</b>: the four documents are built and proved, by the harvester, before Sonar's capture crate is built.</item>
+      <item><b>Order</b>: none on Sonar: Sonar is built and works without them; they refine its list when they come.</item>
     </list>
   </section>
 
