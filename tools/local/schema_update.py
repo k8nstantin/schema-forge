@@ -780,7 +780,17 @@ def main():
     by_after, _ = compare(bf, f, before["name"], after["name"], fresh=True)
 
     def plain(lines):
-        return sorted(l.replace(tested["name"], "<the copy>").replace(after["name"], "<the copy>") for l in lines)
+        # tested and after are each installed afresh: a table's rows the install writes (a new table's seed, such as
+        # workspace.workspaces) carry ids and times each install makes. Their rows value is the count, then the hash of
+        # the rows whole, without their timestamps, and without their timestamps and uuids (ROWS_SQL); as compare's ids
+        # rule, a copy's rows are compared by their count and the last hash alone
+        out = []
+        for l in lines:
+            l = l.replace(tested["name"], "<the copy>").replace(after["name"], "<the copy>")
+            if l.startswith("rows "):
+                l = re.sub(r"<the copy> '(\d+) \S+ \S+ (\S+)'", r"<the copy> '\1 (whole) (without times) \2'", l)
+            out.append(l)
+        return sorted(out)
 
     say(f"== {before['name']}, the store before, against {after['name']}, the store after: {len(by_after)} differences "
         f"(against {tested['name']}, the tested change: {len(by_tested)})")

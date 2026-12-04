@@ -13,6 +13,8 @@ WITH ns AS (
   SELECT rolname FROM pg_roles
    WHERE rolname IN ('cortex_owner', 'cortex_service', 'cortex_agent', 'cortex_reader')
       OR rolname IN (SELECT owner FROM cortex.plugins UNION SELECT account FROM cortex.plugins)
+      -- the core owners that are not plugins (workspace, sonar): each schema's own two roles, by decision database-roles
+      OR rolname IN (SELECT ns.nspname || r.suffix FROM ns, (VALUES ('_owner'), ('_service')) r(suffix))
 ), inv(kind, name, detail) AS (
   -- the database itself: its owner, who may reach it, its settings
   SELECT 'database', d.datname::text,
