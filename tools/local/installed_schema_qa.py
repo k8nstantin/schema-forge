@@ -46,8 +46,8 @@ HOST, PORT = arg("--host", "127.0.0.1"), arg("--port", "5432")
 ACCOUNTS_FILE = os.path.expanduser(arg("--accounts-file", "~/schema-forge-lab-private/local-accounts.env"))
 PSQL = os.environ.get("PSQL") or shutil.which("psql") or "/opt/homebrew/opt/postgresql@18/bin/psql"
 PG_DUMP = os.environ.get("PG_DUMP") or os.path.join(os.path.dirname(PSQL), "pg_dump")
-SERVICES = ("cortex_service", "cortex_agent", "cortex_reader", "engine_mysql_service")
-OWNERS = ("cortex_owner", "engine_mysql_owner")
+SERVICES = ("cortex_service", "cortex_agent", "cortex_reader", "engine_mysql_service", "sonar_service", "workspace_service")
+OWNERS = ("cortex_owner", "engine_mysql_owner", "sonar_owner", "workspace_owner")
 PASSWORDS = {}
 
 
@@ -106,23 +106,26 @@ def main():
               f"temporary {temp}, creates in {create}")
 
     print("== 2. the grants, against the policy")
-    cortex_tables = value("SELECT string_agg(relname, ' ' ORDER BY relname) FROM pg_class WHERE relnamespace = 'cortex'::regnamespace AND relkind = 'r'").split()
+    # every table of the cortex, the workspace and Sonar (each schema-qualified, as the policy takes it), partitioned
+    # parents among them; a capture's partitions are sonar.open_capture's and are not the policy's
+    policy_tables = value("SELECT string_agg(n.nspname || '.' || c.relname, ' ' ORDER BY n.nspname, c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+                          f"WHERE n.nspname IN ({P.IN_SCHEMAS}) AND c.relkind IN ('r', 'p') AND NOT c.relispartition").split()
     mysql_tables = value("SELECT string_agg(relname, ' ' ORDER BY relname) FROM pg_class WHERE relnamespace = 'engine_mysql'::regnamespace AND relkind = 'r'").split()
     privs = "ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']"
     for s in SERVICES:
         wrong = []
-        for t in cortex_tables:
-            have = set(value(f"SELECT coalesce(string_agg(p, ' '), '') FROM unnest({privs}) p WHERE has_table_privilege('{s}', 'cortex.{t}', p)").split())
+        for t in policy_tables:
+            have = set(value(f"SELECT coalesce(string_agg(p, ' '), '') FROM unnest({privs}) p WHERE has_table_privilege('{s}', '{t}', p)").split())
             if have != P.policy(s, t):
-                wrong.append(f"cortex.{t} has {sorted(have)} wants {sorted(P.policy(s, t))}")
+                wrong.append(f"{t} has {sorted(have)} wants {sorted(P.policy(s, t))}")
         for t in mysql_tables:
             have = set(value(f"SELECT coalesce(string_agg(p, ' '), '') FROM unnest({privs}) p WHERE has_table_privilege('{s}', 'engine_mysql.{t}', p)").split())
-            want = {"SELECT", "INSERT", "UPDATE", "DELETE"} if s == "engine_mysql_service" else {"SELECT"}
+            want = ({"SELECT", "INSERT", "UPDATE", "DELETE"} if s == "engine_mysql_service" else {"SELECT"} if s in P.CORTEX_ACCOUNTS else set())
             if have != want:
                 wrong.append(f"engine_mysql.{t} has {sorted(have)} wants {sorted(want)}")
-        check(not wrong, f"{s}: {len(cortex_tables)} cortex and {len(mysql_tables)} engine_mysql tables as the policy gives them", "; ".join(wrong[:4]))
+        check(not wrong, f"{s}: {len(policy_tables)} cortex, workspace and sonar and {len(mysql_tables)} engine_mysql tables as the policy gives them", "; ".join(wrong[:4]))
         fns = set(value(f"SELECT coalesce(string_agg(p.oid::regprocedure::text, ' '), '') FROM pg_proc p WHERE p.pronamespace IN ('cortex'::regnamespace, "
-                        f"'engine_mysql'::regnamespace) AND has_function_privilege('{s}', p.oid, 'EXECUTE')").split())
+                        f"'engine_mysql'::regnamespace, 'workspace'::regnamespace, 'sonar'::regnamespace) AND has_function_privilege('{s}', p.oid, 'EXECUTE')").split())
         want = P.FUNCTIONS.get(s, {"cortex.designs_of(name)"})
         check(fns == want, f"{s}: executes {sorted(fns)}", f"wants {sorted(want)}")
 

@@ -94,7 +94,9 @@ def main():
                                                                           "copies": sorted(want_copies), "find": "customers"}), shots)
         check(run.returncode == 0 and seen, "the browser: the workspace, the palette, an empty schema, Delete", run.stderr[-900:])
         if seen:
-            check(seen["rows"] == len(server) and seen["tabs"][:5] == [f"{t.capitalize()} {server_groups[t]}" for t in ("tables", "views", "routines", "triggers", "events")],
+            # a tab for each group the schema holds something of, in the engine's order
+            want_tabs = [f"{t.capitalize()} {server_groups[t]}" for t in ("tables", "views", "routines", "triggers", "events") if server_groups[t]]
+            check(seen["rows"] == len(server) and seen["tabs"][:len(want_tabs)] == want_tabs,
                   f"the browser: 14 the grid ({seen['rows']} rows) and its tabs {seen['tabs']}", seen)
             # the design's filter matches a name or a note ("Cascades from customers.id" is orders')
             check("customers" in seen["filtered"] and all("customers" in row for row in seen["filtered_rows"]) and len(seen["filtered"]) < seen["rows"],

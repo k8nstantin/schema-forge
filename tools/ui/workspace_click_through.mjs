@@ -49,7 +49,10 @@ await shot("21_empty");
 
 // 02: Delete
 await page.goto(`${base}/#/schema/${p.design}/delete`, { waitUntil: "networkidle" });
-await page.locator(".modal .banner.ok", { hasText: "proof-reader" }).waitFor();
+// the source's line: named when the schema came from a capture, "no live database is touched" when it did not
+await page.locator(".modal .banner.ok").waitFor();
+await page.locator(".modal h2").filter({ hasText: "Delete local schema" }).waitFor();
+await page.waitForLoadState("networkidle");
 seen.delete_text = flat(await page.locator(".modal").innerText());
 await shot("02_delete");
 await page.getByRole("button", { name: "Delete from SchemaForge" }).click();

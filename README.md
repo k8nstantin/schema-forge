@@ -41,8 +41,9 @@ structures-first). The Rust app, the MySQL engine and the canvas that read, wrot
 install it, prove it and fill its knowledge:
 
 - **The store's schema, whole.** The `schema_forge` database in PostgreSQL 18 with pgvector: the cortex (what every
-  engine shares), `engine_mysql` (61 tables: MySQL's design and its knowledge), `knowledge`, `insight` and `ui`, 129
-  tables and 4,411 objects, every column commented in the database (checked at install), every change of a design
+  engine shares), `engine_mysql` (61 tables: MySQL's design and its knowledge), `knowledge`, `insight`, `ui`,
+  `workspace` (where the work is done: workspaces, connections) and `sonar` (Sonar's captures), 133 tables and 4,588
+  objects, every column commented in the database (checked at install), every change of a design
   logged and undoable (the cortex's history proof).
 - **A store that always matches the repository.** The source (`schema/`) is the schema as it is now, one file per
   table and per function, loaded in the order `schema/schema_load_order.txt` gives; git is its only history, and there are no
