@@ -24,12 +24,12 @@ CREATE TABLE engine_mysql.connections (
     CONSTRAINT connections_tls_check CHECK ((tls = ANY (ARRAY['off'::text, 'required'::text, 'verified'::text]))),
     CONSTRAINT connections_user_name_check CHECK ((length(user_name) >= 1)),
     CONSTRAINT connections_pkey PRIMARY KEY (id),
-    CONSTRAINT connections_id_fkey FOREIGN KEY (id) REFERENCES cortex.workspace_connections(id) ON DELETE CASCADE
+    CONSTRAINT connections_id_fkey FOREIGN KEY (id) REFERENCES workspace.connections(id) ON DELETE CASCADE
 );
 
-COMMENT ON TABLE engine_mysql.connections IS 'MySQL''s connection to a server (MySQL, Percona Server, RDS, Aurora, Cloud SQL): where it is and how this app signs in, never a secret; the rest of the connection is cortex.workspace_connections'' row with the same id';
+COMMENT ON TABLE engine_mysql.connections IS 'MySQL''s connection to a server (MySQL, Percona Server, RDS, Aurora, Cloud SQL): where it is and how this app signs in, never a secret; the rest of the connection is workspace.connections'' row with the same id';
 
-COMMENT ON COLUMN engine_mysql.connections.id IS 'the connection: its cortex.workspace_connections row''s id, removed with it';
+COMMENT ON COLUMN engine_mysql.connections.id IS 'the connection: its workspace.connections row''s id, removed with it';
 
 COMMENT ON COLUMN engine_mysql.connections.host IS 'the server''s host name or address; NULL with a socket';
 
@@ -51,11 +51,11 @@ ALTER TABLE engine_mysql.connections ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY everyone ON engine_mysql.connections TO cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
 
-CREATE POLICY own_engine ON engine_mysql.connections USING ((id IN ( SELECT workspace_connections.id
-   FROM cortex.workspace_connections
-  WHERE (workspace_connections.engine IN ( SELECT cortex.engines_of(CURRENT_USER) AS engines_of))))) WITH CHECK ((id IN ( SELECT workspace_connections.id
-   FROM cortex.workspace_connections
-  WHERE (workspace_connections.engine IN ( SELECT cortex.engines_of(CURRENT_USER) AS engines_of)))));
+CREATE POLICY own_engine ON engine_mysql.connections USING ((id IN ( SELECT connections_1.id
+   FROM workspace.connections connections_1
+  WHERE (connections_1.engine IN ( SELECT cortex.engines_of(CURRENT_USER) AS engines_of))))) WITH CHECK ((id IN ( SELECT connections_1.id
+   FROM workspace.connections connections_1
+  WHERE (connections_1.engine IN ( SELECT cortex.engines_of(CURRENT_USER) AS engines_of)))));
 
 GRANT SELECT ON TABLE engine_mysql.connections TO cortex_service;
 GRANT SELECT ON TABLE engine_mysql.connections TO cortex_agent;

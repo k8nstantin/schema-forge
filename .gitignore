@@ -3,5 +3,6 @@
 node_modules/
 /app/dist
 /canvas/dist
+/ui/dist
 /canvas/test-results
 __pycache__/

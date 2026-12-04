@@ -34,7 +34,7 @@ BEGIN
     PERFORM cortex.attach_history(p.namespace, tabs);
   END IF;
   PERFORM cortex.fence(p.namespace, tabs);
-  mine := 'id IN (SELECT id FROM cortex.workspace_connections WHERE engine IN (SELECT cortex.engines_of(current_user)))';
+  mine := 'id IN (SELECT id FROM workspace.connections WHERE engine IN (SELECT cortex.engines_of(current_user)))';
   FOREACH t IN ARRAY conns LOOP
     EXECUTE format('ALTER TABLE %I.%I ENABLE ROW LEVEL SECURITY', p.namespace, t);
     EXECUTE format('DROP POLICY IF EXISTS everyone ON %I.%I', p.namespace, t);

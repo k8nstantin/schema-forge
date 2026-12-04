@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Installs the source into a fresh PostgreSQL 18 store and checks what the database holds of the cortex: a table for
 every file of schema/cortex/tables and no other, a function for every file of schema/cortex/functions, every table and
-column commented, history on the model and the fence on every table of a design and on the workspace's connections.
+column commented, history on the model and the fence on every table of a design.
 
   python3 tools/cortex/cortex_load_proof.py
 """
@@ -12,12 +12,10 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from sf.source_loader import SCHEMA, install_all  # noqa: E402
 from sf.store_container import Failed, Store  # noqa: E402
 
-# the fenced tables: every table of a design, fenced by design; the workspace's connections, fenced by engine
+# the fenced tables: every table of a design, fenced by design (the workspace's connections and Sonar's captures are
+# their own schemas', proved by tools/cortex/least_privilege_proof.py and tools/cortex/sonar_store_proof.py)
 FENCED = {"designs", "branches", "turns", "operations", "row_changes", "locked_versions", "namespaces", "objects", "columns", "indexes",
-          "index_parts", "constraints", "constraint_columns", "dependencies",
-          "workspace_design_connections", "source_reads", "source_read_steps", "source_read_counts", "workspace_connections",
-          "source_read_statements", "live_changes", "live_change_statements", "object_sizes", "object_activity", "index_activity",
-          "statement_digests", "instance_settings"}
+          "index_parts", "constraints", "constraint_columns", "dependencies", "live_changes", "live_change_statements", "instance_settings"}
 # the logged tables: the model, an instance's settings among it
 LOGGED = 9
 
@@ -48,7 +46,7 @@ def check(store):
         bad.append(f"functions differ: missing {sorted(set(files('functions')) - set(fns))}, extra {sorted(set(fns) - set(files('functions')))}")
     logged = store.value("SELECT count(*) FROM pg_trigger WHERE tgname = 'log_row' AND tgrelid::regclass::text LIKE 'cortex.%'")
     fenced = set(store.value("SELECT string_agg(relname, ' ') FROM pg_class WHERE relnamespace = 'cortex'::regnamespace AND relrowsecurity").split())
-    lines.append(f"history on {logged} tables (the model), the fence on {len(fenced)} (the design's tables and the workspace's connections)")
+    lines.append(f"history on {logged} tables (the model), the fence on {len(fenced)} (the design's tables)")
     if logged != str(LOGGED) or fenced != FENCED:
         bad.append(f"history on {logged} of {LOGGED}; fenced {sorted(fenced)}, wanted {sorted(FENCED)}")
     return bad, lines

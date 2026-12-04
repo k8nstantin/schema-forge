@@ -16,7 +16,7 @@ decided = "the owner's order of 2026-12-03, written by Claude into the spec"
 # check 18, one parent whose children take more than one ON DELETE: decision delete-rules-per-reference
 [[accepted]]
 check = 18
-pattern = "cortex\\.(columns|engines|indexes|object_kinds|objects|read_scopes|turns|workspace_connections)"
+pattern = "cortex\\.(columns|designs|engines|indexes|object_kinds|objects|turns)|sonar\\.captures|workspace\\.connections"
 decision = "delete-rules-per-reference"
 reason = "each reference's rule says what its row is to the row it names"
 decided = "the owner's order of 2026-12-03, written by Claude into the spec"
@@ -24,15 +24,23 @@ decided = "the owner's order of 2026-12-03, written by Claude into the spec"
 # check 24, numeric without a precision: the order keys, decision order-keys
 [[accepted]]
 check = 24
-pattern = "(cortex\\.(engine_versions|namespaces|object_kinds|objects)|knowledge\\.builds)\\.position"
+pattern = "(cortex\\.(engine_versions|namespaces|object_kinds|objects)|knowledge\\.builds|sonar\\.(capture_kinds|settings|steps))\\.position"
 decision = "order-keys"
 reason = "a numeric order key: one put between two takes their midpoint"
 decided = "the owner's order of 2026-12-03, written by Claude into the spec"
 
+# check 24, numeric without a precision: a setting's numbers, decision sonar-store
+[[accepted]]
+check = 24
+pattern = "sonar\\.settings\\.(default_number|minimum|maximum)|sonar\\.workspace_settings\\.value_number"
+decision = "sonar-store"
+reason = "no setting has a ceiling: the person sets what their hardware takes"
+decided = "the owner, 2026-12-04, written by Claude into the spec"
+
 # check 27, time columns' names: decision time-column-names
 [[accepted]]
 check = 27
-pattern = "cortex\\.(index_activity|object_activity|statement_digests)\\.since|cortex\\.object_sizes\\.as_of|cortex\\.turns\\.lease_until|engine_mysql\\.events\\.execute_at"
+pattern = "sonar\\.(index_activity|object_activity|statement_digests)\\.since|sonar\\.object_sizes\\.as_of|cortex\\.turns\\.lease_until|engine_mysql\\.events\\.execute_at"
 decision = "time-column-names"
 reason = "a bound of a period is named for the bound; a MySQL clause keeps MySQL's name"
 decided = "the owner's order of 2026-12-03, written by Claude into the spec"
@@ -40,7 +48,15 @@ decided = "the owner's order of 2026-12-03, written by Claude into the spec"
 # check 28, primary keys not the one column id: decision database-per-schema
 [[accepted]]
 check = 28
-pattern = "cortex\\.(plugin_tables|workspace_design_connections)"
+pattern = "cortex\\.plugin_tables|workspace\\.design_connections"
 decision = "database-per-schema"
 reason = "keyed by what they are: a plugin's table declared once, a design's one connection"
 decided = "the owner's order of 2026-12-03, written by Claude into the spec"
+
+# check 28, primary keys not the one column id: the tables partitioned by capture, decision sonar-store
+[[accepted]]
+check = 28
+pattern = "sonar\\.(capture_rows|index_activity|object_activity|object_sizes|population_checks|population_items|statement_digests)"
+decision = "sonar-store"
+reason = "partitioned by capture: PostgreSQL keys a partitioned table by its partition key, (capture, id)"
+decided = "the owner, 2026-12-04, written by Claude into the spec"

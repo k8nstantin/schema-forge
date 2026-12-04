@@ -60,6 +60,8 @@ GRANT SELECT ON TABLE cortex.designs TO knowledge_service;
 GRANT REFERENCES ON TABLE cortex.designs TO ui_owner;
 GRANT SELECT ON TABLE cortex.designs TO ui_service;
 GRANT REFERENCES ON TABLE cortex.designs TO engine_mysql_owner;
+GRANT REFERENCES ON TABLE cortex.designs TO sonar_owner;
+GRANT REFERENCES ON TABLE cortex.designs TO workspace_owner;
 GRANT SELECT ON TABLE cortex.designs TO engine_mysql_service;
 
 RESET ROLE;

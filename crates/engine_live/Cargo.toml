@@ -1,0 +1,14 @@
+[package]
+name = "engine-live"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "The contract every engine's live part keeps (docs/live_database_connections.xml): its form, its connection, its test's five steps, and the app's keeping of secrets; it names no engine"
+
+[dependencies]
+keyring = { version = "4.2.0", default-features = false, features = ["v1"] }
+serde = { version = "1", features = ["derive"] }
+
+[lints]
+workspace = true

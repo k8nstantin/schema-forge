@@ -99,8 +99,8 @@ pre{margin:8px 0 0;background:var(--raised);border:1px solid var(--line);border-
     cortex, not knowledge, not insight, not ui, not the screens. This is how that is designed for now and how it is
     proved before engine_postgresql is built (rule structures-first).</p><h2 id="what-is-designed-for-it-now">What is designed for it now</h2><ul><li><strong>Whatever every engine has is the cortex&#x27;s, in neutral words:</strong> an instance&#x27;s settings
         (cortex.instance_settings: runtime, persist, persist_only, config_file, command_line; MySQL&#x27;s SET GLOBAL and
-        SET PERSIST, PostgreSQL&#x27;s ALTER SYSTEM), an extract&#x27;s size and activity layers (cortex.object_sizes,
-        object_activity, index_activity, statement_digests: MySQL&#x27;s information_schema and performance_schema,
+        SET PERSIST, PostgreSQL&#x27;s ALTER SYSTEM), and Sonar&#x27;s, likewise engine-neutral, a statistics capture&#x27;s size and
+        activity measures (sonar.object_sizes, object_activity, index_activity, statement_digests: MySQL&#x27;s information_schema and performance_schema,
         PostgreSQL&#x27;s pg_class sizes, pg_stat_user_tables and pg_stat_statements), the statements an extract sends, an
         account&#x27;s rights, a change applied live (owner, not MySQL&#x27;s definer).</li><li><strong>What only one engine has is its own namespace&#x27;s:</strong> engine_mysql&#x27;s plugins, histograms and replication;
         PostgreSQL will bring its own (extensions, publications and subscriptions, row-level security policies).</li><li><strong>Knowledge is shared machinery with typed facts per engine:</strong> an engine declares its kinds, traits, probes,

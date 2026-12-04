@@ -18,7 +18,8 @@ def installed():
     """Every installed table and its columns, from the committed dump of a fresh install."""
     text = open(os.path.join(ROOT, "schema", "dump", "schema_forge.sql"), encoding="utf-8").read()
     tables = {}
-    for m in re.finditer(r"^CREATE TABLE ([\w.]+) \(\n(.*?)\n\);", text, re.M | re.S):
+    # a table ends at its closing parenthesis, a partitioned one's followed by its PARTITION BY
+    for m in re.finditer(r"^CREATE TABLE ([\w.]+) \(\n(.*?)\n\)(?:\s+PARTITION BY [^;\n]+)?;", text, re.M | re.S):
         cols = set()
         for line in m.group(2).splitlines():
             c = re.match(r'\s+"?(\w+)"? ', line)

@@ -18,7 +18,7 @@ def check(store, card):
     bad, lines = [], []
     ns = card["namespace"]
     tables = store.value(f"SELECT string_agg(relname, ' ' ORDER BY relname) FROM pg_class WHERE relnamespace = '{ns}'::regnamespace AND relkind = 'r'").split()
-    # every table a file of the source and a plug; a connection's table (extending cortex.workspace_connections) is
+    # every table a file of the source and a plug; a connection's table (extending workspace.connections) is
     # never logged
     plugs = store.value(f"SELECT coalesce(string_agg(name, ' ' ORDER BY name), '') FROM cortex.plugin_tables WHERE plugin = '{card['id']}'").split()
     connection_tables = store.value(f"SELECT count(*) FROM cortex.plugin_tables WHERE plugin = '{card['id']}' AND extends = 'workspace_connections'")

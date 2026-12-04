@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <doc id="ui-screens" title="The UI's first cut: every screen and action">
+  <p><b>The authority since 2026-12-03 is the first cut, docs/prototypes/ui_first_cut_screens_v2.html, all of it, exactly</b> (the owner: "use this design, all of it, exact"), built screen by screen as specs/tasks/SF-208-ui-phases.xml says. "SchemaForge, redrawn" (https://claude.ai/artifact/7y6Jqt6ziLAsJTy4wwncFF) is superseded for the UI's look; ui/screen_map.toml still maps what its elements read. What follows is the first cut as agreed on 2026-12-02.</p>
   <p>Every screen and action of the UI's first cut, as agreed with the owner on 2026-12-02. Each screen takes its layout
     from its approved board in the Design artifact "Schema Forge screens", or, where no board exists, is drawn in the
     same layout language. It takes its colours from the site. The cut holds no rules, no agent screens and no dump

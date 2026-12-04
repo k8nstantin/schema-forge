@@ -14,8 +14,12 @@ changed from its default, an extension the image does not package, as the owner'
   4. --test, then the local store changed by hand: the owner's run names it and deploys nothing
   5. --copy: the store copied into before afresh; --test and the owner's run pass on it
   6. a log for every run, in the state's logs/ folder
-  7. --verify: a fresh dump of the local store into after, compared with before (identical), its QA and the spec; then
-     the store changed by hand, which --verify names and fails on
+  7. --verify (also the last step of every owner's run): a fresh dump of the local store into after, compared with
+     before (identical), the local store against the source files, its QA, and the spec, advisory; then the store
+     changed by hand, which --verify names and fails on
+  8. --circle: the whole circle in one run, the password given once and drop typed once: copy, test, deploy, verify
+  9. a file under schema/ git does not track: the circle refuses it, nothing changed (the committed source alone)
+ 10. the deep QA on a store with a grant changed by hand: it fails, and the probe the grant lets through leaves nothing
   0. (after 1) the schema QA's gate: with no finding accepted (an empty accepted file), the source has findings open
      and --test copies nothing; the circle then runs with the repository's accepted file, as the owner's runs do,
      through every gate (schema QA and the product against the spec)
@@ -165,10 +169,14 @@ def main():
                 out, said = step()
                 ran = (out.returncode == 0 and "pass  the local store has the change of" in said and f"pass  {PREFIX}after is identical to {PREFIX}tested" in said
                        and f"pass  {PREFIX}before against {PREFIX}after: exactly the change tested" in said
-                       and "== schema QA of the local store" in said)
-                check(ran, f"2. circle {n}: the owner's run: deployed to the local store, after identical to tested, after made before", said)
+                       and "== schema QA of the local store" in said
+                       and "== STAGE 3 of 4" in said and "== STAGE 4 of 4" in said and f"pass  verify: {PREFIX}after, a fresh dump of the local store, identical to {PREFIX}before" in said
+                       and "the local store exactly the lock" in said and "exactly the source installed afresh" in said
+                       and "pass  the seed:" in said and "the deep QA pass, the store left as it was" in said)
+                check(ran, f"2. circle {n}: the owner's run: deployed to the local store, after identical to tested, after made before, then verified", said)
                 names = sorted(x for x in docker("ps", "-a", "--format", "{{.Names}}").stdout.split() if x.startswith(PREFIX))
-                check(ran and names == [f"{PREFIX}before", f"{PREFIX}local"], f"2. circle {n}: the containers roll: {names}")
+                # rotated forward: before alone (the store as deployed); tested, the old before and the verify's after gone
+                check(ran and names == [f"{PREFIX}before", f"{PREFIX}local"], f"2. circle {n}: the containers roll forward, before alone kept: {names}")
                 check(local_sql(seed_rows).stdout.strip() == kept, f"2. circle {n}: the seed's rows the same in the local store, ids included")
             out, said = step()
             check(out.returncode != 0 and "is not tested yet" in said and "nothing changed" in said,
@@ -177,8 +185,9 @@ def main():
             check(out.returncode == 0 and "pass  tested:" in said, "4. --test again", said)
             local_sql("GRANT INSERT ON cortex.designs TO cortex_reader;")
             out, said = step()
-            check(out.returncode != 0 and "the local store changed since it was copied" in said and "cortex.designs" in said,
-                  "4. the local store changed by hand (a grant): the owner's run names it and deploys nothing", said)
+            check(out.returncode != 0 and "the local store changed since it was copied" in said and "cortex.designs" in said
+                  and "== the run, stage by stage (FAIL)" in said and "FAIL  STAGE 3 of 4" in said and "STAGE 4 of 4  verify  not run" in said,
+                  "4. the local store changed by hand (a grant): the owner's run names it, deploys nothing, its summary says stage 3 failed and 4 never ran", said)
             local_sql("REVOKE INSERT ON cortex.designs FROM cortex_reader;")  # the store put back as the repository has it
             out, said = step(["--copy"])
             check(out.returncode == 0 and "pass  before:" in said, "5. --copy: the local store copied into before afresh, identical", said)
@@ -189,15 +198,50 @@ def main():
             # 7. --verify, the owner's check after a deploy: a fresh dump of the local store into after, compared with
             # before, then after's QA and the spec; then the store changed by hand, which --verify must name and fail on
             out, said = step(["--verify"])
-            check(out.returncode == 0 and f"pass  verify: {PREFIX}after is a fresh dump of the local store; identical to {PREFIX}before" in said
-                  and f"== schema QA of {PREFIX}after" in said and f"== {PREFIX}after against the spec" in said
-                  and f"{PREFIX}before" in docker("ps", "--format", "{{.Names}}").stdout and f"{PREFIX}after" in docker("ps", "--format", "{{.Names}}").stdout,
-                  "7. --verify: a fresh dump of the local store into after, identical to before, its QA and the spec pass, both kept", said)
+            check(out.returncode == 0 and f"pass  verify: {PREFIX}after, a fresh dump of the local store, identical to {PREFIX}before" in said
+                  and "the local store exactly the lock" in said and "pass  the source is definitions alone" in said
+                  and "pass  every object of" in said and "schema-only dump is the source's, line for line" in said
+                  and "the deep QA pass, the store left as it was" in said
+                  and f"== schema QA of {PREFIX}after" in said and f"== {PREFIX}after against the spec" in said and "== advisory: the spec against the schema" in said
+                  and f"{PREFIX}before" in docker("ps", "--format", "{{.Names}}").stdout and f"{PREFIX}after" not in docker("ps", "-a", "--format", "{{.Names}}").stdout,
+                  "7. --verify: a fresh dump of the local store into after, identical to before, exactly the lock and the source installed afresh, its QA and the deep QA pass, the spec advisory; passed, before alone kept", said)
             local_sql("GRANT INSERT ON cortex.designs TO cortex_reader;")
             out, said = step(["--verify"])
-            check(out.returncode != 0 and "NOT identical to" in said and "cortex.designs" in said,
-                  "7. --verify with the local store changed by hand (a grant): after differs from before, named, and the run fails", said)
+            check(out.returncode != 0 and "NOT identical to" in said and "cortex.designs" in said
+                  and f"{PREFIX}after" in docker("ps", "--format", "{{.Names}}").stdout,
+                  "7. --verify with the local store changed by hand (a grant): after differs from before, named, the run fails, both kept to read", said)
             local_sql("REVOKE INSERT ON cortex.designs FROM cortex_reader;")
+            # 10. the deep QA on a store whose grant was changed by hand: a probe the grant lets through (cortex_reader
+            # making a design) is rolled back, so the QA fails and leaves the store's designs exactly as they were (before
+            # its probes were rolled back, this left one behind: the proof's run of 2026-12-04T17:18Z)
+            local_sql("GRANT INSERT ON cortex.designs TO cortex_reader;")
+            designs_before = local_sql("SELECT string_agg(id::text, ',' ORDER BY id) FROM cortex.designs;").stdout.strip()
+            qa_run = subprocess.run([sys.executable, os.path.join(HERE, "installed_schema_qa.py"), "--host", "127.0.0.1", "--port", port,
+                                     "--accounts-file", accounts], capture_output=True, text=True, env=env)
+            say("    " + (qa_run.stdout + qa_run.stderr).rstrip().replace("\n", "\n    "))
+            designs_after = local_sql("SELECT string_agg(id::text, ',' ORDER BY id) FROM cortex.designs;").stdout.strip()
+            local_sql("REVOKE INSERT ON cortex.designs FROM cortex_reader;")
+            check(qa_run.returncode != 0 and "FAIL  cortex_reader may not make a design" in qa_run.stdout and designs_after == designs_before,
+                  "10. the deep QA on a store with a grant changed by hand: it fails, and its probe let through leaves nothing behind",
+                  f"designs before {designs_before}, after {designs_after}")
+            # 9. a file under schema/ git does not track is never deployed: the run refuses, nothing changed
+            probe = os.path.join(ROOT, "schema", "untracked_probe_of_the_proof.sql")
+            try:
+                open(probe, "w").write("-- written by tools/local/test_schema_update.py and removed by it\n")
+                out, said = step(["--circle"])
+            finally:
+                os.remove(probe)
+            check(out.returncode != 0 and "changes not committed: nothing changed" in said,
+                  "9. a file under schema/ git does not track: the circle refuses, nothing changed", said)
+            # 8. --circle, the owner's whole circle in one run (the password given once, drop typed once): before copied
+            # afresh, the change tested on a copy, deployed to the local store, verified
+            out, said = step(["--circle"])
+            check(out.returncode == 0 and "pass  before: the local store copied" in said and "pass  tested:" in said
+                  and "pass  the local store has the change of" in said and f"pass  verify: {PREFIX}after, a fresh dump of the local store, identical to {PREFIX}before" in said
+                  and said.count("the seed dumped:") == 2 and local_sql(seed_rows).stdout.strip() == kept
+                  and all(f"== STAGE {n} of 4" in said for n in (1, 2, 3, 4)) and "== the run, stage by stage (pass)" in said
+                  and all(f"pass  STAGE {n} of 4" in said for n in (1, 2, 3, 4)),
+                  "8. --circle: copied, tested on a copy, deployed once, verified, in one run, each stage marked and summed up; the seed's rows the same", said)
             logs = sorted(f for f in os.listdir(os.path.join(state, "logs")) if f.endswith(".log"))
             check(len(logs) >= 2 * circles + 6 and all(os.stat(os.path.join(state, "logs", f)).st_mode & 0o777 == 0o600 for f in logs),
                   f"6. a log for every run, mode 600 ({len(logs)} logs)")

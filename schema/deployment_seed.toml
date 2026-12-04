@@ -6,7 +6,9 @@
 #          every table that has a design column, whatever plugin made the table
 # tables:  tables kept whole, schema-qualified (rows a person or a tool wrote that the install does not write)
 #
-# Empty: the store holds no data of its own yet (the UI and the harvester do not write any); the install writes the
-# rest.
-designs = []
+# designs: the one schema that comes preloaded (tools/ui/sample_design_load.py), kept through every deployment so Home
+# is never empty. Nothing else is kept (the owner, 2026-12-04): every other schema, and every capture, comes from a
+# dump or a connection, and no data is saved through a deployment until capture works end to end, again and again.
+# tables: none; the install writes the rest.
+designs = ["sample-mysql-8.0"]
 tables = []

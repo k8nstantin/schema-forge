@@ -46,8 +46,8 @@ HOST, PORT = arg("--host", "127.0.0.1"), arg("--port", "5432")
 ACCOUNTS_FILE = os.path.expanduser(arg("--accounts-file", "~/schema-forge-lab-private/local-accounts.env"))
 PSQL = os.environ.get("PSQL") or shutil.which("psql") or "/opt/homebrew/opt/postgresql@18/bin/psql"
 PG_DUMP = os.environ.get("PG_DUMP") or os.path.join(os.path.dirname(PSQL), "pg_dump")
-SERVICES = ("cortex_service", "cortex_agent", "cortex_reader", "engine_mysql_service")
-OWNERS = ("cortex_owner", "engine_mysql_owner")
+SERVICES = ("cortex_service", "cortex_agent", "cortex_reader", "engine_mysql_service", "sonar_service", "workspace_service")
+OWNERS = ("cortex_owner", "engine_mysql_owner", "sonar_owner", "workspace_owner")
 PASSWORDS = {}
 
 
@@ -68,6 +68,13 @@ def run(role, sql, db="schema_forge", check=True):
     if check and r.returncode:
         raise SystemExit(f"FAIL  as {role}: {r.stderr.strip()[:400]}")
     return r.returncode, r.stdout.strip(), r.stderr.strip()
+
+
+def probe(role, sql):
+    """A write expected to be refused, tried as an account and rolled back whatever it does: refused, it stops at its
+    error; let through (a store whose grants were changed), the ROLLBACK undoes it, so a probe never leaves a row, a
+    table or a role behind. Returns (exit, stdout, stderr) as run does: 0 when it went through."""
+    return run(role, sql + "\nROLLBACK;", check=False)
 
 
 def value(sql, role="cortex_reader"):
@@ -106,23 +113,26 @@ def main():
               f"temporary {temp}, creates in {create}")
 
     print("== 2. the grants, against the policy")
-    cortex_tables = value("SELECT string_agg(relname, ' ' ORDER BY relname) FROM pg_class WHERE relnamespace = 'cortex'::regnamespace AND relkind = 'r'").split()
+    # every table of the cortex, the workspace and Sonar (each schema-qualified, as the policy takes it), partitioned
+    # parents among them; a capture's partitions are sonar.open_capture's and are not the policy's
+    policy_tables = value("SELECT string_agg(n.nspname || '.' || c.relname, ' ' ORDER BY n.nspname, c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+                          f"WHERE n.nspname IN ({P.IN_SCHEMAS}) AND c.relkind IN ('r', 'p') AND NOT c.relispartition").split()
     mysql_tables = value("SELECT string_agg(relname, ' ' ORDER BY relname) FROM pg_class WHERE relnamespace = 'engine_mysql'::regnamespace AND relkind = 'r'").split()
     privs = "ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']"
     for s in SERVICES:
         wrong = []
-        for t in cortex_tables:
-            have = set(value(f"SELECT coalesce(string_agg(p, ' '), '') FROM unnest({privs}) p WHERE has_table_privilege('{s}', 'cortex.{t}', p)").split())
+        for t in policy_tables:
+            have = set(value(f"SELECT coalesce(string_agg(p, ' '), '') FROM unnest({privs}) p WHERE has_table_privilege('{s}', '{t}', p)").split())
             if have != P.policy(s, t):
-                wrong.append(f"cortex.{t} has {sorted(have)} wants {sorted(P.policy(s, t))}")
+                wrong.append(f"{t} has {sorted(have)} wants {sorted(P.policy(s, t))}")
         for t in mysql_tables:
             have = set(value(f"SELECT coalesce(string_agg(p, ' '), '') FROM unnest({privs}) p WHERE has_table_privilege('{s}', 'engine_mysql.{t}', p)").split())
-            want = {"SELECT", "INSERT", "UPDATE", "DELETE"} if s == "engine_mysql_service" else {"SELECT"}
+            want = ({"SELECT", "INSERT", "UPDATE", "DELETE"} if s == "engine_mysql_service" else {"SELECT"} if s in P.CORTEX_ACCOUNTS else set())
             if have != want:
                 wrong.append(f"engine_mysql.{t} has {sorted(have)} wants {sorted(want)}")
-        check(not wrong, f"{s}: {len(cortex_tables)} cortex and {len(mysql_tables)} engine_mysql tables as the policy gives them", "; ".join(wrong[:4]))
+        check(not wrong, f"{s}: {len(policy_tables)} cortex, workspace and sonar and {len(mysql_tables)} engine_mysql tables as the policy gives them", "; ".join(wrong[:4]))
         fns = set(value(f"SELECT coalesce(string_agg(p.oid::regprocedure::text, ' '), '') FROM pg_proc p WHERE p.pronamespace IN ('cortex'::regnamespace, "
-                        f"'engine_mysql'::regnamespace) AND has_function_privilege('{s}', p.oid, 'EXECUTE')").split())
+                        f"'engine_mysql'::regnamespace, 'workspace'::regnamespace, 'sonar'::regnamespace) AND has_function_privilege('{s}', p.oid, 'EXECUTE')").split())
         want = P.FUNCTIONS.get(s, {"cortex.designs_of(name)"})
         check(fns == want, f"{s}: executes {sorted(fns)}", f"wants {sorted(want)}")
 
@@ -171,14 +181,14 @@ def main():
         for what, sql in (("write the model", f"INSERT INTO cortex.namespaces (design, name, position) VALUES ('{design}', 'x', 9);"),
                           ("make a design", "INSERT INTO cortex.designs (name, engine, engine_version, flavor) VALUES ('qa_x', 'mysql', '8.0', 'mysql');"),
                           ("write engine_mysql", f"DELETE FROM engine_mysql.tables WHERE design = '{design}';")):
-            rc, _, _ = run("cortex_reader", sql, check=False)
+            rc, _, _ = probe("cortex_reader", sql)
             check(rc != 0, f"cortex_reader may not {what}")
-        rc, _, _ = run("engine_mysql_service", f"INSERT INTO cortex.turns (design, branch, kind, author) VALUES ('{design}', '{branch}', 'edit', 'x');", check=False)
+        rc, _, _ = probe("engine_mysql_service", f"INSERT INTO cortex.turns (design, branch, kind, author) VALUES ('{design}', '{branch}', 'edit', 'x');")
         check(rc != 0, "engine_mysql_service may not open a turn: the app does")
-        rc, _, err = run("cortex_service", f"INSERT INTO cortex.namespaces (design, name, position) VALUES ('{design}', 'stray', 9);", check=False)
+        rc, _, err = probe("cortex_service", f"INSERT INTO cortex.namespaces (design, name, position) VALUES ('{design}', 'stray', 9);")
         check(rc != 0 and "outside an operation" in err, "a change outside an operation is refused")
         for role in ("cortex_service", "cortex_agent"):
-            rc, _, _ = run(role, f"DELETE FROM cortex.row_changes WHERE design = '{design}';", check=False)
+            rc, _, _ = probe(role, f"DELETE FROM cortex.row_changes WHERE design = '{design}';")
             check(rc != 0, f"{role} may not rewrite the log")
         tries = [("make a table", "CREATE TABLE cortex.qa_x (id int);"), ("drop a table", "DROP TABLE cortex.namespaces;"),
                  ("change a table", "ALTER TABLE engine_mysql.tables ADD COLUMN x int;"), ("turn the fence off", "ALTER TABLE cortex.objects DISABLE ROW LEVEL SECURITY;"),
@@ -186,7 +196,7 @@ def main():
                  ("plug a plugin in", "SELECT cortex.plug_in('mysql');"), ("read the passwords", "SELECT rolpassword FROM pg_authid;"),
                  ("declare a flavor", "INSERT INTO cortex.engine_flavors (id, engine, flavor, name) VALUES ('mysql/qa', 'mysql', 'qa', 'qa');")]
         for s in SERVICES:
-            took = [w for w, sql in tries if run(s, sql, check=False)[0] == 0]
+            took = [w for w, sql in tries if probe(s, sql)[0] == 0]
             check(not took, f"{s} may do none of {len(tries)} things beyond its rows", f"it may: {', '.join(took)}")
         t3 = app_turn("undo")
         rc, _, err = under_op("cortex_service", t3, f"SELECT cortex.undo('{t2}');")
@@ -196,7 +206,7 @@ def main():
         check(rc == 0 and after == before and left == "0", "the app undoes the plugin's turn: its rows in the cortex and in engine_mysql gone, exactly", err)
 
         print("== 4. the flavors, refused on the installed database")
-        rc, _, err = run("cortex_service", "INSERT INTO cortex.designs (name, engine, engine_version, flavor) VALUES ('qa_aurora84', 'mysql', '8.4', 'aurora');", check=False)
+        rc, _, err = probe("cortex_service", "INSERT INTO cortex.designs (name, engine, engine_version, flavor) VALUES ('qa_aurora84', 'mysql', '8.4', 'aurora');")
         check(rc != 0 and "does not run" in err, "an Aurora design of MySQL 8.4 is refused")
         for flavor, version, what, body, expect in (
                 ("cloudsql", "8.0", "a MyISAM table on Cloud SQL",
@@ -215,7 +225,7 @@ def main():
                    f"INSERT INTO cortex.namespaces (design, name, position) VALUES ('{d}', 'server', 1);"
                    f"INSERT INTO cortex.objects (design, engine, namespace, kind, name, position) SELECT '{d}', 'mysql', id, '{kind}', 't', 1 FROM cortex.namespaces WHERE design = '{d}';"
                    + (body.replace("{d}", d) if body else ""))
-            rc, _, err = run("engine_mysql_service", sql, check=False)
+            rc, _, err = probe("engine_mysql_service", sql)
             check(rc != 0 and expect in err, f"{what} is refused", err)
             run("cortex_service", f"DELETE FROM cortex.designs WHERE id = '{d}';")
 

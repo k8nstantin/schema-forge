@@ -6,9 +6,9 @@ against the README, the product against the spec. Read only.
 
   uuidv7-everywhere      every table's id is uuid, made by DEFAULT uuidv7(); no bigint or serial id anywhere;
                          every reference to a table a design holds is led by an index
-  log-and-current-model  every foreign key is DEFERRABLE INITIALLY DEFERRED
-  database-per-schema    one database, schema_forge; every table of a design (all but cortex.designs, the engines'
-                         declarations and the workspace's tables) has a column design and UNIQUE (design, id), its
+  log-and-current-model  every foreign key between a design's rows is DEFERRABLE INITIALLY DEFERRED
+  database-per-schema    one database, schema_forge; every table of a design (all but cortex.designs, the declarations,
+                         and the workspace's and Sonar's tables) has a column design and UNIQUE (design, id), its
                          primary key the one column id
   database-roles         every namespace has <namespace>_owner (no sign in) and <namespace>_service (signs in)
   owner-namespaces       every namespace, and every table and function in it, is owned by <namespace>_owner
@@ -40,12 +40,11 @@ ROOT = qa.ROOT
 IN, REL = qa.IN, qa.REL
 NAMESPACES = qa.REPO_SCHEMAS
 # uuidv7-everywhere: the engines' declarations, keyed by their names
-DECLARATIONS = ("cortex.engines", "cortex.engine_versions", "cortex.engine_flavors", "cortex.object_kinds", "cortex.plugins")
-# database-per-schema: the tables it names as not a design's (cortex.workspace_*, the knowledge namespace and each
-# engine's k_*_at tables are matched by their names in the query)
-NOT_A_DESIGNS = ("cortex.designs", *DECLARATIONS, "cortex.plugin_tables", "cortex.connection_tests", "cortex.connection_test_steps",
-                 "cortex.connection_test_rights", "cortex.read_scopes", "cortex.read_scope_kinds", "cortex.read_scope_objects",
-                 "engine_mysql.connections")
+DECLARATIONS = ("cortex.engines", "cortex.engine_versions", "cortex.engine_flavors", "cortex.object_kinds", "cortex.plugins",
+                "sonar.capture_kinds", "sonar.settings", "sonar.steps")
+# database-per-schema: the tables it names as not a design's (the workspace and sonar namespaces, the knowledge
+# namespace and each engine's k_*_at tables are matched by their names in the query)
+NOT_A_DESIGNS = ("cortex.designs", *DECLARATIONS, "cortex.plugin_tables", "engine_mysql.connections")
 NOT_DESIGN_SQL = "(" + ", ".join(f"'{t}'" for t in NOT_A_DESIGNS) + ")"
 DECLARATIONS_SQL = "(" + ", ".join(f"'{t}'" for t in DECLARATIONS) + ")"
 
@@ -71,6 +70,7 @@ SELECT k.conrelid::regclass || ' ' || k.conname, CASE WHEN NOT k.condeferrable T
        || ' -> ' || k.confrelid::regclass
 FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace
 WHERE k.contype = 'f' AND {REL} AND NOT (k.condeferrable AND k.condeferred)
+AND n.nspname NOT IN ('workspace', 'sonar')
 AND EXISTS (SELECT 1 FROM pg_attribute d WHERE d.attrelid = k.conrelid AND d.attname = 'design' AND NOT d.attisdropped)
 AND {qa.DESIGN_HELD} ORDER BY 1"""),
     ("database-per-schema", "one database: schema_forge, and no other made by the install", """
@@ -85,8 +85,8 @@ SELECT n.nspname || '.' || c.relname, concat_ws('; ',
   CASE WHEN NOT EXISTS (SELECT 1 FROM pg_constraint p WHERE p.conrelid = c.oid AND p.contype = 'p' AND array_length(p.conkey, 1) = 1
        AND (SELECT attname FROM pg_attribute WHERE attrelid = c.oid AND attnum = p.conkey[1]) = 'id') THEN 'its primary key is not the one column id' END)
 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-WHERE {REL} AND (n.nspname || '.' || c.relname) NOT IN {NOT_DESIGN_SQL} AND c.relname NOT LIKE 'workspace\\_%'
-AND n.nspname <> 'knowledge' AND NOT (n.nspname LIKE 'engine\\_%' AND c.relname ~ '^k_.*_at$')
+WHERE {REL} AND (n.nspname || '.' || c.relname) NOT IN {NOT_DESIGN_SQL}
+AND n.nspname NOT IN ('knowledge', 'workspace', 'sonar') AND NOT (n.nspname LIKE 'engine\\_%' AND c.relname ~ '^k_.*_at$')
 AND (NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attname = 'design' AND NOT a.attisdropped)
   OR NOT EXISTS (SELECT 1 FROM pg_constraint u WHERE u.conrelid = c.oid AND u.contype IN ('u', 'p')
        AND (SELECT array_agg(attname::text ORDER BY attname) FROM pg_attribute WHERE attrelid = c.oid AND attnum = ANY (u.conkey)) = ARRAY['design', 'id'])
@@ -142,7 +142,7 @@ UNION ALL SELECT 'cortex.turns.state', 'no state rejected' WHERE NOT EXISTS (SEL
     ("plugin-writes", "a plugin's namespace is written by its own service account alone", f"""
 SELECT n.nspname || '.' || c.relname, r || ' may ' || p FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 CROSS JOIN unnest(ARRAY{qa.source_loader.services()}::text[]) r CROSS JOIN unnest(ARRAY['INSERT', 'UPDATE', 'DELETE']) p
-WHERE c.relkind IN ('r', 'p') AND n.nspname IN {IN} AND n.nspname <> 'cortex' AND r <> n.nspname || '_service'
+WHERE c.relkind IN ('r', 'p') AND n.nspname IN {IN} AND n.nspname IN (SELECT namespace FROM cortex.plugins WHERE kind <> 'core') AND r <> n.nspname || '_service'
 AND has_table_privilege(r, c.oid, p) ORDER BY 1, 2"""),
     # decisions options-stay-typed and relational: JSONB stays for flavor_options and for a value the server keeps as JSON
     # (MySQL: an account's attributes)
@@ -200,7 +200,8 @@ ELSEWHERE = {
     "usage-apart": "parked (lab/on-ice/usage)",
     "gentle-read": "the reader's behaviour on a server, not the store",
     "read-screen": "the canvas",
-    "read-scope": "the read scope tables: schema QA and decision connection-profiles; the choice itself: the app",
+    "sonar-store": "tools/cortex/sonar_store_proof.py and tools/cortex/least_privilege_proof.py; schema QA checks 24 and 28 and the accepted file",
+    "axon": "the server's name and its code: crates/axon, proved by the app's proofs (tools/app)",
     "knowledge-owner": "the knowledge namespace and its roles: database-roles and owner-namespaces, checked here",
     "knowledge-proven": "how facts are gathered: tools/knowledge proofs",
     "knowledge-builds": "which builds are harvested: tools/knowledge",

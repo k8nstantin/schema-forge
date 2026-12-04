@@ -1,6 +1,6 @@
 # What every element of the locked screens (the full design agreed 2026-12-02, 19 screens; docs/ui_screens.xml) reads,
 # keeps or works out (rule structures-first: the destination mapped onto the source). Each element:
-#   reads    - tables or table.columns it shows, from the cortex, an engine, knowledge or insight
+#   reads    - tables or table.columns it shows, from the cortex, the workspace, Sonar, an engine, knowledge or insight
 #   keeps    - tables the UI writes: its own state
 #   computed - worked out on demand from what it reads, never stored (an impact, a family by name)
 #   client   - kept by the UI alone, in the viewer's browser (a walk's trail): never in the store
@@ -13,31 +13,31 @@ name = "Home"
 elements = [
   { e = "your schemas: name, engine, version, flavour", reads = ["cortex.designs", "cortex.engine_versions", "cortex.engine_flavors"] },
   { e = "a schema's make-up by kind and its object count", reads = ["cortex.objects.kind"], computed = "counted by kind" },
-  { e = "where it came from and what was read", reads = ["cortex.source_reads.connection", "cortex.source_reads.scope", "cortex.workspace_design_connections"] },
+  { e = "where it came from and what was read", reads = ["sonar.captures.connection", "sonar.captures.dump_name", "sonar.capture_items.object_name", "workspace.design_connections"] },
   { e = "a schema's findings, counted, the first named", reads = ["insight.findings", "insight.finding_objects"] },
   { e = "continue your walk: the trail left, when", client = "the viewer's own trail, kept by the UI in its browser storage: navigation, never a change of the design" },
-  { e = "sources with each test as a bar", reads = ["cortex.workspace_connections", "cortex.connection_tests.passed", "cortex.connection_test_steps.outcome"] },
-  { e = "running extracts: step n of m, Watch", reads = ["cortex.source_reads.outcome", "cortex.source_read_steps.state", "cortex.source_read_steps.position"] },
+  { e = "sources with each test as a bar", reads = ["workspace.connections", "workspace.connection_tests.passed", "workspace.connection_test_steps.outcome"] },
+  { e = "running extracts: step n of m, Watch", reads = ["sonar.captures.state", "sonar.capture_items.step", "sonar.capture_items.state", "sonar.steps.position"] },
 ]
 
 [[screens]]
 n = 2
 name = "New from a source"
 elements = [
-  { e = "what to take: everything or a choice of objects", keeps = ["cortex.read_scopes", "cortex.read_scope_objects", "cortex.read_scope_kinds"] },
+  { e = "what to take: everything or a choice of objects", keeps = ["sonar.captures", "sonar.capture_items"], computed = "the capture's plan, listed from the source before anything is read (docs/reading_a_source.xml)" },
   { e = "what each choice pulls in, and why", computed = "from the source's own catalog, read before the extract" },
-  { e = "what to learn: definitions always; size, activity, keep a snapshot", keeps = ["cortex.read_scopes.layers"] },
-  { e = "the version detected, a right missing", reads = ["cortex.connection_tests.source_version", "cortex.connection_test_steps.said"] },
+  { e = "what to learn: definitions always; size, activity, keep a snapshot", reads = ["sonar.capture_kinds"], keeps = ["sonar.captures.kind"] },
+  { e = "the version detected, a right missing", reads = ["workspace.connection_tests.source_version", "workspace.connection_test_steps.said"] },
 ]
 
 [[screens]]
 n = 3
 name = "Extracting"
 elements = [
-  { e = "the gear train, one gear per step, the lit one", reads = ["cortex.source_read_steps.state", "cortex.source_read_steps.name"] },
-  { e = "the terminal typing every statement sent, the check after each", reads = ["cortex.source_read_statements"] },
-  { e = "the failing statement with the server's own error in red, gears broken by how bad", reads = ["cortex.source_read_statements.errno", "cortex.source_read_statements.message", "cortex.source_reads.error"] },
-  { e = "connections, the time limit, step n of m, the counts", reads = ["cortex.source_reads.connections", "cortex.source_read_counts"] },
+  { e = "the gear train, one gear per step, the lit one", reads = ["sonar.steps.short", "sonar.steps.name", "sonar.capture_items.state"] },
+  { e = "the terminal typing every statement sent, the check after each", reads = ["sonar.capture_items.statement", "sonar.capture_items.rows_returned", "sonar.population_items.statement", "sonar.population_checks.result"] },
+  { e = "the failing statement with the server's own error in red, gears broken by how bad", reads = ["sonar.capture_items.errno", "sonar.capture_items.message", "sonar.captures.why"] },
+  { e = "connections, the time limit, step n of m, the counts", reads = ["sonar.workspace_settings", "sonar.settings", "sonar.capture_items.step", "sonar.populations.expected", "sonar.populations.verified"] },
 ]
 
 [[screens]]
@@ -45,9 +45,9 @@ n = 4
 name = "Overview"
 elements = [
   { e = "what the definitions show: each finding, with its evidence", reads = ["insight.findings", "insight.finding_objects"] },
-  { e = "size against activity, a scatter", reads = ["cortex.object_sizes", "cortex.object_activity"] },
+  { e = "size against activity, a scatter", reads = ["sonar.object_sizes", "sonar.object_activity"] },
   { e = "make-up and families", reads = ["cortex.objects.kind", "cortex.objects.name"], computed = "families by name prefix" },
-  { e = "indexes not read since start", reads = ["cortex.index_activity"] },
+  { e = "indexes not read since start", reads = ["sonar.index_activity"] },
 ]
 
 [[screens]]
@@ -56,7 +56,7 @@ name = "Map"
 elements = [
   { e = "what starts it, what runs, what is kept: columns, families inside", reads = ["cortex.objects"], computed = "role by kind, families by name prefix" },
   { e = "every line read from a body: reads, writes, calls", reads = ["insight.links.verb", "insight.links.source", "insight.links.target"] },
-  { e = "the lens: structure, activity, size", reads = ["cortex.object_activity", "cortex.object_sizes"] },
+  { e = "the lens: structure, activity, size", reads = ["sonar.object_activity", "sonar.object_sizes"] },
   { e = "a family drawn by your categories (Group by: Yours)", reads = ["ui.categories", "ui.category_members"] },
 ]
 
@@ -87,7 +87,7 @@ elements = [
   { e = "its day as a run clock: the event that runs it, every run", reads = ["engine_mysql.events.interval_value", "engine_mysql.events.interval_field", "engine_mysql.events.starts", "engine_mysql.events.status"] },
   { e = "its body as a flow: each statement, the index it can or cannot use, its branches", reads = ["insight.routine_steps"] },
   { e = "at most a day, from the code", computed = "rows a run from its steps times runs a day from its event" },
-  { e = "its statements by cost", reads = ["cortex.statement_digests"] },
+  { e = "its statements by cost", reads = ["sonar.statement_digests"] },
 ]
 
 [[screens]]
@@ -118,10 +118,10 @@ elements = [
 n = 12
 name = "A source"
 elements = [
-  { e = "each source: version, TLS, its tests as bars, what uses it", reads = ["cortex.workspace_connections", "engine_mysql.connections.tls", "cortex.connection_tests", "cortex.workspace_design_connections"] },
-  { e = "the five steps of a test, each with what it said", reads = ["cortex.connection_test_steps.step", "cortex.connection_test_steps.said"] },
+  { e = "each source: version, TLS, its tests as bars, what uses it", reads = ["workspace.connections", "engine_mysql.connections.tls", "workspace.connection_tests", "workspace.design_connections"] },
+  { e = "the five steps of a test, each with what it said", reads = ["workspace.connection_test_steps.step", "workspace.connection_test_steps.said"] },
   { e = "a warning with its fix, whole (GRANT SHOW VIEW ...)", computed = "from the rights step and the account's grants" },
-  { e = "the account's grants, read at the last test", reads = ["cortex.connection_test_rights"] },
+  { e = "the account's grants, read at the last test", reads = ["workspace.connection_test_rights"] },
 ]
 
 [[screens]]
@@ -137,8 +137,8 @@ elements = [
 n = 14
 name = "A layer not pulled"
 elements = [
-  { e = "which layers a schema's extract pulled", reads = ["cortex.read_scopes.layers"] },
-  { e = "rows over time, from two snapshots", reads = ["cortex.object_sizes"] },
+  { e = "which layers a schema's extract pulled", reads = ["sonar.captures.kind", "sonar.populations.design"] },
+  { e = "rows over time, from two snapshots", reads = ["sonar.object_sizes"] },
 ]
 
 [[screens]]
@@ -161,8 +161,8 @@ elements = [
 n = 17
 name = "Super mode"
 elements = [
-  { e = "live on: the connection the schema was opened from, its account", reads = ["cortex.workspace_design_connections", "engine_mysql.connections.user_name"] },
-  { e = "its account's grants", reads = ["cortex.connection_test_rights"] },
+  { e = "live on: the connection the schema was opened from, its account", reads = ["workspace.design_connections", "engine_mysql.connections.user_name"] },
+  { e = "its account's grants", reads = ["workspace.connection_test_rights"] },
   { e = "version facts for this server or a planned one: proven or documented", reads = ["knowledge.builds", "engine_mysql.k_syntax_at", "engine_mysql.k_variables_at"] },
   { e = "the change, alter in place or drop and recreate, its cost", computed = "from the design and the version's facts" },
   { e = "the current definition kept before anything runs; the run log", keeps = ["cortex.live_changes.before", "cortex.live_change_statements"] },

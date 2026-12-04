@@ -8,8 +8,8 @@
     <list>
       <item><b>Whatever every engine has is the cortex's, in neutral words:</b> an instance's settings
         (cortex.instance_settings: runtime, persist, persist_only, config_file, command_line; MySQL's SET GLOBAL and
-        SET PERSIST, PostgreSQL's ALTER SYSTEM), an extract's size and activity layers (cortex.object_sizes,
-        object_activity, index_activity, statement_digests: MySQL's information_schema and performance_schema,
+        SET PERSIST, PostgreSQL's ALTER SYSTEM), and Sonar's, likewise engine-neutral, a statistics capture's size and
+        activity measures (sonar.object_sizes, object_activity, index_activity, statement_digests: MySQL's information_schema and performance_schema,
         PostgreSQL's pg_class sizes, pg_stat_user_tables and pg_stat_statements), the statements an extract sends, an
         account's rights, a change applied live (owner, not MySQL's definer).</item>
       <item><b>What only one engine has is its own namespace's:</b> engine_mysql's plugins, histograms and replication;
