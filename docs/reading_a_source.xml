@@ -72,8 +72,7 @@
       <row><cell>cortex.workspace_capture_rows</cell><cell>one row the server answered to an item</cell></row>
     </table>
     <note>Being redrawn (the owner, 2026-12-04): Sonar is an extract, transform and load; a capture's rows can grow very large (every object, its metadata, later the statistics), so each read is to be kept in a table of its own, to be preserved and compared, with one table over them all. The builder's proposal: cortex.workspace_capture_rows (and the statistics' rows) partitioned by capture, a partition a capture, made and dropped only by functions in the source; the definitions below are the version before that change, not yet proven.</note>
-    <p>Each is written below as its file in schema/cortex/tables/ would hold it:</p>
-    <p> made as cortex_owner, every key and check named as PostgreSQL names its own, a comment on every column, an index for each foreign key, row security, its grants, and the rows the install writes. These are workspace tables, not a design's: they carry no design column (decision database-per-schema names the workspace's tables among those without one, and gains these); a capture names the design populated from it.</p>
+    <p>Each is written below as its file in schema/cortex/tables/ would hold it: made as cortex_owner, every key and check named as PostgreSQL names its own, a comment on every column, an index for each foreign key, row security, its grants, and the rows the install writes. These are workspace tables, not a design's: they carry no design column (decision database-per-schema names the workspace's tables among those without one, and gains these); a capture names the design populated from it.</p>
     <part title="cortex.workspaces">
       <code><![CDATA[SET ROLE cortex_owner;
 
