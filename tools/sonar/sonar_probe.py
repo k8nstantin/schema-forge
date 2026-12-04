@@ -707,8 +707,10 @@ def populate(store, workspace, cap, oracle_server, label):
             upd.append(f"UPDATE sonar.population_items SET written = '{json.dumps({step: w})}', difference = '{json.dumps({step: w - e})}', state = 'failed', tries = 1, done_at = now() "
                        f"WHERE population = '{pop}' AND step = '{step}';")
     ok = written == expected
-    upd.append(f"UPDATE sonar.populations SET turn = '{turn}', state = '{'populated' if ok else 'failed'}', "
-               + (f"verified = '{json.dumps(written)}'" if ok else "why = 'a step wrote other than expected'") + f", ended_at = now() WHERE id = '{pop}';")
+    # the store's order: populating, then verifying (every object against the source), then populated: written alone
+    # is not populated; phase 3 makes it so, or failed
+    upd.append(f"UPDATE sonar.populations SET turn = '{turn}', " + ("state = 'verifying'" if ok else
+               "state = 'failed', why = 'a step wrote other than expected', ended_at = now()") + f" WHERE id = '{pop}';")
     store.sql("BEGIN; SET ROLE sonar_service;\n" + "\n".join(upd) + "\nCOMMIT;")
     # the history the import turn wrote: every row it inserted is a row change of its operation (cortex.log_row)
     logged = store.value(f"SELECT count(*) || ' rows, ' || pg_size_pretty(coalesce(sum(pg_column_size(r.after)), 0)) || ' of after-images' "
@@ -721,7 +723,7 @@ def populate(store, workspace, cap, oracle_server, label):
         say(f"    {'pass' if written[step] == expected[step] else 'FAIL'}  {step:<12} expected {expected[step]:>7}, written {written[step]:>7} "
             f"({table}, {took.get(step, 0):.2f} s)")
     state = store.value(f"SELECT state FROM sonar.populations WHERE id = '{pop}'")
-    say(f"    {'pass' if state == 'populated' else 'FAIL'}  the populate {state}: every item's written equal to its expected, the store holding it so")
+    say(f"    {'pass' if state == 'verifying' else 'FAIL'}  the populate written, now {state}: every item's written equal to its expected, the store holding it so")
     # field by field, against the proven reader of the same server
     oracle = drop_outside_keys(mysql_model(oracle_server))
     diff = differences(oracle, cortex_model(store, d), limit=10)
@@ -730,9 +732,140 @@ def populate(store, workspace, cap, oracle_server, label):
     for line in diff:
         say(f"      differs: {line if not MASK['on'] else line.split(':', 1)[1] if ':' in line else 'an object'}")
     bad = [f"populate {step}: expected {expected[step]}, written {written[step]}" for step in expected if written[step] != expected[step]]
-    bad += [] if state == "populated" else [f"the populate is {state}"]
+    bad += [] if state == "verifying" else [f"the populate is {state}"]
     bad += [f"the design differs from the proven reader in {len(diff)}+ places"] if diff else []
-    return bad, d
+    return bad, d, pop
+
+
+def source_shape(src, ns, name, objects):
+    """One object as the source holds it now, asked again on its own (three statements), in the model's shape: its
+    columns, its keys (a foreign key to a table outside the source's list left out, as populate leaves it), its
+    indexes; each list in name order, byte for byte. Returns (shape, the statements sent)."""
+    w = f"TABLE_SCHEMA = {q(ns)} AND TABLE_NAME = {q(name)}"
+    sql_c = (f"SELECT ORDINAL_POSITION, COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT, GENERATION_EXPRESSION, EXTRA, COLLATION_NAME, COLUMN_COMMENT "
+             f"FROM information_schema.COLUMNS WHERE {w} ORDER BY ORDINAL_POSITION")
+    sql_k = (f"SELECT tc.CONSTRAINT_NAME, tc.CONSTRAINT_TYPE, k.COLUMN_NAME, k.ORDINAL_POSITION, k.REFERENCED_TABLE_SCHEMA, k.REFERENCED_TABLE_NAME, "
+             f"k.REFERENCED_COLUMN_NAME, rc.UPDATE_RULE, rc.DELETE_RULE FROM information_schema.TABLE_CONSTRAINTS tc "
+             f"JOIN information_schema.KEY_COLUMN_USAGE k ON k.CONSTRAINT_SCHEMA = tc.CONSTRAINT_SCHEMA AND k.CONSTRAINT_NAME = tc.CONSTRAINT_NAME AND k.TABLE_NAME = tc.TABLE_NAME "
+             f"LEFT JOIN information_schema.REFERENTIAL_CONSTRAINTS rc ON rc.CONSTRAINT_SCHEMA = tc.CONSTRAINT_SCHEMA AND rc.CONSTRAINT_NAME = tc.CONSTRAINT_NAME AND rc.TABLE_NAME = tc.TABLE_NAME "
+             f"WHERE tc.TABLE_SCHEMA = {q(ns)} AND tc.TABLE_NAME = {q(name)} AND tc.CONSTRAINT_TYPE IN ('PRIMARY KEY', 'UNIQUE', 'FOREIGN KEY') ORDER BY tc.CONSTRAINT_NAME, k.ORDINAL_POSITION")
+    sql_i = (f"SELECT INDEX_NAME, NON_UNIQUE, INDEX_TYPE, SEQ_IN_INDEX, COLUMN_NAME, COLLATION FROM information_schema.STATISTICS WHERE {w} "
+             f"ORDER BY INDEX_NAME, SEQ_IN_INDEX")
+    cols, keys, idx = (src.run(s)[0] or [] for s in (sql_c, sql_k, sql_i))
+    rule = {"NO ACTION": "no_action", "RESTRICT": "restrict", "CASCADE": "cascade", "SET NULL": "set_null", "SET DEFAULT": "set_default"}
+    columns = []
+    for r in cols:
+        gen = r["GENERATION_EXPRESSION"] or None
+        columns.append([int(r["ORDINAL_POSITION"]), r["COLUMN_NAME"], r["COLUMN_TYPE"], r["IS_NULLABLE"] == "YES", r["COLUMN_DEFAULT"], gen,
+                        ("STORED GENERATED" in (r["EXTRA"] or "")) if gen else None, r["COLLATION_NAME"], r["COLUMN_COMMENT"] or None])
+    k_by = {}
+    for r in keys:
+        k = k_by.setdefault(r["CONSTRAINT_NAME"], {"type": r["CONSTRAINT_TYPE"], "cols": [], "to": None, "to_cols": [], "del": rule.get(r["DELETE_RULE"]),
+                                                   "upd": rule.get(r["UPDATE_RULE"])})
+        k["cols"].append(r["COLUMN_NAME"])
+        if r["REFERENCED_TABLE_NAME"]:
+            k["to"] = [r["REFERENCED_TABLE_SCHEMA"], r["REFERENCED_TABLE_NAME"]]
+            k["to_cols"].append(r["REFERENCED_COLUMN_NAME"])
+    kind = {"PRIMARY KEY": "primary", "UNIQUE": "unique", "FOREIGN KEY": "foreign"}
+    shaped_keys = [[n, kind[k["type"]], k["cols"], k["to"], k["to_cols"] or None, k["del"], k["upd"]] for n, k in k_by.items()
+                   if k["type"] != "FOREIGN KEY" or tuple(k["to"] or ()) in objects]
+    i_by = {}
+    for r in idx:
+        i = i_by.setdefault(r["INDEX_NAME"], {"unique": r["NON_UNIQUE"] == "0", "method": r["INDEX_TYPE"], "parts": []})
+        i["parts"].append([r["COLUMN_NAME"], (r["COLLATION"] or "") == "D"])
+    shaped_idx = [[n, i["unique"], i["method"], i["parts"]] for n, i in i_by.items()]
+    byte = lambda x: x[0].encode()  # noqa: E731  the store's order: name, byte for byte (COLLATE "C")
+    return {"columns": columns, "keys": sorted(shaped_keys, key=byte), "indexes": sorted(shaped_idx, key=byte)}, f"{sql_c};\n{sql_k};\n{sql_i}"
+
+
+def store_shapes(store, d):
+    """Every object of the design, as the store holds it, in the same shape as source_shape: {(ns, name): shape}."""
+    rows = json.loads(store.value(f"""SELECT json_build_object(
+      'objects', (SELECT json_agg(json_build_array(n.name, o.name, o.kind)) FROM cortex.objects o JOIN cortex.namespaces n ON n.id = o.namespace WHERE o.design = '{d}'),
+      'columns', (SELECT json_agg(json_build_array(n.name, o.name, json_build_array(c.position, c.name, c.type, c.nullable, c.default_value, c.generated_expression,
+                      c.generated_stored, c."collation", c.comment)) ORDER BY n.name, o.name, c.position)
+                  FROM cortex.columns c JOIN cortex.objects o ON o.id = c.object JOIN cortex.namespaces n ON n.id = o.namespace WHERE c.design = '{d}'),
+      'keys', (SELECT json_agg(json_build_array(n.name, o.name, json_build_array(k.name, k.kind,
+                      (SELECT json_agg(c.name ORDER BY cc.position) FROM cortex.constraint_columns cc JOIN cortex.columns c ON c.id = cc."column" WHERE cc."constraint" = k.id),
+                      CASE WHEN k.to_object IS NOT NULL THEN json_build_array(tn.name, t.name) END,
+                      (SELECT json_agg(c.name ORDER BY cc.position) FROM cortex.constraint_columns cc JOIN cortex.columns c ON c.id = cc.to_column WHERE cc."constraint" = k.id),
+                      k.on_delete, k.on_update)) ORDER BY n.name, o.name, k.name COLLATE "C")
+               FROM cortex.constraints k JOIN cortex.objects o ON o.id = k.object JOIN cortex.namespaces n ON n.id = o.namespace
+               LEFT JOIN cortex.objects t ON t.id = k.to_object LEFT JOIN cortex.namespaces tn ON tn.id = t.namespace WHERE k.design = '{d}'),
+      'indexes', (SELECT json_agg(json_build_array(n.name, o.name, json_build_array(i.name, i."unique", i.method,
+                      (SELECT json_agg(json_build_array(c.name, p.descending) ORDER BY p.position) FROM cortex.index_parts p LEFT JOIN cortex.columns c ON c.id = p."column" WHERE p."index" = i.id)))
+                      ORDER BY n.name, o.name, i.name COLLATE "C")
+               FROM cortex.indexes i JOIN cortex.objects o ON o.id = i.object JOIN cortex.namespaces n ON n.id = o.namespace WHERE i.design = '{d}'))"""))
+    out = {(ns, name): {"columns": [], "keys": [], "indexes": [], "kind": kind} for ns, name, kind in rows["objects"] or []}
+    for part in ("columns", "keys", "indexes"):
+        for ns, name, item in rows[part] or []:
+            out[(ns, name)][part].append(item)
+    for shape in out.values():
+        for k in shape["keys"]:
+            if k[1] != "foreign":
+                k[4] = None
+    return out
+
+
+def verify(store, cap, pop, d, src, label):
+    """Phase 3: every object asked of the original source again, on its own, and compared whole with what populate
+    wrote: match, differs, missing (the source's, not the store's) or extra (the store's, not the source's), each kept
+    in sonar.population_checks with the statements sent; the populate made populated only when every object matches.
+    And what was captured but is not in the model yet, counted by kind, so nothing is missing in silence."""
+    sys_in = ", ".join(map(q, SYSTEM))
+    now = src.run(f"SELECT TABLE_SCHEMA AS s, TABLE_NAME AS n, IF(TABLE_TYPE = 'VIEW', 'view', 'table') AS k FROM information_schema.TABLES "
+                  f"WHERE TABLE_SCHEMA NOT IN ({sys_in}) ORDER BY TABLE_SCHEMA, TABLE_NAME")[0]
+    source_objects = {(r["s"], r["n"]): r["k"] for r in now}
+    stored = store_shapes(store, d)
+    t0 = time.monotonic()
+    with concurrent.futures.ThreadPoolExecutor(SESSIONS) as pool:
+        shapes = dict(zip(source_objects, pool.map(lambda key: source_shape(src, key[0], key[1], source_objects), source_objects)))
+    t1 = time.monotonic()
+    results, rows = {}, []
+    for pos, key in enumerate(sorted(set(source_objects) | set(stored)), 1):
+        ns, name = key
+        kind = source_objects.get(key) or stored[key]["kind"]
+        s = shapes[key][0] if key in shapes else None
+        st = {p: stored[key][p] for p in ("columns", "keys", "indexes")} if key in stored else None
+        if s is not None and st is not None:
+            result = "match" if s == st else "differs"
+            diff = None if result == "match" else {p: {"source": s[p], "store": st[p]} for p in s if s[p] != st[p]}
+        else:
+            result, diff = ("missing" if s is not None else "extra"), None
+        results[result] = results.get(result, 0) + 1
+        rows.append(f"('{cap}', '{pop}', {pos}, {pq(ns)}, '{kind}', {pq(name)}, {pq(shapes[key][1]) if key in shapes else 'NULL'}, "
+                    f"{pq(json.dumps(s)) + '::jsonb' if s is not None else 'NULL'}, {pq(json.dumps(st)) + '::jsonb' if st is not None else 'NULL'}, "
+                    f"'{result}', {pq(json.dumps(diff)) + '::jsonb' if diff else 'NULL'}, now())")
+    parts = ["BEGIN; SET ROLE sonar_service;"]
+    for i in range(0, len(rows), 500):
+        parts.append("INSERT INTO sonar.population_checks (capture, population, position, namespace, kind, object_name, statement, source, store, result, "
+                     "difference, checked_at) VALUES\n" + ",\n".join(rows[i:i + 500]) + ";")
+    every = len(rows) == results.get("match", 0)
+    expected = store.value(f"SELECT expected FROM sonar.populations WHERE id = '{pop}'")
+    parts.append(f"UPDATE sonar.populations SET " + (f"state = 'populated', verified = '{expected}'" if every else
+                 "state = 'failed', why = 'an object differs from the source, or is missing or extra'") + f", ended_at = now() WHERE id = '{pop}'; COMMIT;")
+    store.sql("\n".join(parts))
+    state = store.value(f"SELECT state FROM sonar.populations WHERE id = '{pop}'")
+    say(f"  verify {label}: {len(source_objects)} objects asked of the source again, one by one, {3 * len(source_objects)} statements on {SESSIONS} sessions in "
+        f"{t1 - t0:.1f} s; " + ", ".join(f"{n} {r}" for r, n in sorted(results.items())))
+    say(f"    {'pass' if every else 'FAIL'}  every object of the source matches the store whole (its columns, keys and indexes), none missing, none extra; "
+        f"the populate {state}")
+    for (ns, name), (s, _) in list(shapes.items()):
+        if (ns, name) in stored and s != {p: stored[(ns, name)][p] for p in ("columns", "keys", "indexes")}:
+            part = next(p for p in s if s[p] != stored[(ns, name)][p])
+            say(f"      differs: {nm(ns)}.{nm(name, 'an object')} {part}")
+            break
+    # what was captured and is not in the model yet: nothing missing in silence
+    later = {}
+    for kind, sql in (("procedures and functions", f"SELECT COUNT(*) AS n FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA NOT IN ({sys_in})"),
+                      ("triggers", f"SELECT COUNT(*) AS n FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA NOT IN ({sys_in})"),
+                      ("events", f"SELECT COUNT(*) AS n FROM information_schema.EVENTS WHERE EVENT_SCHEMA NOT IN ({sys_in})"),
+                      ("views' definitions", f"SELECT COUNT(*) AS n FROM information_schema.VIEWS WHERE TABLE_SCHEMA NOT IN ({sys_in})"),
+                      ("check constraints", f"SELECT COUNT(*) AS n FROM information_schema.TABLE_CONSTRAINTS WHERE CONSTRAINT_TYPE = 'CHECK' AND TABLE_SCHEMA NOT IN ({sys_in})")):
+        rows_, _, err = src.run(sql)
+        later[kind] = int(rows_[0]["n"]) if rows_ else f"not on this version ({err[0] if err else '?'})"
+    say("    note  captured, not in the model yet (populate's next steps): " + ", ".join(f"{n} {k}" for k, n in later.items()))
+    return [] if every else [f"verify: " + ", ".join(f"{n} {r}" for r, n in sorted(results.items()) if r != "match")]
 
 
 def main():
@@ -769,8 +902,10 @@ def main():
                         bad += [f"{label} on {version}, from {how}: {f}" for f in findings]
                         if how == "dump":
                             # phase 2: the dump's capture populated, and compared with the proven reader of this server
-                            findings, _ = populate(store, workspace, cap, my, label)
+                            findings, d, pop = populate(store, workspace, cap, my, label)
                             bad += [f"{label} on {version}, populate: {f}" for f in findings]
+                            # phase 3: the design verified against the original source, object by object
+                            bad += [f"{label} on {version}, {f}" for f in verify(store, cap, pop, d, root, label)]
                         if how != "connection":
                             continue
                         dbs = [r["SCHEMA_NAME"] for r in root.run("SELECT SCHEMA_NAME FROM information_schema.SCHEMATA")[0] if r["SCHEMA_NAME"] not in SYSTEM]
@@ -804,7 +939,7 @@ def main():
         if "--keep" in ARGS:
             say(f"  kept: the store container {store.name}")
             input("  press Enter to drop it ")
-    say(f"{'pass' if not bad else 'FAIL'}  sonar probe, phases 1 and 2 (capture, populate): {len(bad)} findings")
+    say(f"{'pass' if not bad else 'FAIL'}  sonar probe, phases 1 to 3 (capture, populate, verify): {len(bad)} findings")
     return 1 if bad else 0
 
 
