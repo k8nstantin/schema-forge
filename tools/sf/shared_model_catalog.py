@@ -30,8 +30,12 @@ def mysql_model(server):
         objs[(t["ns"], t["kind"], t["name"])] = {"columns": [], "constraints": [], "indexes": []}
     kinds = {(ns, n): k for ns, k, n in objs}
     for c in sorted(server.json(f"""SELECT JSON_ARRAYAGG(JSON_OBJECT('ns', TABLE_SCHEMA, 't', TABLE_NAME, 'pos', ORDINAL_POSITION, 'name', COLUMN_NAME,
-                    'type', CAST(COLUMN_TYPE AS CHAR), 'nullable', IS_NULLABLE = 'YES', 'default', COLUMN_DEFAULT, 'gen', NULLIF(GENERATION_EXPRESSION, ''),
-                    'stored', EXTRA LIKE '%STORED GENERATED%', 'collation', COLLATION_NAME, 'comment', NULLIF(COLUMN_COMMENT, '')))
+                    'type', CAST(COLUMN_TYPE AS CHAR), 'nullable', IS_NULLABLE = 'YES', 'default', COLUMN_DEFAULT,
+                    'gen', CASE WHEN GENERATION_EXPRESSION = '' THEN NULL ELSE GENERATION_EXPRESSION END,
+                    'stored', EXTRA LIKE '%STORED GENERATED%', 'collation', COLLATION_NAME,
+                    -- not NULLIF: MySQL 5.7 gives NULLIF(COLUMN_COMMENT, '') inside JSON_OBJECT as false, not the comment
+                    -- (found by tools/sonar/sonar_probe.py, 2026-12-04); a CASE keeps the value's own type on every version
+                    'comment', CASE WHEN COLUMN_COMMENT = '' THEN NULL ELSE COLUMN_COMMENT END))
                     FROM information_schema.COLUMNS WHERE TABLE_SCHEMA NOT IN {MYSQL_SYSTEM}"""), key=lambda c: (c["ns"], c["t"], c["pos"])):
         objs[(c["ns"], kinds[(c["ns"], c["t"])], c["t"])]["columns"].append(
             [c["pos"], c["name"], c["type"], bool(c["nullable"]), c["default"], c["gen"], bool(c["stored"]) if c["gen"] else None, c["collation"], c["comment"]])

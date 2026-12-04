@@ -589,6 +589,143 @@ def missing(src, store, cap):
     return []
 
 
+# phase 2, populate: each step a set-based statement from the capture's JSONB rows into the store's shared model, as
+# engine_mysql's populate functions will be (sonar.steps.function); written as cortex_service in one import turn. The
+# rows of a catalog table of the capture, as a relation: rows(source) below
+ROWS = ("(SELECT r.namespace AS ns, r.object_name AS obj, r.row FROM sonar.capture_rows r JOIN sonar.capture_items i ON i.id = r.item "
+        "WHERE r.capture = '{cap}' AND i.source = '{source}')")
+RULE = ("CASE {x} WHEN 'NO ACTION' THEN 'no_action' WHEN 'RESTRICT' THEN 'restrict' WHEN 'CASCADE' THEN 'cascade' "
+        "WHEN 'SET NULL' THEN 'set_null' WHEN 'SET DEFAULT' THEN 'set_default' END")
+
+
+def populate_steps(cap, d):
+    """[(step, the model table it writes, its statement)], in the order each needs the one before."""
+    rows = lambda source: ROWS.format(cap=cap, source=source)  # noqa: E731
+    tables, columns, stats = rows("information_schema.TABLES"), rows("information_schema.COLUMNS"), rows("information_schema.STATISTICS")
+    tc, kcu, rc = rows("information_schema.TABLE_CONSTRAINTS"), rows("information_schema.KEY_COLUMN_USAGE"), rows("information_schema.REFERENTIAL_CONSTRAINTS")
+    obj = (f"JOIN cortex.namespaces n ON n.design = '{d}' AND n.name = x.ns JOIN cortex.objects o ON o.design = '{d}' AND o.namespace = n.id AND o.name = {{name}}")
+    # a key kept: a primary or unique key, or a foreign key to a table the capture holds (one outside it is not in the model)
+    kept = (f"SELECT t.ns, t.row->>'TABLE_NAME' AS tab, t.row->>'CONSTRAINT_NAME' AS name, t.row->>'CONSTRAINT_TYPE' AS type, "
+            f"f.row->>'UNIQUE_CONSTRAINT_SCHEMA' AS to_ns, f.row->>'REFERENCED_TABLE_NAME' AS to_tab, f.row->>'UPDATE_RULE' AS upd, f.row->>'DELETE_RULE' AS del "
+            f"FROM {tc} t LEFT JOIN {rc} f ON f.ns = t.ns AND f.row->>'CONSTRAINT_NAME' = t.row->>'CONSTRAINT_NAME' AND f.row->>'TABLE_NAME' = t.row->>'TABLE_NAME' "
+            f"WHERE t.row->>'CONSTRAINT_TYPE' IN ('PRIMARY KEY', 'UNIQUE', 'FOREIGN KEY') AND (t.row->>'CONSTRAINT_TYPE' <> 'FOREIGN KEY' OR EXISTS "
+            f"(SELECT 1 FROM {tables} z WHERE z.ns = f.row->>'UNIQUE_CONSTRAINT_SCHEMA' AND z.row->>'TABLE_NAME' = f.row->>'REFERENCED_TABLE_NAME'))")
+    return [
+        ("databases", "cortex.namespaces",
+         f"INSERT INTO cortex.namespaces (design, name, position) SELECT '{d}', ns, row_number() OVER (ORDER BY ns COLLATE \"C\") "
+         f"FROM (SELECT DISTINCT ns FROM {tables} t) s;"),
+        ("objects", "cortex.objects",
+         f"INSERT INTO cortex.objects (design, engine, namespace, kind, name, position) SELECT '{d}', 'mysql', n.id, k.kind, k.name, "
+         f"row_number() OVER (PARTITION BY n.id ORDER BY k.kind, k.name COLLATE \"C\") FROM (SELECT t.ns, t.row->>'TABLE_NAME' AS name, "
+         f"CASE WHEN t.row->>'TABLE_TYPE' = 'VIEW' THEN 'view' ELSE 'table' END AS kind FROM {tables} t) k "
+         f"JOIN cortex.namespaces n ON n.design = '{d}' AND n.name = k.ns;"),
+        ("columns", "cortex.columns",
+         f"INSERT INTO cortex.columns (design, object, position, name, type, nullable, default_value, generated_expression, generated_stored, \"collation\", comment) "
+         f"SELECT '{d}', o.id, (x.row->>'ORDINAL_POSITION')::int, x.row->>'COLUMN_NAME', x.row->>'COLUMN_TYPE', x.row->>'IS_NULLABLE' = 'YES', "
+         f"x.row->>'COLUMN_DEFAULT', NULLIF(x.row->>'GENERATION_EXPRESSION', ''), "
+         f"CASE WHEN NULLIF(x.row->>'GENERATION_EXPRESSION', '') IS NOT NULL THEN x.row->>'EXTRA' LIKE '%STORED GENERATED%' END, "
+         f"x.row->>'COLLATION_NAME', NULLIF(x.row->>'COLUMN_COMMENT', '') FROM {columns} x " + obj.format(name="x.row->>'TABLE_NAME'") + ";"),
+        ("keys", "cortex.constraints",
+         f"INSERT INTO cortex.constraints (design, object, position, name, kind, to_object, on_delete, on_update) "
+         f"SELECT '{d}', o.id, row_number() OVER (PARTITION BY o.id ORDER BY x.name COLLATE \"C\"), x.name, "
+         f"CASE x.type WHEN 'PRIMARY KEY' THEN 'primary' WHEN 'UNIQUE' THEN 'unique' ELSE 'foreign' END, t.id, "
+         f"{RULE.format(x='x.del')}, {RULE.format(x='x.upd')} FROM ({kept}) x " + obj.format(name="x.tab") +
+         f" LEFT JOIN cortex.namespaces tn ON tn.design = '{d}' AND tn.name = x.to_ns LEFT JOIN cortex.objects t ON t.design = '{d}' AND t.namespace = tn.id AND t.name = x.to_tab;"),
+        ("key_columns", "cortex.constraint_columns",
+         f"INSERT INTO cortex.constraint_columns (design, \"constraint\", position, \"column\", to_column) "
+         f"SELECT '{d}', k.id, (x.row->>'ORDINAL_POSITION')::int, c.id, tc_.id FROM {kcu} x " + obj.format(name="x.row->>'TABLE_NAME'") +
+         f" JOIN cortex.constraints k ON k.object = o.id AND k.name = x.row->>'CONSTRAINT_NAME' JOIN cortex.columns c ON c.object = o.id AND c.name = x.row->>'COLUMN_NAME' "
+         f"LEFT JOIN cortex.columns tc_ ON tc_.object = k.to_object AND tc_.name = x.row->>'REFERENCED_COLUMN_NAME';"),
+        ("indexes", "cortex.indexes",
+         f"INSERT INTO cortex.indexes (design, object, position, name, \"unique\", method) "
+         f"SELECT '{d}', o.id, row_number() OVER (PARTITION BY o.id ORDER BY x.name COLLATE \"C\"), x.name, x.uniq, x.method FROM "
+         f"(SELECT DISTINCT ns, row->>'TABLE_NAME' AS tab, row->>'INDEX_NAME' AS name, row->>'NON_UNIQUE' = '0' AS uniq, row->>'INDEX_TYPE' AS method FROM {stats} s) x "
+         + obj.format(name="x.tab") + ";"),
+        ("index_parts", "cortex.index_parts",
+         f"INSERT INTO cortex.index_parts (design, \"index\", position, \"column\", expression, descending) "
+         f"SELECT '{d}', i.id, (x.row->>'SEQ_IN_INDEX')::int, c.id, CASE WHEN x.row->>'COLUMN_NAME' IS NULL THEN '(expression)' END, "
+         f"coalesce(x.row->>'COLLATION', '') = 'D' FROM {stats} x " + obj.format(name="x.row->>'TABLE_NAME'") +
+         f" JOIN cortex.indexes i ON i.object = o.id AND i.name = x.row->>'INDEX_NAME' LEFT JOIN cortex.columns c ON c.object = o.id AND c.name = x.row->>'COLUMN_NAME';"),
+    ]
+
+
+def expected_counts(store, cap):
+    """What populate is to write, step by step, counted from the capture's rows alone, before anything is written."""
+    rows = lambda source: ROWS.format(cap=cap, source=source)  # noqa: E731
+    steps = populate_steps(cap, "00000000-0000-7000-8000-000000000000")
+    kept = steps[3][2].split(" FROM (", 1)[1].rsplit(") x ", 1)[0]
+    q_ = {"databases": f"SELECT count(DISTINCT ns) FROM {rows('information_schema.TABLES')} t",
+          "objects": f"SELECT count(*) FROM {rows('information_schema.TABLES')} t",
+          "columns": f"SELECT count(*) FROM {rows('information_schema.COLUMNS')} c",
+          "keys": f"SELECT count(*) FROM ({kept}) k",
+          "key_columns": f"SELECT count(*) FROM {rows('information_schema.KEY_COLUMN_USAGE')} u JOIN ({kept}) k ON k.ns = u.ns AND k.tab = u.row->>'TABLE_NAME' AND k.name = u.row->>'CONSTRAINT_NAME'",
+          "indexes": f"SELECT count(*) FROM (SELECT DISTINCT ns, row->>'TABLE_NAME', row->>'INDEX_NAME' FROM {rows('information_schema.STATISTICS')} s) i",
+          "index_parts": f"SELECT count(*) FROM {rows('information_schema.STATISTICS')} s"}
+    return {step: int(store.value(sql, user="cortex_service")) for step, sql in q_.items()}
+
+
+def populate(store, workspace, cap, oracle_server, label):
+    """Phase 2: the capture populated into a new design, every step's written count against its expected, then the
+    design read back and compared field by field with what tools/sf/shared_model_catalog.py's proven reader reads of
+    the same server. Returns findings."""
+    from sf.cortex_test_fixture import in_turn, new_design, turn_id
+    from sf.shared_model_catalog import cortex_model, differences, drop_outside_keys, mysql_model
+    version = store.value(f"SELECT source_version FROM sonar.captures WHERE id = '{cap}'")
+    t0 = time.monotonic()
+    d, b = new_design(store, f"probe_{cap[-12:]}", "mysql", ".".join(version.split(".")[:2]), "mysql")
+    expected = expected_counts(store, cap)
+    t1 = time.monotonic()
+    pop = store.sql(f"BEGIN; SET ROLE sonar_service; INSERT INTO sonar.populations (workspace, capture, kind, design, expected) VALUES "
+                    f"('{workspace}', '{cap}', 'schema', '{d}', '{json.dumps(expected)}') RETURNING id; COMMIT;")[1].split()[0]
+    steps = populate_steps(cap, d)
+    items = ",\n".join(f"('{cap}', '{pop}', {i}, '{step}', {pq(sql)}, '{json.dumps({step: expected[step]})}')" for i, (step, _, sql) in enumerate(steps, 1))
+    store.sql(f"BEGIN; SET ROLE sonar_service; INSERT INTO sonar.population_items (capture, population, position, step, statement, expected) VALUES\n{items};\n"
+              f"UPDATE sonar.populations SET state = 'populating' WHERE id = '{pop}'; COMMIT;")
+    # every step in one import turn as cortex_service, each step's statement as it is kept in its item
+    timed = "\n".join(f"\\echo @@ {step}\nSELECT 'step {step} ' || extract(epoch FROM clock_timestamp());\n{sql}" for step, _, sql in steps)
+    out = store.sql(in_turn(d, b, timed + "\nSELECT 'step end ' || extract(epoch FROM clock_timestamp());", kind="import", op_kind="import"))[1]
+    turn = turn_id(out)
+    t2 = time.monotonic()
+    marks = re.findall(r"^step (\w+) (.+)$", out, re.M)
+    written = {step: int(store.value(f"SELECT count(*) FROM {table} WHERE design = '{d}'")) for step, table, _ in steps}
+    # each item done only when written equals expected (the store refuses it otherwise), failed with its difference
+    upd = []
+    for step, _, _ in steps:
+        w, e = written[step], expected[step]
+        if w == e:
+            upd.append(f"UPDATE sonar.population_items SET written = '{json.dumps({step: w})}', state = 'done', tries = 1, done_at = now() WHERE population = '{pop}' AND step = '{step}';")
+        else:
+            upd.append(f"UPDATE sonar.population_items SET written = '{json.dumps({step: w})}', difference = '{json.dumps({step: w - e})}', state = 'failed', tries = 1, done_at = now() "
+                       f"WHERE population = '{pop}' AND step = '{step}';")
+    ok = written == expected
+    upd.append(f"UPDATE sonar.populations SET turn = '{turn}', state = '{'populated' if ok else 'failed'}', "
+               + (f"verified = '{json.dumps(written)}'" if ok else "why = 'a step wrote other than expected'") + f", ended_at = now() WHERE id = '{pop}';")
+    store.sql("BEGIN; SET ROLE sonar_service;\n" + "\n".join(upd) + "\nCOMMIT;")
+    # the history the import turn wrote: every row it inserted is a row change of its operation (cortex.log_row)
+    logged = store.value(f"SELECT count(*) || ' rows, ' || pg_size_pretty(coalesce(sum(pg_column_size(r.after)), 0)) || ' of after-images' "
+                         f"FROM cortex.row_changes r JOIN cortex.operations o ON o.id = r.operation WHERE o.turn = '{turn}'")
+    say(f"  populate {label}: a design of {sum(written.values())} rows in one import turn, {t2 - t1:.1f} s; its history: {logged}")
+    # each step's time, from the clock the turn read before each step and at its end
+    clock = [(s, float(ts)) for s, ts in marks]
+    took = {clock[i][0]: clock[i + 1][1] - clock[i][1] for i in range(len(clock) - 1)}
+    for step, table, _ in steps:
+        say(f"    {'pass' if written[step] == expected[step] else 'FAIL'}  {step:<12} expected {expected[step]:>7}, written {written[step]:>7} "
+            f"({table}, {took.get(step, 0):.2f} s)")
+    state = store.value(f"SELECT state FROM sonar.populations WHERE id = '{pop}'")
+    say(f"    {'pass' if state == 'populated' else 'FAIL'}  the populate {state}: every item's written equal to its expected, the store holding it so")
+    # field by field, against the proven reader of the same server
+    oracle = drop_outside_keys(mysql_model(oracle_server))
+    diff = differences(oracle, cortex_model(store, d), limit=10)
+    say(f"    {'pass' if not diff else 'FAIL'}  the design against the proven reader of the same server, field by field "
+        f"({len(oracle)} objects; columns, keys and indexes each compared whole)")
+    for line in diff:
+        say(f"      differs: {line if not MASK['on'] else line.split(':', 1)[1] if ':' in line else 'an object'}")
+    bad = [f"populate {step}: expected {expected[step]}, written {written[step]}" for step in expected if written[step] != expected[step]]
+    bad += [] if state == "populated" else [f"the populate is {state}"]
+    bad += [f"the design differs from the proven reader in {len(diff)}+ places"] if diff else []
+    return bad, d
+
+
 def main():
     sources = [("the sample", [os.path.join(SAMPLES, "schema-objects-mysql-5.7.sql"), os.path.join(SAMPLES, "schema-objects-mysql-8.0.sql")], [])]
     if os.path.exists(PRIVATE) and "--sample-only" not in ARGS:
@@ -621,6 +758,10 @@ def main():
                         cap, fp, n, findings = capture(store, workspace, root, how, dump, label)
                         fps[how] = (fp, n)
                         bad += [f"{label} on {version}, from {how}: {f}" for f in findings]
+                        if how == "dump":
+                            # phase 2: the dump's capture populated, and compared with the proven reader of this server
+                            findings, _ = populate(store, workspace, cap, my, label)
+                            bad += [f"{label} on {version}, populate: {f}" for f in findings]
                         if how != "connection":
                             continue
                         dbs = [r["SCHEMA_NAME"] for r in root.run("SELECT SCHEMA_NAME FROM information_schema.SCHEMATA")[0] if r["SCHEMA_NAME"] not in SYSTEM]
@@ -654,7 +795,7 @@ def main():
         if "--keep" in ARGS:
             say(f"  kept: the store container {store.name}")
             input("  press Enter to drop it ")
-    say(f"{'pass' if not bad else 'FAIL'}  sonar probe, phase 1: {len(bad)} findings")
+    say(f"{'pass' if not bad else 'FAIL'}  sonar probe, phases 1 and 2 (capture, populate): {len(bad)} findings")
     return 1 if bad else 0
 
 
