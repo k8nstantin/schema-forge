@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Starts the app for the owner to open: axon (schema-forge serve) on the owner's store as cortex_reader, and the UI's
-development server, which passes /api to axon. Prints the address to open and runs until stopped (Ctrl+C stops both).
-Read only: axon signs in as cortex_reader.
+"""Starts the app for the owner to open: axon (schema-forge serve) on the owner's store, and the UI's development
+server, which passes /api to axon. Prints the address to open and runs until stopped (Ctrl+C stops both). axon reads
+as cortex_reader, keeps connection tests as cortex_service and saves connections as each engine's own account
+(engine_mysql_service), their passwords from the accounts file.
 
   python3 tools/app/app_preview.py [--port 7878] [--ui-port 5173]
 """

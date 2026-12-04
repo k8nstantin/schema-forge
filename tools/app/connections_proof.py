@@ -5,7 +5,9 @@ container with an account made for it, and axon started on both. Through axon's 
 connection saved with its password named as an environment variable, and one with its password typed (kept in the
 macOS keychain, its entry removed after); each tested through the five steps; a wrong password failing at sign_in and
 a certificate that cannot be verified failing at secure, the steps after skipped; a form post, a name taken twice and
-another Host refused. The password is looked for in every row of the store, every answer and axon's output, and must
+another Host refused. Then the UI in a browser (tools/ui/connections_click_through.mjs): a connection added through
+the form and tested, its five steps on the page, its row on the list, the same name refused on the form, and one test
+kept for one opening of the test page. The password is looked for in every row of the store, every answer and axon's output, and must
 be in none. Everything made is removed after: the containers, the accounts file, the keychain entry.
 
   python3 tools/app/connections_proof.py
@@ -14,11 +16,13 @@ import http.client
 import json
 import os
 import secrets
+import shutil
 import socket
 import subprocess
 import sys
 import tempfile
 import time
+import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from sf.server_containers import MySQL  # noqa: E402
@@ -151,6 +155,40 @@ def main():
             check(names == ["proof-env", "proof-keychain", "proof-verified", "proof-wrong"] and env_row.get("points_to") == f"127.0.0.1:{my.port}"
                   and env_row.get("last_test", {}).get("passed") is True and len(env_row["last_test"]["steps"]) == 5,
                   "the list: every connection, where it points, its last test with its steps", listed)
+
+            ui_port = free_port()
+            ui = subprocess.Popen([shutil.which("npx"), "vite", "--host", "127.0.0.1", "--port", str(ui_port), "--strictPort"], cwd=os.path.join(ROOT, "ui"),
+                                  env=dict(os.environ, SF_API=f"http://127.0.0.1:{port}"), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                for _ in range(150):
+                    try:
+                        urllib.request.urlopen(f"http://127.0.0.1:{ui_port}/", timeout=2)
+                        break
+                    except OSError:
+                        time.sleep(0.2)
+                run = subprocess.run(["node", os.path.join(ROOT, "tools", "ui", "connections_click_through.mjs"), f"http://127.0.0.1:{ui_port}",
+                                      str(my.port), "sf_tester", "SF_PROOF_MYSQL_PASSWORD", "proof-ui"], capture_output=True, text=True, timeout=180)
+            finally:
+                ui.terminate()
+                ui.wait(timeout=10)
+            try:
+                seen = json.loads(run.stdout.strip().splitlines()[-1])
+            except (ValueError, IndexError):
+                seen = {}
+            check(run.returncode == 0 and seen, "the browser: Add connection, the form filled, ⚡ Test connection pressed", run.stderr[-700:])
+            if seen:
+                outcomes = [o for _, o in seen["steps"]]
+                check(seen["banner"].startswith("✅ Connected to MySQL 8.0") and outcomes == ["passed", "warned", "passed", "passed", "passed"],
+                      f"the browser: the test page shows the five steps as the server answered: {seen['banner'][:80]}", seen)
+                check("proof-ui" in seen["row"] and f"127.0.0.1:{my.port}" in seen["row"] and "passed" in seen["row"],
+                      f"the browser: the list shows the connection and its last test: {seen['row']}", seen)
+                check("exists already" in seen["second_refusal"] and seen["address_after_refusal"] == "/#/connections/new",
+                      f"the browser: the same name again is refused on the form: {seen['second_refusal']}", seen)
+                check(not seen["console_errors"], "the browser: no error in the page's console up to the refusal", seen["console_errors"])
+                check(len(seen["console_errors_on_refusal"]) == 1 and "400" in seen["console_errors_on_refusal"][0],
+                      "the browser: the refusal logs axon's 400 alone", seen["console_errors_on_refusal"])
+                tests = store.value("SELECT count(*) FROM cortex.connection_tests t JOIN cortex.workspace_connections c ON c.id = t.connection WHERE c.name = 'proof-ui'")
+                check(tests.strip() == "1", f"the test page opened once keeps one test, though React's checks mount it twice: {tests.strip()}", tests)
 
             data = store.data()
             check(mysql_password not in data and wrong not in data, "the password is in no row of the store", "found in the store's rows")
