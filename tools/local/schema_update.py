@@ -854,7 +854,7 @@ def main():
         f"{PREFIX}before is it now, for the next change")
     # the circle's last step: the verify, on the store as deployed (before is it now)
     say("== the circle's last step: verify")
-    if not verify(state, local, state["before"]):
+    if not verify(state, local, container(state, "before")):
         raise SystemExit("FAIL  the verify after the deployment failed: every container kept to read")
     return 0
 
