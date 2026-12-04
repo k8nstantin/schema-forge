@@ -29,7 +29,7 @@ seed or a deployment writes.
                                                   into before; every later run proves the local store is before still,
                                                   deploys the commit tested (it asks to type drop), copies
                                                   the store into after and compares it with tested, then verifies
-  python3 tools/local/schema_update.py --test    Claude, on main after a merge: before copied into tested, deployed
+  python3 tools/local/schema_update.py --test     Claude, on main after a merge: before copied into tested, deployed
                                                   to, the commit recorded
   python3 tools/local/schema_update.py --copy     the owner: the local store copied into before afresh (reads the
                                                   store only, applies nothing); tested and after dropped
@@ -690,8 +690,9 @@ def git(*a):
 def on_main_clean():
     """The commit applied: main's, clean and the same as origin's (or, with --any-branch, any branch's, clean)."""
     head = git("rev-parse", "HEAD")
-    # what is deployed is the committed source alone, on any branch: an edit not committed is never installed
-    if git("status", "--porcelain", "--untracked-files=no"):
+    # what is deployed is the committed source alone, on any branch: no change to a tracked file, and no file under
+    # schema/ git does not track (the install reads schema/ from disk, so a new file there would be installed)
+    if git("status", "--porcelain", "--untracked-files=no") or git("status", "--porcelain", "--untracked-files=all", "--", os.path.join(os.path.dirname(os.path.dirname(HERE)), "schema")):
         raise SystemExit("FAIL  this checkout has changes not committed: nothing changed")
     if "--any-branch" in ARGS:
         return head

@@ -18,6 +18,7 @@ changed from its default, an extension the image does not package, as the owner'
      before (identical), the local store against the source files, its QA, and the spec, advisory; then the store
      changed by hand, which --verify names and fails on
   8. --circle: the whole circle in one run, the password given once and drop typed once: copy, test, deploy, verify
+  9. a file under schema/ git does not track: the circle refuses it, nothing changed (the committed source alone)
   0. (after 1) the schema QA's gate: with no finding accepted (an empty accepted file), the source has findings open
      and --test copies nothing; the circle then runs with the repository's accepted file, as the owner's runs do,
      through every gate (schema QA and the product against the spec)
@@ -205,6 +206,15 @@ def main():
             check(out.returncode != 0 and "NOT identical to" in said and "cortex.designs" in said,
                   "7. --verify with the local store changed by hand (a grant): after differs from before, named, and the run fails", said)
             local_sql("REVOKE INSERT ON cortex.designs FROM cortex_reader;")
+            # 9. a file under schema/ git does not track is never deployed: the run refuses, nothing changed
+            probe = os.path.join(ROOT, "schema", "untracked_probe_of_the_proof.sql")
+            try:
+                open(probe, "w").write("-- written by tools/local/test_schema_update.py and removed by it\n")
+                out, said = step(["--circle"])
+            finally:
+                os.remove(probe)
+            check(out.returncode != 0 and "changes not committed: nothing changed" in said,
+                  "9. a file under schema/ git does not track: the circle refuses, nothing changed", said)
             # 8. --circle, the owner's whole circle in one run (the password given once, drop typed once): before copied
             # afresh, the change tested on a copy, deployed to the local store, verified
             out, said = step(["--circle"])
