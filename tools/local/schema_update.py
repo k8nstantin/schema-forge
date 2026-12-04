@@ -866,11 +866,17 @@ def verify(state, local, before):
     # role, every grant against the policy, behaviour tried as each account in a QA design it deletes at the end; then
     # the store proved left as it was (its fingerprint against after's, taken before the QA ran)
     say(f"== the deep QA of the local store, signed in as each service account (tools/local/installed_schema_qa.py)")
-    deep_ok = program([sys.executable, os.path.join(HERE, "installed_schema_qa.py"), "--host", local["host"], "--port", str(local["port"]),
-                       "--accounts-file", local["accounts"]], dict(os.environ)) == 0
-    differ, named = compare(f, fingerprint(local), after["name"], local["name"])
-    left_ok = report(differ, named, after["name"], local["name"])
-    say(f"  {'pass' if left_ok else 'FAIL'}  the deep QA left the local store as it was")
+    if same and exact and source_ok:
+        deep_ok = program([sys.executable, os.path.join(HERE, "installed_schema_qa.py"), "--host", local["host"], "--port", str(local["port"]),
+                           "--accounts-file", local["accounts"]], dict(os.environ)) == 0
+        differ, named = compare(f, fingerprint(local), after["name"], local["name"])
+        left_ok = report(differ, named, after["name"], local["name"])
+        say(f"  {'pass' if left_ok else 'FAIL'}  the deep QA left the local store as it was")
+    else:
+        # the deep QA writes (a QA design, deleted after): it runs only on a store proved what was deployed, never on one
+        # already found to differ, which is reported above and left exactly as it is
+        deep_ok = left_ok = False
+        say("  not run: the local store already differs from what was deployed (above); it is not written to, only reported")
     say("== advisory: the spec against the schema (tools/spec_schema_check.py)")
     spec_ok = program([sys.executable, os.path.join(os.path.dirname(HERE), "spec_schema_check.py")], dict(os.environ)) == 0
     save_state(state)
