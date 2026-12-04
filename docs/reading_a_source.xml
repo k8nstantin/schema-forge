@@ -48,13 +48,16 @@
     </table>
   </section>
 
-  <section title="What the owner decides">
+  <section title="Decided by the owner (2026-12-04)">
     <list>
-      <item><b>The store</b>: the plan's items, their state and the read's parameters need rows the store does not have (an item per statement or batch, done, gone or refused; the parameters a read ran with). A change of the schema's source, through the circle of trust.</item>
-      <item><b>Where the parameters live</b>: on the connection (each server its own defaults, set once) or on each read, or both.</item>
-      <item><b>Consistency</b>: no global lock and no snapshot across sessions, so objects are read at slightly different moments; a change made during the read can show in one object and not another. A schema read accepts that, as Atlas and Skeema do; the read records when each item was read.</item>
-      <item><b>Statistics</b>: rows, sizes and index use (the first cut's telemetry) are not read, by decision definitions-first; they would come as their own read, PMM's lesson applied (counted first, skipped above a limit).</item>
-      <item><b>The engine's details</b>: how step 5's engine rows are written under the read's turn (three transactions with clean-up, the app writing them, or a schema change), asked on 2026-12-04 and not yet answered.</item>
+      <item><b>The store changes</b>: the plan's items, their state and the read's parameters get rows of their own; the change goes through the circle of trust, and is its test ("this is a schema change that will test the circle of trust").</item>
+      <item><b>The parameters live in the store</b>, as rows ("living in the database, of course"); their exact shape (defaults on the connection, each read keeping what it ran with) is drawn with the schema change.</item>
+      <item><b>No global lock</b>: the read gets metadata; objects read at slightly different moments are accepted, each item recording when it was read.</item>
+      <item><b>Statistics are a read of their own</b>; the relationships are built from the read.</item>
     </list>
+  </section>
+
+  <section title="Open: how what is read becomes the store's rows">
+    <p>The owner's direction: tables captured as the read progresses, or JSON first, then populated. The builder's recommendation, for the owner to settle: <b>land, then populate</b>. Each work item's answer is kept as the read goes, a JSON row per row the source returned, with its statement (one landing shape for every engine and every version, since information_schema's columns differ between 5.7, 8.0 and 9.7); an item landed is an item done, so a stopped read continues from the first item not done. Then the store's typed rows are populated from the landing in one transaction: the shared model as cortex_service, the engine's rows by the engine's own populate function, called in the same transaction and running as the engine's role (SECURITY DEFINER), so the engine alone writes its tables and the import commits whole or not at all. The landing is the evidence of what the server answered and lets a design be populated again, after a fix of the mapping, without reading the server again; the typed rows stay the truth the app reads. To prove first, in a container: row security and the log under a function running as the engine's role. Left to choose: the mapping from answers to rows as SQL functions in the schema's source (set based, proven with the schema) or in the engine's Rust (writing through the engine's function).</p>
   </section>
 </doc>
