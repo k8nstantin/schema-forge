@@ -63,10 +63,10 @@ function WorkspaceTopbar({ w, here }: { w: Workspace; here?: string }) {
       beside={
         <>
           <span className="chip engine"><span className="dot" />{w.design.engine} {read?.source_version ?? w.design.version}</span>
-          {read?.connection && read.outcome === "stored" && (
+          {read?.connection && read.state === "captured" && (
             <a className="chip live" href={`#/schema/${id}/refresh`} title="Read it again from its source"><span className="dot" />{read.connection.name} · synced {ago(read.at)} · ↻ Refresh</a>
           )}
-          {read && read.outcome === "failed" && <a className="chip crit" href={`#/read/${read.id}`}>Last read failed</a>}
+          {read && read.state === "failed" && <span className="chip crit">Last capture failed</span>}
         </>
       }
     >

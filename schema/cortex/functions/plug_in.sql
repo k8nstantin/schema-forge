@@ -9,8 +9,7 @@ DECLARE
   model text[] := ARRAY['namespaces', 'objects', 'columns', 'indexes', 'index_parts', 'constraints', 'constraint_columns', 'dependencies', 'instance_settings'];
   design_tables text[] := ARRAY['designs', 'branches', 'turns', 'operations', 'row_changes', 'locked_versions',
                                 'namespaces', 'objects', 'columns', 'indexes', 'index_parts', 'constraints', 'constraint_columns', 'dependencies', 'instance_settings',
-                                'workspace_design_connections', 'source_reads', 'source_read_steps', 'source_read_counts', 'source_read_statements',
-                                'live_changes', 'live_change_statements', 'object_sizes', 'object_activity', 'index_activity', 'statement_digests'];
+                                'live_changes', 'live_change_statements'];
 BEGIN
   SELECT * INTO STRICT p FROM cortex.plugins WHERE id = plugin;
   IF p.kind = 'core' THEN
@@ -39,8 +38,8 @@ BEGIN
     EXECUTE 'GRANT SELECT ON ' || (SELECT string_agg('cortex.' || m, ', ') FROM unnest(model) m) || format(' TO %I', p.account);
   ELSE
     EXECUTE 'GRANT SELECT, INSERT, UPDATE, DELETE ON ' || (SELECT string_agg('cortex.' || m, ', ') FROM unnest(model) m) || format(' TO %I', p.account);
-    EXECUTE format('GRANT SELECT, INSERT, DELETE ON cortex.workspace_connections TO %I', p.account);
-    EXECUTE format('GRANT UPDATE (name, comment) ON cortex.workspace_connections TO %I', p.account);
+    EXECUTE format('GRANT SELECT, INSERT, DELETE ON workspace.connections TO %I', p.account);
+    EXECUTE format('GRANT UPDATE (name, comment) ON workspace.connections TO %I', p.account);
   END IF;
   EXECUTE format('GRANT EXECUTE ON FUNCTION cortex.designs_of(name) TO %I', p.account);
   EXECUTE format('GRANT EXECUTE ON FUNCTION cortex.engines_of(name) TO %I', p.account);

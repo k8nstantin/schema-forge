@@ -63,6 +63,7 @@ GRANT SELECT ON TABLE cortex.indexes TO knowledge_service;
 GRANT REFERENCES ON TABLE cortex.indexes TO ui_owner;
 GRANT SELECT ON TABLE cortex.indexes TO ui_service;
 GRANT REFERENCES ON TABLE cortex.indexes TO engine_mysql_owner;
+GRANT REFERENCES ON TABLE cortex.indexes TO sonar_owner;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.indexes TO engine_mysql_service;
 
 RESET ROLE;

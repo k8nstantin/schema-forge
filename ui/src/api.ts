@@ -34,18 +34,6 @@ export type Connection = {
 };
 
 export type Namespaces = { shown: { name: string; charset: string | null; tables: number }[]; hidden: string[] };
-export type ReadStep = {
-  step: string; name: string; state: "running" | "done" | "skipped" | "failed"; why: string | null;
-  statements: number; last_statement: string | null; counts: { label: string; value: number }[];
-};
-export type Read = {
-  id: string; design: Named; engine: Named; plan: { step: string; name: string; short: string }[];
-  connection: { id: string; name: string | null } | null; namespace: string | null;
-  outcome: "running" | "stored" | "failed"; error: string | null; source_version: string | null; flavor: string | null;
-  account: string | null; statements: number; objects: number | null; steps: ReadStep[];
-  refused: { statement: string; errno: number; sqlstate: string; message: string; remedy: string | null } | null;
-};
-
 export type ForeignKey = { name: string; columns: string; to: string; to_columns: string; outside: boolean; on_delete: string | null };
 export type WorkspaceRow = {
   id: string; namespace: string; name: string; kind: string; columns: number; primary: number; unique: number; foreign: number;
@@ -53,7 +41,7 @@ export type WorkspaceRow = {
 };
 export type Workspace = {
   design: { id: string; name: string; engine: string; version: string };
-  last_read: { id: string; outcome: string; source_version: string | null; connection: { id: string; name: string | null } | null; at: string } | null;
+  last_read: { id: string; state: string; source_version: string | null; connection: { id: string; name: string | null } | null; at: string } | null;
   groups: { id: string; count: number }[]; group: string; rows: WorkspaceRow[];
 };
 export type Found = { kind: string; kind_name: string; design: Named; object: string | null; label: string; group: string | null; has_columns: boolean };

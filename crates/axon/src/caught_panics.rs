@@ -1,7 +1,7 @@
 //! A panic inside axon is said, never swallowed and never fatal: a request's handler that panics answers 500 saying
-//! so (the connection is not dropped unanswered), and a read's task that panics is marked failed with why
-//! (source_reads.rs), so nothing is left running that is not. What panicked is written to axon's output; it holds no
-//! secret (a secret is never in a value axon formats).
+//! so (the connection is not dropped unanswered); `joined` tells a task's panic from its end, for the long tasks that
+//! come with Sonar. What panicked is written to axon's output; it holds no secret (a secret is never in a value axon
+//! formats).
 
 use std::any::Any;
 

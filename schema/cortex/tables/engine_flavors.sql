@@ -55,6 +55,7 @@ GRANT SELECT ON TABLE cortex.engine_flavors TO knowledge_service;
 GRANT REFERENCES ON TABLE cortex.engine_flavors TO ui_owner;
 GRANT SELECT ON TABLE cortex.engine_flavors TO ui_service;
 GRANT REFERENCES ON TABLE cortex.engine_flavors TO engine_mysql_owner;
+GRANT REFERENCES ON TABLE cortex.engine_flavors TO sonar_owner;
 GRANT SELECT ON TABLE cortex.engine_flavors TO engine_mysql_service;
 
 RESET ROLE;

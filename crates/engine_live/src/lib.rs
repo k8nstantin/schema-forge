@@ -56,7 +56,7 @@ pub struct Summary {
     pub security: String,
 }
 
-/// The five steps of every test, in their order (cortex.connection_test_steps, its step check).
+/// The five steps of every test, in their order (workspace.connection_test_steps, its step check).
 pub const STEPS: [&str; 5] = ["reach", "secure", "sign_in", "version", "rights"];
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,7 +69,7 @@ pub enum Outcome {
 }
 
 impl Outcome {
-    /// As cortex.connection_test_steps keeps it (its outcome check).
+    /// As workspace.connection_test_steps keeps it (its outcome check).
     pub fn as_str(self) -> &'static str {
         match self {
             Outcome::Passed => "passed",
@@ -210,8 +210,9 @@ pub mod model {
     }
 }
 
-/// What a read reports as it runs, in order, for the app to keep (cortex.source_reads and its steps, counts and
-/// statements). A statement is reported as sent before it is answered, so the page shows the one running.
+/// What an engine's read reports as it runs, in order: the groundwork of Sonar's driver for the engine
+/// (docs/reading_a_source.xml), whose capture keeps it in sonar.captures, capture_items and capture_rows. A statement
+/// is reported as sent before it is answered, so the screen shows the one running.
 #[derive(Clone, Debug)]
 pub enum ReadEvent {
     /// the source as it named itself: its version, the flavour the engine found, its own identity, the account

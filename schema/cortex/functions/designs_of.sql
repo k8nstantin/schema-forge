@@ -25,5 +25,9 @@ GRANT ALL ON FUNCTION cortex.designs_of(asking name) TO ui_owner;
 GRANT ALL ON FUNCTION cortex.designs_of(asking name) TO ui_service;
 GRANT ALL ON FUNCTION cortex.designs_of(asking name) TO engine_mysql_owner;
 GRANT ALL ON FUNCTION cortex.designs_of(asking name) TO engine_mysql_service;
+GRANT ALL ON FUNCTION cortex.designs_of(asking name) TO sonar_owner;
+GRANT ALL ON FUNCTION cortex.designs_of(asking name) TO sonar_service;
+GRANT ALL ON FUNCTION cortex.designs_of(asking name) TO workspace_owner;
+GRANT ALL ON FUNCTION cortex.designs_of(asking name) TO workspace_service;
 
 RESET ROLE;

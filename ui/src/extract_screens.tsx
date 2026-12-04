@@ -1,11 +1,9 @@
-// From a database, the first cut's screens 06 to 10 (docs/prototypes/ui_first_cut_screens_v2.html;
-// specs/tasks/SF-208-ui-phases.xml, step 3): pick a saved connection; pick one of its databases; the read as it runs,
-// its steps a gear train, the statement running in the ticker; the read refused, with what the server said and the
-// engine's grant; the server not reached, with a test's steps as the checklist. Everything shown is axon's: the
-// engine's steps, words and grant come from it, and nothing here names an engine.
+// From a database, the first cut's screens 06, 07 and 10 (docs/prototypes/ui_first_cut_screens_v2.html;
+// specs/tasks/SF-208-ui-phases.xml, step 3): pick a saved connection; pick one of its databases; the server not
+// reached, with a test's steps as the checklist. The extract itself, screens 08 and 09, is Sonar's
+// (docs/reading_a_source.xml) and comes with it. Everything shown is axon's, and nothing here names an engine.
 import { useEffect, useRef, useState } from "react";
-import { Connection, Namespaces, Read, Test, get, post, saidOf, statusOf } from "./api";
-import { Gear, GearTrain } from "./gear_train";
+import { Connection, Namespaces, Test, get, post, saidOf, statusOf } from "./api";
 import { Topbar } from "./topbar";
 
 /** Screen 06: the saved connections, each a card to use. */
@@ -72,7 +70,6 @@ export function ChooseScreen({ id }: { id: string }) {
   const [unreached, setUnreached] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
@@ -94,20 +91,10 @@ export function ChooseScreen({ id }: { id: string }) {
     };
   }, [id, attempt]);
 
-  async function extract() {
+  // the extract itself is Sonar's (docs/reading_a_source.xml), built next: until then the page says so
+  function extract() {
     if (!chosen) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const r = await post<{ read: string; design: string }>("/api/reads", { connection: id, namespace: chosen });
-      window.location.hash = `#/read/${r.read}`;
-    } catch (e) {
-      const err = e as Error;
-      if (statusOf(err) === 422) setUnreached(saidOf(err));
-      else setError(saidOf(err));
-    } finally {
-      setBusy(false);
-    }
+    window.location.hash = "#/sonar";
   }
 
   if (unreached !== null) {
@@ -144,7 +131,7 @@ export function ChooseScreen({ id }: { id: string }) {
                     <td className="num">{n.tables}</td>
                     <td className="num">
                       {on ? (
-                        <button className="btn primary sm" disabled={busy} onClick={(e) => { e.stopPropagation(); void extract(); }}>Extract →</button>
+                        <button className="btn primary sm" onClick={(e) => { e.stopPropagation(); extract(); }}>Extract →</button>
                       ) : (
                         <button className="btn sm" onClick={(e) => { e.stopPropagation(); setChosen(n.name); }}>Select</button>
                       )}
@@ -157,201 +144,7 @@ export function ChooseScreen({ id }: { id: string }) {
         )}
         <div style={{ display: "flex", justifyContent: "space-between" }}>
           <a className="btn" href="#/source">← Back</a>
-          <button className="btn primary" disabled={!chosen || busy} onClick={() => void extract()}>Extract {chosen ?? ""} →</button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function countsOf(counts: { label: string; value: number }[]): string {
-  return counts.map((c) => `${c.value} ${c.label}`).join(", ");
-}
-
-/** Screen 08: the read as it runs, asked for every half second; a failed read breaks its gear, then screen 09. */
-export function ExtractScreen({ id }: { id: string }) {
-  const [read, setRead] = useState<Read | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [angle, setAngle] = useState(0);
-  // a read found failed when the page opens goes straight to screen 09; one seen failing shows its broken gear first
-  const [showFailed, setShowFailed] = useState(false);
-  const seenRunning = useRef(false);
-
-  useEffect(() => {
-    let live = true;
-    let timer: number | undefined;
-    const ask = () =>
-      get<Read>(`/api/reads/${encodeURIComponent(id)}`)
-        .then((r) => {
-          if (!live) return;
-          setRead(r);
-          if (r.outcome === "running") {
-            seenRunning.current = true;
-            timer = window.setTimeout(ask, 500);
-          } else if (r.outcome === "failed" && !seenRunning.current) {
-            setShowFailed(true);
-          }
-        })
-        .catch((e: Error) => live && setError(saidOf(e)));
-    void ask();
-    return () => {
-      live = false;
-      window.clearTimeout(timer);
-    };
-  }, [id]);
-
-  const running = read?.outcome === "running";
-  useEffect(() => {
-    if (!running) return;
-    const t = window.setInterval(() => setAngle((a) => a + 6), 55);
-    return () => window.clearInterval(t);
-  }, [running]);
-
-  // stored: the schema opens; failed while watched: the broken gear stays a moment, then screen 09
-  useEffect(() => {
-    if (read?.outcome === "stored") {
-      const t = window.setTimeout(() => (window.location.hash = `#/schema/${read.design.id}`), 1200);
-      return () => window.clearTimeout(t);
-    }
-    if (read?.outcome === "failed" && !showFailed) {
-      const t = window.setTimeout(() => setShowFailed(true), 2200);
-      return () => window.clearTimeout(t);
-    }
-  }, [read, showFailed]);
-
-  if (read && showFailed) return <FailedScreen read={read} />;
-  const conn = read?.connection?.name ?? "the connection";
-  const plan = read?.plan ?? [];
-  const byStep = new Map((read?.steps ?? []).map((s) => [s.step, s]));
-  const gears: Gear[] = plan.map((p, i) => {
-    const s = byStep.get(p.step);
-    const state = !s ? "pending" : s.state === "failed" ? "failed" : s.state === "running" ? "running" : "done";
-    const sub = !s ? "pending" : s.state === "failed" ? "broke here" : s.counts.length ? countsOf(s.counts.slice(0, 1)) : `${s.statements} statements`;
-    return { label: `${i + 1}. ${p.short}`, sub, state };
-  });
-  const current = (read?.steps ?? []).at(-1);
-  const at = current ? plan.findIndex((p) => p.step === current.step) : -1;
-  const done = (read?.steps ?? []).filter((s) => s.state === "done").length;
-  const pct = read?.outcome === "stored" ? 100 : plan.length ? Math.round(((done + (running ? 0.5 : 0)) / plan.length) * 100) : 0;
-  const failedStep = (read?.steps ?? []).find((s) => s.state === "failed");
-  const headline = !read
-    ? "Starting the read…"
-    : read.outcome === "stored"
-      ? `Done! ${read.objects ?? 0} objects read from ${read.namespace ?? ""}`
-      : read.outcome === "failed"
-        ? `Stopped at ${failedStep?.name ?? "the read"} (${at + 1} / ${plan.length})`
-        : `Extracting ${current?.name.toLowerCase() ?? ""}… (${at + 1} / ${plan.length})`;
-
-  async function cancel() {
-    try {
-      await post(`/api/reads/${encodeURIComponent(id)}/cancel`);
-    } catch {
-      // it had ended already: what it ended as is shown below
-    }
-    window.location.hash = read?.connection ? `#/source/${read.connection.id}` : "#/source";
-  }
-
-  return (
-    <div className="frame">
-      <Topbar crumbs={[{ label: "Schemas", href: "#/" }, { label: conn, href: "#/source" }, { label: `3. Extracting ${read?.namespace ?? ""}` }]} />
-      <div className="body" style={{ alignItems: "center", justifyContent: "center", textAlign: "center", maxWidth: 860, margin: "0 auto", width: "100%" }}>
-        {error && <div className="banner crit">{error}</div>}
-        <GearTrain gears={gears} angle={angle} />
-        <h2>{headline}</h2>
-        <div
-          className="mono"
-          style={{
-            color: read?.outcome === "failed" ? "var(--crit)" : "var(--engine)", background: "var(--raised)", padding: "6px 14px",
-            borderRadius: 8, border: `1px solid ${read?.outcome === "failed" ? "var(--crit)" : "var(--border)"}`, maxWidth: "100%", overflowWrap: "anywhere",
-          }}
-        >
-          {read?.outcome === "failed"
-            ? read.refused
-              ? `${read.engine.name} Error ${read.refused.errno} (${read.refused.sqlstate}): ${read.refused.message}`
-              : read.error
-            : (current?.last_statement ?? "…")}
-        </div>
-        <div style={{ width: "100%", maxWidth: 520, height: 10, background: "var(--raised)", borderRadius: 999, overflow: "hidden", border: "1px solid var(--border)" }}>
-          <div style={{ width: `${pct}%`, height: "100%", background: read?.outcome === "failed" ? "var(--crit)" : "linear-gradient(90deg,var(--accent),var(--engine))", transition: "width 0.25s ease" }} />
-        </div>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>
-          {plan.map((p, i) => {
-            const s = byStep.get(p.step);
-            const cls = !s ? "chip" : s.state === "done" ? "chip accent" : s.state === "failed" ? "chip crit" : "chip engine";
-            const tail = !s ? "" : s.state === "done" ? " ✓" : s.state === "failed" ? " ✕" : s.counts.length ? ` (${countsOf(s.counts)})` : "";
-            return <span key={p.step} className={cls}>⚙️ {i + 1}. {p.name}{tail}</span>;
-          })}
-        </div>
-        <div style={{ display: "flex", gap: 10, paddingTop: 6 }}>
-          <button className="btn" disabled={!running} onClick={() => void cancel()}>Cancel</button>
-          <a className={read?.outcome === "stored" ? "btn primary" : "btn primary disabled"} aria-disabled={read?.outcome !== "stored"}
-             href={read?.outcome === "stored" ? `#/schema/${read.design.id}` : undefined}>Skip to Finished Workspace →</a>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/** Screen 09: the read stopped; what the server refused and said, and the grant the engine writes for it. */
-function FailedScreen({ read }: { read: Read }) {
-  const [copied, setCopied] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const r = read.refused;
-  const done = read.steps.filter((s) => s.state === "done" && s.counts.length > 0);
-  const failedStep = read.steps.find((s) => s.state === "failed");
-
-  async function retry() {
-    if (!read.connection || !read.namespace) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const again = await post<{ read: string }>("/api/reads", { connection: read.connection.id, namespace: read.namespace, into: read.design.id });
-      window.location.hash = `#/read/${again.read}`;
-    } catch (e) {
-      setError(saidOf(e as Error));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div className="frame">
-      <Topbar crumbs={[{ label: "Schemas", href: "#/" }, { label: read.connection?.name ?? "the connection", href: "#/source" }, { label: "Extraction failed" }]} />
-      <div className="body" style={{ maxWidth: 740, margin: "18px auto", width: "100%" }}>
-        <div className="banner crit">
-          <span style={{ fontSize: 18 }}>⛔</span>
-          <div>
-            <b>{r ? `${read.engine.name} Error ${r.errno} (${r.sqlstate}): ${r.message}` : read.error}</b>
-            <div style={{ marginTop: 4, color: "var(--ink-2)" }}>
-              {done.length > 0 ? `${done.map((s) => `${s.name} (${countsOf(s.counts)})`).join(", ")} succeeded, but ` : ""}
-              the read stopped at {failedStep?.name ?? "a step"}{read.namespace ? <> of <code>{read.namespace}</code></> : null}; nothing of it was stored.
-            </div>
-          </div>
-        </div>
-        {r && (
-          <div className="field">
-            <label>Statement that failed</label>
-            <pre className="code">{r.statement}</pre>
-          </div>
-        )}
-        {r?.remedy && (
-          <div className="field">
-            <label>Recommended DBA Fix (Copy &amp; run as administrative user)</label>
-            <pre className="code">{r.remedy}</pre>
-          </div>
-        )}
-        {error && <div className="banner crit">{error}</div>}
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: 8, gap: 8, flexWrap: "wrap" }}>
-          {r?.remedy ? (
-            <button className="btn" onClick={() => void navigator.clipboard.writeText(r.remedy ?? "").then(() => setCopied(true))}>
-              {copied ? "✓ Copied" : "📋 Copy GRANT Fix SQL"}
-            </button>
-          ) : <span />}
-          <div style={{ display: "flex", gap: 8 }}>
-            {read.connection && <a className="btn" href={`#/connections/${read.connection.id}/edit`}>Edit connection</a>}
-            <button className="btn primary" disabled={busy || !read.connection} onClick={() => void retry()}>Retry extraction</button>
-          </div>
+          <button className="btn primary" disabled={!chosen} onClick={() => extract()}>Extract {chosen ?? ""} →</button>
         </div>
       </div>
     </div>

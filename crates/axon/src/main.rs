@@ -13,7 +13,6 @@
 
 mod caught_panics;
 mod routes;
-mod source_reads;
 
 use std::net::SocketAddr;
 
@@ -30,8 +29,6 @@ pub struct AppState {
     pub service: Pool,
     pub engines: std::sync::Arc<std::collections::HashMap<&'static str, Pool>>,
     pub store: String,
-    /// the reads running in this process (source_reads.rs)
-    pub running: source_reads::Running,
 }
 
 fn env_or(name: &str, default: &str) -> String {
@@ -95,12 +92,7 @@ async fn main() -> Result<()> {
     for (who, p) in [("the reader", &pool), ("cortex_service", &service)].into_iter().chain(engines.iter().map(|(a, p)| (*a, p))) {
         p.get().await.with_context(|| format!("signing in to the store as {who}"))?.query_one("SELECT 1", &[]).await.context("reading the store")?;
     }
-    // a read found running was cut off when the last axon stopped
-    let abandoned = source_reads::fail_abandoned(&service).await.map_err(anyhow::Error::msg).context("marking reads cut off by the last stop")?;
-    if abandoned > 0 {
-        println!("schema-forge serve: {abandoned} read(s) cut off when the last axon stopped, marked failed");
-    }
-    let state = AppState { pool, service, engines: std::sync::Arc::new(engines), store: store.clone(), running: Default::default() };
+    let state = AppState { pool, service, engines: std::sync::Arc::new(engines), store: store.clone() };
     let app: Router = routes::router(state, port);
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
     let listener = tokio::net::TcpListener::bind(addr).await.with_context(|| format!("listening on {addr}"))?;

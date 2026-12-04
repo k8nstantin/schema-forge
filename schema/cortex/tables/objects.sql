@@ -80,6 +80,7 @@ GRANT SELECT ON TABLE cortex.objects TO knowledge_service;
 GRANT REFERENCES ON TABLE cortex.objects TO ui_owner;
 GRANT SELECT ON TABLE cortex.objects TO ui_service;
 GRANT REFERENCES ON TABLE cortex.objects TO engine_mysql_owner;
+GRANT REFERENCES ON TABLE cortex.objects TO sonar_owner;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.objects TO engine_mysql_service;
 
 RESET ROLE;

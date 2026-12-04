@@ -1,12 +1,12 @@
 // The app as the first cut draws it (docs/prototypes/ui_first_cut_screens_v2.html): one frame, its top bar (the SF
 // mark, where you are, each screen's own actions), the screen below. Places by the address: #/ (Schemas, screen 01),
 // #/new (New schema, screen 04), #/schema/<id> (a schema opened), #/connections (screen 11), #/connections/new
-// (screen 12), #/connections/<id>/test (screen 13), #/source (screen 06), #/source/<connection> (screens 07 and 10),
-// #/read/<read> (screens 08 and 09). A place not built yet says so plainly
+// (screen 12), #/connections/<id>/test (screen 13), #/source (screen 06), #/source/<connection> (screens 07 and 10);
+// the extract itself (screens 08 and 09) is Sonar's and comes with it. A place not built yet says so plainly
 // (specs/tasks/SF-208-ui-phases.xml, rule no-fake-data).
 import { useEffect, useState } from "react";
 import { AddConnectionScreen, ConnectionsScreen, TestConnectionScreen } from "./connections_screen";
-import { ChooseScreen, ExtractScreen, SourceScreen } from "./extract_screens";
+import { ChooseScreen, SourceScreen } from "./extract_screens";
 import { HomeScreen } from "./home_screen";
 import { NewSchemaScreen } from "./new_schema_screen";
 import { CommandPalette, DeleteScreen, WorkspaceScreen } from "./workspace_screens";
@@ -22,6 +22,7 @@ const NOT_BUILT: Record<string, string> = {
   category: "Views, routines, triggers and events, each with what the engine keeps of it, come with step 5 of the plan.",
   refresh: "Refreshing a schema from its source comes with step 8 of the plan.",
   build: "Building a table comes with step 9 of the plan.",
+  sonar: "Extracting a schema from a database is Sonar's: probe, list, a paced read, populate and the check against the source (docs/reading_a_source.xml). Sonar is being built.",
 };
 
 function NotBuilt({ what }: { what: string }) {
@@ -67,6 +68,5 @@ function screen([place, id, sub]: string[]) {
   if (place === "connections" && id && sub === "test") return <TestConnectionScreen key={id} id={id} />;
   if (place === "source" && !id) return <SourceScreen />;
   if (place === "source" && id && !sub) return <ChooseScreen key={id} id={id} />;
-  if (place === "read" && id && !sub) return <ExtractScreen key={id} id={id} />;
   return <NotBuilt what={place === "schema" || place === "connections" ? sub ?? "" : place} />;
 }

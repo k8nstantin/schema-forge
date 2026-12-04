@@ -82,5 +82,6 @@ CREATE POLICY own_engine ON cortex.turns USING ((design IN ( SELECT cortex.desig
 GRANT SELECT,INSERT,UPDATE ON TABLE cortex.turns TO cortex_service;
 GRANT SELECT,INSERT,UPDATE ON TABLE cortex.turns TO cortex_agent;
 GRANT SELECT ON TABLE cortex.turns TO cortex_reader;
+GRANT REFERENCES ON TABLE cortex.turns TO sonar_owner;
 
 RESET ROLE;

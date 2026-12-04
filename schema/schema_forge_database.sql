@@ -12,3 +12,5 @@ GRANT CONNECT ON DATABASE schema_forge TO insight_service;
 GRANT CONNECT ON DATABASE schema_forge TO knowledge_service;
 GRANT CONNECT ON DATABASE schema_forge TO ui_service;
 GRANT CONNECT ON DATABASE schema_forge TO engine_mysql_service;
+GRANT CONNECT ON DATABASE schema_forge TO sonar_service;
+GRANT CONNECT ON DATABASE schema_forge TO workspace_service;

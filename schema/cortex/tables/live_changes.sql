@@ -39,7 +39,7 @@ CREATE TABLE cortex.live_changes (
     CONSTRAINT live_changes_what_check CHECK ((what = ANY (ARRAY['create'::text, 'change'::text, 'alter'::text, 'drop'::text, 'owner'::text, 'setting'::text]))),
     CONSTRAINT live_changes_design_id_key UNIQUE (design, id),
     CONSTRAINT live_changes_pkey PRIMARY KEY (id),
-    CONSTRAINT live_changes_connection_fkey FOREIGN KEY (connection) REFERENCES cortex.workspace_connections(id) ON DELETE RESTRICT,
+    CONSTRAINT live_changes_connection_fkey FOREIGN KEY (connection) REFERENCES workspace.connections(id) ON DELETE RESTRICT,
     CONSTRAINT live_changes_design_fkey FOREIGN KEY (design) REFERENCES cortex.designs(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
     CONSTRAINT live_changes_design_object_fkey FOREIGN KEY (design, object) REFERENCES cortex.objects(design, id) ON DELETE SET NULL (object) DEFERRABLE INITIALLY DEFERRED,
     CONSTRAINT live_changes_turn_fkey FOREIGN KEY (turn) REFERENCES cortex.turns(id) DEFERRABLE INITIALLY DEFERRED

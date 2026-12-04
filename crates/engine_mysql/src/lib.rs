@@ -50,7 +50,7 @@ fn text(values: &Map<String, Value>, key: &str) -> Option<String> {
     }
 }
 
-/// Saves a connection as the engine's own account: its cortex.workspace_connections row and its
+/// Saves a connection as the engine's own account: its workspace.connections row and its
 /// engine_mysql.connections row in one transaction, the secret kept in the keychain before the commit (and removed
 /// if the commit fails), or named as an environment variable. Returns the connection's id.
 pub async fn save(engine: &Pool, name: &str, comment: Option<&str>, values: &Map<String, Value>, kept: SecretKept) -> Result<String, String> {
@@ -74,7 +74,7 @@ pub async fn save(engine: &Pool, name: &str, comment: Option<&str>, values: &Map
     let mut client = engine.get().await.map_err(|e| format!("the store: {e}"))?;
     let tx = client.transaction().await.map_err(|e| format!("the store: {e}"))?;
     let id: String = tx
-        .query_one("INSERT INTO cortex.workspace_connections (name, engine, comment) VALUES ($1, $2, $3) RETURNING id::text", &[&name, &ENGINE, &comment])
+        .query_one("INSERT INTO workspace.connections (name, engine, comment) VALUES ($1, $2, $3) RETURNING id::text", &[&name, &ENGINE, &comment])
         .await
         .map_err(|e| said_by_store(&e, name))?
         .get(0);
@@ -104,7 +104,7 @@ pub async fn save(engine: &Pool, name: &str, comment: Option<&str>, values: &Map
 /// What the store said, in its own words; a name already taken said plainly.
 fn said_by_store(e: &tokio_postgres::Error, name: &str) -> String {
     match e.as_db_error() {
-        Some(db) if db.constraint() == Some("workspace_connections_name_key") => format!("a connection named {name} exists already"),
+        Some(db) if db.constraint() == Some("connections_name_key") => format!("a connection named {name} exists already"),
         Some(db) => format!("the store refused it: {} ({})", db.message(), db.constraint().unwrap_or(db.code().code())),
         None => format!("the store: {e}"),
     }
