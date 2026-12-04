@@ -149,7 +149,7 @@ SELECT format('SELECT %L || ''|'' || coalesce(last_value::text, ''-'') FROM pg_s
 
 LOG_DIR = os.path.join(STATE_DIR, "logs")
 RUN = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-" + ("test" if "--test" in ARGS else "copy" if "--copy" in ARGS else
-                                                             "status" if "--status" in ARGS else "deploy")
+                                                             "status" if "--status" in ARGS else "verify" if "--verify" in ARGS else "deploy")
 LOG = None
 
 
