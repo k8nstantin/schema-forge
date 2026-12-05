@@ -312,12 +312,12 @@ def copy_text(v):
     return str(v).replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n").replace("\r", "\\r")
 
 
-def land(store, workspace, how, dump, results, probe):
+def land(store, workspace, how, dump, results, probe, kind="schema"):
     """The capture written as Sonar writes it, as sonar_service: the capture, its partition opened, every item with
     its outcome, every row of every answer. Returns the capture's id."""
     version = probe.get("version")
-    extra = (f", dump_name, dump_sha256) VALUES ('{workspace}', 'schema', 'mysql', 'dump', {pq(dump[0])}, '{dump[1]}'"
-             if how == "dump" else f") VALUES ('{workspace}', 'schema', 'mysql', 'connection'")
+    extra = (f", dump_name, dump_sha256) VALUES ('{workspace}', '{kind}', 'mysql', 'dump', {pq(dump[0])}, '{dump[1]}'"
+             if how == "dump" else f") VALUES ('{workspace}', '{kind}', 'mysql', 'connection'")
     out = store.sql(f"""BEGIN; SET ROLE sonar_service;
         INSERT INTO sonar.captures (workspace, kind, engine, source{extra}) RETURNING id;
         COMMIT;""")[1].split()
@@ -679,11 +679,16 @@ def definition_steps(cap, d):
     ]
 
 
-# a routine's parameter list as its SHOW CREATE writes it: information_schema keeps no raw form of it. The list ends at
-# the first ) followed by whitespace and a clause or body (the probe's rule; verify checks it against a parser that
-# balances parentheses)
-PARAMS = ("substring(sc.row->>{col} from '^CREATE .*?(?:PROCEDURE|FUNCTION) `(?:[^`]|``)+`\\((.*?)\\)\\s+"
-          "(?:RETURNS|COMMENT|LANGUAGE|NOT|DETERMINISTIC|CONTAINS|NO|READS|MODIFIES|SQL|BEGIN|[A-Za-z])')")
+# a routine's parameter list and a function's RETURNS as its SHOW CREATE writes them: information_schema keeps no raw
+# form of the list, and its DTD_IDENTIFIER drops what SHOW CREATE writes after the type (found: RETURNS varchar(50)
+# CHARSET latin1, the charset not in DTD_IDENTIFIER). found: a lazy .*? makes PostgreSQL's whole expression lazy, and
+# the list was cut at the first ), inside a CHARACTER SET ... COLLATE type. The expression below is greedy and
+# unambiguous: quoted strings, backticks and one level of parentheses (as deep as a MySQL type goes); verify holds it
+# to a parser balancing parentheses
+_ROUTINE_HEAD = (r"^CREATE (?:DEFINER=(?:`(?:[^`]|``)*`|[^ @]+)@(?:`(?:[^`]|``)*`|[^ ]+) )?(?:PROCEDURE|FUNCTION) `(?:[^`]|``)+`\(")
+_PARAM_ATOM = (r"""(?:[^()'`"]|'(?:[^'\\]|''|\\.)*'|`(?:[^`]|``)*`|"(?:[^"\\]|""|\\.)*"|\((?:[^()'`"]|'(?:[^'\\]|''|\\.)*')*\))""")
+PARAMS = "substring(sc.row->>{col} from $re$" + _ROUTINE_HEAD + "(" + _PARAM_ATOM + r"*)\)$re$)"
+RETURNS = "substring(sc.row->>{col} from $re$" + _ROUTINE_HEAD + _PARAM_ATOM + r"*\)\s+RETURNS\s+([^\n]*[^\s])$re$)"
 
 
 def engine_steps(cap, d):
@@ -706,7 +711,8 @@ def engine_steps(cap, d):
          f"character_set_client, collation_connection, database_collation) "
          f"SELECT o.id, '{d}', coalesce(CASE x.row->>'ROUTINE_TYPE' WHEN 'PROCEDURE' THEN {PARAMS.format(col=chr(39) + 'Create Procedure' + chr(39))} "
          f"ELSE {PARAMS.format(col=chr(39) + 'Create Function' + chr(39))} END, ''), "
-         f"CASE WHEN x.row->>'ROUTINE_TYPE' = 'FUNCTION' THEN x.row->>'DTD_IDENTIFIER' END, x.row->>'IS_DETERMINISTIC' = 'YES', x.row->>'SQL_DATA_ACCESS', "
+         f"CASE WHEN x.row->>'ROUTINE_TYPE' = 'FUNCTION' THEN {RETURNS.format(col=chr(39) + 'Create Function' + chr(39))} END, "
+         f"x.row->>'IS_DETERMINISTIC' = 'YES', x.row->>'SQL_DATA_ACCESS', "
          f"x.row->>'SECURITY_TYPE', x.row->>'DEFINER', coalesce(x.row->>'EXTERNAL_LANGUAGE', 'SQL'), x.row->>'ROUTINE_DEFINITION', x.row->>'SQL_MODE', "
          f"x.row->>'CHARACTER_SET_CLIENT', x.row->>'COLLATION_CONNECTION', x.row->>'DATABASE_COLLATION' "
          f"FROM {rows('information_schema.ROUTINES')} x " + obj("lower(x.row->>'ROUTINE_TYPE')", "x.row->>'ROUTINE_NAME'") +
@@ -920,12 +926,17 @@ def store_shapes(store, d):
     return out
 
 
-def params_of(create):
+def params_of(create, returns=False):
     """A routine's parameter list from its SHOW CREATE, by balancing parentheses (quotes and backticks skipped): the
-    independent reading verify holds populate's regular expression to."""
+    independent reading verify holds populate's regular expression to. With returns, a function's RETURNS instead:
+    the rest of the line after the list's closing parenthesis."""
     m = re.search(r"(?:PROCEDURE|FUNCTION) `(?:[^`]|``)+`\(", create)
     if not m:
         return None
+    if returns:
+        plist = params_of(create)
+        r = plist is not None and re.match(r"\s+RETURNS\s+([^\n]*\S)", create[m.end() + len(plist) + 1:])
+        return r.group(1) if r else None
     i, depth, quote = m.end(), 1, None
     while i < len(create):
         c = create[i]
@@ -961,11 +972,10 @@ def definition_source(src, kind, ns, name):
         r = one(f"SELECT * FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = {q(ns)} AND ROUTINE_NAME = {q(name)} AND ROUTINE_TYPE = {q(kind.upper())}")
         sc = one(f"SHOW CREATE {kind.upper()} {ident(ns)}.{ident(name)}") or {}
         create = sc.get(f"Create {kind.capitalize()}") or ""
-        ret = re.search(r"\)\s+RETURNS\s+(.+?)\s*\n", create) if kind == "function" else None
         params = src.run(f"SELECT ORDINAL_POSITION, PARAMETER_MODE, PARAMETER_NAME, DTD_IDENTIFIER FROM information_schema.PARAMETERS "
                          f"WHERE SPECIFIC_SCHEMA = {q(ns)} AND SPECIFIC_NAME = {q(name)} AND ROUTINE_TYPE = {q(kind.upper())} AND ORDINAL_POSITION > 0 "
                          f"ORDER BY ORDINAL_POSITION")[0] or []
-        return r and {"parameter_list": params_of(create) or "", "returns": ret.group(1) if ret else None, "deterministic": r["IS_DETERMINISTIC"] == "YES",
+        return r and {"parameter_list": params_of(create) or "", "returns": params_of(create, returns=True) if kind == "function" else None, "deterministic": r["IS_DETERMINISTIC"] == "YES",
                       "data_access": r["SQL_DATA_ACCESS"], "security": r["SECURITY_TYPE"], "definer": r["DEFINER"], "language": r.get("EXTERNAL_LANGUAGE") or "SQL",
                       "body": r["ROUTINE_DEFINITION"], "sql_mode": r["SQL_MODE"], "character_set_client": r["CHARACTER_SET_CLIENT"],
                       "collation_connection": r["COLLATION_CONNECTION"], "database_collation": r["DATABASE_COLLATION"],
@@ -1143,6 +1153,109 @@ def verify(store, cap, pop, d, src, label):
     return [] if every else [f"verify: " + ", ".join(f"{n} {r}" for r, n in sorted(results.items()) if r != "match")]
 
 
+# phase 4, statistics: a capture of its own kind (sonar.capture_kinds statistics), read from what the server measures,
+# landed as any capture is, then its measures written into Sonar's statistics tables against the design the schema's
+# capture populated. Each read: (its measure, the statement); the statements order their rows, as every read does
+STATISTICS_READS = [
+    ("sizes", "SELECT TABLE_SCHEMA, TABLE_NAME, TABLE_ROWS, DATA_LENGTH, INDEX_LENGTH FROM information_schema.TABLES "
+              "WHERE TABLE_TYPE = 'BASE TABLE' AND TABLE_SCHEMA NOT IN ({sys}) ORDER BY 1, 2"),
+    ("table_activity", "SELECT OBJECT_SCHEMA, OBJECT_NAME, COUNT_READ, COUNT_INSERT, COUNT_UPDATE, COUNT_DELETE FROM performance_schema.table_io_waits_summary_by_table "
+                       "WHERE OBJECT_TYPE = 'TABLE' AND OBJECT_SCHEMA NOT IN ({sys}) ORDER BY 1, 2"),
+    ("routine_activity", "SELECT OBJECT_SCHEMA, OBJECT_NAME, OBJECT_TYPE, COUNT_STAR FROM performance_schema.events_statements_summary_by_program "
+                         "WHERE OBJECT_SCHEMA NOT IN ({sys}) ORDER BY 1, 2, 3"),
+    ("index_activity", "SELECT OBJECT_SCHEMA, OBJECT_NAME, INDEX_NAME, COUNT_READ FROM performance_schema.table_io_waits_summary_by_index_usage "
+                       "WHERE OBJECT_TYPE = 'TABLE' AND INDEX_NAME IS NOT NULL AND OBJECT_SCHEMA NOT IN ({sys}) ORDER BY 1, 2, 3"),
+    ("digests", "SELECT SCHEMA_NAME, DIGEST, DIGEST_TEXT, COUNT_STAR, SUM_ROWS_EXAMINED, SUM_ROWS_SENT, SUM_TIMER_WAIT FROM performance_schema.events_statements_summary_by_digest "
+                # found: a statement run with no default database has SCHEMA_NAME NULL, and NOT IN alone drops it
+                "WHERE (SCHEMA_NAME IS NULL OR SCHEMA_NAME NOT IN ({sys})) AND DIGEST IS NOT NULL ORDER BY 1, 2"),
+    ("since", "SELECT NOW() - INTERVAL VARIABLE_VALUE SECOND AS since, NOW() AS as_of FROM performance_schema.global_status WHERE VARIABLE_NAME = 'Uptime'"),
+]
+
+
+def statistics(store, workspace, src, d, label):
+    """Phase 4: the server's measures captured, landed, and written into Sonar's statistics tables against the
+    design d, each measure written counted against the rows landed for it. Returns findings."""
+    sys_in = ", ".join(map(q, SYSTEM))
+    if not MASK["on"]:
+        # the sample's counters are all but empty in a fresh container: some real reads first, so there is work to see
+        tables = src.run(f"SELECT TABLE_SCHEMA s, TABLE_NAME n FROM information_schema.TABLES WHERE TABLE_TYPE = 'BASE TABLE' AND TABLE_SCHEMA NOT IN ({sys_in})")[0]
+        for t in tables:
+            src.run(f"SELECT COUNT(*) FROM {ident(t['s'])}.{ident(t['n'])}")
+    items = [("statistics", measure, sql.format(sys=sys_in), None, None) for measure, sql in STATISTICS_READS]
+    probe_rows, _, _ = src.run("SELECT @@version AS version, @@server_uuid AS server_uuid, CURRENT_USER() AS account")
+    results = [(it, *r) for it, r in read(src, items)]
+    refused = [(it[1], err) for it, _, _, err in results if err]
+    cap = land(store, workspace, "connection", None, results, probe_rows[0], kind="statistics")
+    landed = {it[1]: len(rows or []) for it, rows, _, _ in results}
+    say(f"  statistics {label}: one capture of kind statistics, {len(items)} reads, " + ", ".join(f"{m} {n}" for m, n in landed.items())
+        + (f"; refused: {', '.join(f'{m} (ERROR {e[0]})' for m, e in refused)}" if refused else ""))
+    rows = lambda measure: ROWS.format(cap=cap, source=measure)  # noqa: E731
+    since = f"(SELECT (row->>'since')::timestamptz FROM {rows('since')} s)"
+    as_of = f"(SELECT (row->>'as_of')::timestamptz FROM {rows('since')} s)"
+    obj = (f"JOIN cortex.namespaces n ON n.design = '{d}' AND n.name = x.row->>{{s}} JOIN cortex.objects o ON o.design = '{d}' AND o.namespace = n.id "
+           f"AND o.name = x.row->>{{n}}")
+    writes = [
+        ("object_sizes", f"INSERT INTO sonar.object_sizes (design, capture, object, rows_estimate, data_bytes, index_bytes, as_of) SELECT '{d}', '{cap}', o.id, "
+                         f"(x.row->>'TABLE_ROWS')::bigint, (x.row->>'DATA_LENGTH')::bigint, (x.row->>'INDEX_LENGTH')::bigint, {as_of} FROM {rows('sizes')} x "
+                         + obj.format(s="'TABLE_SCHEMA'", n="'TABLE_NAME'") + " AND o.kind = 'table';", "sizes"),
+        ("object_activity", f"INSERT INTO sonar.object_activity (design, capture, object, reads, inserts, updates, deletes, since) SELECT '{d}', '{cap}', o.id, "
+                            f"(x.row->>'COUNT_READ')::bigint, (x.row->>'COUNT_INSERT')::bigint, (x.row->>'COUNT_UPDATE')::bigint, (x.row->>'COUNT_DELETE')::bigint, {since} "
+                            f"FROM {rows('table_activity')} x " + obj.format(s="'OBJECT_SCHEMA'", n="'OBJECT_NAME'") + " AND o.kind = 'table';", "table_activity"),
+        ("routine_activity", f"INSERT INTO sonar.object_activity (design, capture, object, executions, since) SELECT '{d}', '{cap}', o.id, (x.row->>'COUNT_STAR')::bigint, {since} "
+                             f"FROM {rows('routine_activity')} x " + obj.format(s="'OBJECT_SCHEMA'", n="'OBJECT_NAME'") + " AND o.kind = lower(x.row->>'OBJECT_TYPE');",
+         "routine_activity"),
+        ("index_activity", f"INSERT INTO sonar.index_activity (design, capture, index, reads, since) SELECT '{d}', '{cap}', i.id, (x.row->>'COUNT_READ')::bigint, {since} "
+                           f"FROM {rows('index_activity')} x " + obj.format(s="'OBJECT_SCHEMA'", n="'OBJECT_NAME'") +
+                           " AND o.kind = 'table' JOIN cortex.indexes i ON i.object = o.id AND i.name = x.row->>'INDEX_NAME';", "index_activity"),
+        # a digest is the server's per (database, digest), written under the design's namespace of that database; a
+        # digest of no database or of a database outside the design is no design's, and is counted, not written
+        ("statement_digests", f"INSERT INTO sonar.statement_digests (design, capture, namespace, digest, statement, executions, rows_examined, rows_returned, total_time_us, since) "
+                              f"SELECT '{d}', '{cap}', n.id, x.row->>'DIGEST', x.row->>'DIGEST_TEXT', (x.row->>'COUNT_STAR')::bigint, (x.row->>'SUM_ROWS_EXAMINED')::bigint, "
+                              f"(x.row->>'SUM_ROWS_SENT')::bigint, (x.row->>'SUM_TIMER_WAIT')::bigint / 1000000, {since} FROM {rows('digests')} x "
+                              f"JOIN cortex.namespaces n ON n.design = '{d}' AND n.name = x.row->>'SCHEMA_NAME';", "digests"),
+    ]
+    # found: the store keys a digest by (capture, object, digest) and has no database, so one statement run from two
+    # databases is refused as a duplicate. The fix proposed for the store (crate 1): a namespace column, the key
+    # (capture, namespace, digest). The probe makes it in its own container store alone
+    if store.value("SELECT count(*) FROM information_schema.columns WHERE table_schema = 'sonar' AND table_name = 'statement_digests' AND column_name = 'namespace'") == "0":
+        store.sql("ALTER TABLE sonar.statement_digests ADD COLUMN namespace uuid REFERENCES cortex.namespaces(id) ON DELETE CASCADE; "
+                  "ALTER TABLE sonar.statement_digests DROP CONSTRAINT statement_digests_capture_object_digest_key; "
+                  "ALTER TABLE sonar.statement_digests ADD CONSTRAINT statement_digests_capture_namespace_digest_key UNIQUE NULLS NOT DISTINCT (capture, namespace, digest);")
+        say("    note  changed, in the probe's container store alone: sonar.statement_digests gains namespace, keyed (capture, namespace, digest) "
+            "(the store's fix proposed for crate 1)")
+    outside = int(store.value(f"SELECT count(*) FROM {rows('digests')} x WHERE NOT EXISTS "
+                              f"(SELECT 1 FROM cortex.namespaces n WHERE n.design = '{d}' AND n.name = x.row->>'SCHEMA_NAME')"))
+    repeated = int(store.value(f"SELECT count(*) FROM (SELECT x.row->>'DIGEST' FROM {rows('digests')} x GROUP BY 1 HAVING count(*) > 1) r"))
+    say(f"    note  digests: {repeated} run from more than one database; {outside} of no database or one outside the design, counted, not written")
+    landed["digests"] -= outside
+    # found: sonar_service may not read the cortex's model, which the measures are mapped to (permission denied for
+    # namespaces), and a grant alone shows it no row: the model's policy names the cortex's accounts alone. The fix
+    # proposed for the store (crate 1): sonar_service SELECT on the model and named in its everyone policy. The
+    # probe grants both in its own container store alone, keeping each policy's roles as the catalog lists them
+    if store.value("SELECT has_table_privilege('sonar_service', 'cortex.objects', 'SELECT')") == "f":
+        grants = []
+        for t in ("namespaces", "objects", "indexes"):
+            roles = store.value(f"SELECT array_to_string(roles, ', ') FROM pg_policies WHERE schemaname = 'cortex' AND tablename = '{t}' AND policyname = 'everyone'")
+            grants.append(f"GRANT SELECT ON cortex.{t} TO sonar_service; ALTER POLICY everyone ON cortex.{t} TO {roles}, sonar_service;")
+        store.sql("\n".join(grants))
+        say("    note  granted, in the probe's container store alone: sonar_service SELECT on cortex.namespaces, objects and indexes, "
+            "and named in their everyone policies (the store's fix proposed for crate 1)")
+    rc, _, err = store.sql("BEGIN; SET ROLE sonar_service;\n" + "\n".join(sql for _, sql, _ in writes) + "\nCOMMIT;", check=False)
+    if rc:
+        say(f"    FAIL  the measures refused by the store: {err.strip()[:300]}")
+        return [f"statistics: the measures refused ({err.strip()[:120]})"]
+    bad = []
+    for table, _, measure in writes:
+        where = {"object_activity": " AND executions IS NULL", "routine_activity": " AND executions IS NOT NULL"}.get(table, "")
+        t = "object_activity" if table == "routine_activity" else table
+        written = int(store.value(f"SELECT count(*) FROM sonar.{t} WHERE capture = '{cap}'{where}"))
+        n = landed.get(measure, 0)
+        say(f"    {'pass' if written == n else 'FAIL'}  {table:<18} landed {n:>6}, written {written:>6} (sonar.{t})")
+        if written != n:
+            bad.append(f"statistics {table}: landed {n}, written {written}")
+    return bad
+
+
 def main():
     sources = [("the sample", [os.path.join(SAMPLES, "schema-objects-mysql-5.7.sql"), os.path.join(SAMPLES, "schema-objects-mysql-8.0.sql")], [])]
     if os.path.exists(PRIVATE) and "--sample-only" not in ARGS:
@@ -1197,6 +1310,8 @@ def main():
                             bad += [f"{label} on {version}, populate: {f}" for f in findings]
                             # phase 3: the design verified against the original source, object by object
                             bad += [f"{label} on {version}, {f}" for f in verify(store, cap, pop, d, root, label)]
+                            # phase 4: the server's measures, a capture of their own, against the design just verified
+                            bad += [f"{label} on {version}, {f}" for f in statistics(store, workspace, root, d, label)]
                         if how != "connection":
                             continue
                         dbs = [r["SCHEMA_NAME"] for r in root.run("SELECT SCHEMA_NAME FROM information_schema.SCHEMATA")[0] if r["SCHEMA_NAME"] not in SYSTEM]
