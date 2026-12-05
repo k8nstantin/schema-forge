@@ -7,6 +7,7 @@ CREATE TABLE sonar.statement_digests (
     id uuid DEFAULT uuidv7() NOT NULL,
     design uuid NOT NULL,
     capture uuid NOT NULL,
+    namespace uuid NOT NULL,
     object uuid,
     digest text NOT NULL,
     statement text NOT NULL,
@@ -22,10 +23,11 @@ CREATE TABLE sonar.statement_digests (
     CONSTRAINT statement_digests_rows_returned_check CHECK ((rows_returned >= 0)),
     CONSTRAINT statement_digests_statement_check CHECK ((length(statement) >= 1)),
     CONSTRAINT statement_digests_total_time_us_check CHECK ((total_time_us >= 0)),
-    CONSTRAINT statement_digests_capture_object_digest_key UNIQUE NULLS NOT DISTINCT (capture, object, digest),
+    CONSTRAINT statement_digests_capture_namespace_digest_key UNIQUE (capture, namespace, digest),
     CONSTRAINT statement_digests_pkey PRIMARY KEY (capture, id),
     CONSTRAINT statement_digests_capture_fkey FOREIGN KEY (capture) REFERENCES sonar.captures(id) ON DELETE CASCADE,
     CONSTRAINT statement_digests_design_fkey FOREIGN KEY (design) REFERENCES cortex.designs(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+    CONSTRAINT statement_digests_design_namespace_fkey FOREIGN KEY (design, namespace) REFERENCES cortex.namespaces(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
     CONSTRAINT statement_digests_design_object_fkey FOREIGN KEY (design, object) REFERENCES cortex.objects(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED
 ) PARTITION BY LIST (capture);
 
@@ -36,6 +38,8 @@ COMMENT ON COLUMN sonar.statement_digests.id IS 'a UUIDv7 made with its row';
 COMMENT ON COLUMN sonar.statement_digests.design IS 'the design the statement ran against';
 
 COMMENT ON COLUMN sonar.statement_digests.capture IS 'the statistics capture that read it: its partition';
+
+COMMENT ON COLUMN sonar.statement_digests.namespace IS 'the database the statement ran in, as the server keys a digest by it (MySQL''s SCHEMA_NAME): the same statement in two databases is two rows; one the server names no database for, or one outside the design, is not the design''s and is not kept';
 
 COMMENT ON COLUMN sonar.statement_digests.object IS 'the routine, trigger or event that ran it; NULL when the server does not say';
 
@@ -52,6 +56,8 @@ COMMENT ON COLUMN sonar.statement_digests.rows_returned IS 'rows returned in all
 COMMENT ON COLUMN sonar.statement_digests.total_time_us IS 'time taken in all, in microseconds';
 
 COMMENT ON COLUMN sonar.statement_digests.since IS 'since when the server counted';
+
+CREATE INDEX statement_digests_namespace ON sonar.statement_digests USING btree (design, namespace);
 
 CREATE INDEX statement_digests_object ON sonar.statement_digests USING btree (design, object);
 
