@@ -55,5 +55,6 @@ GRANT SELECT ON TABLE sonar.capture_rows TO cortex_service;
 GRANT SELECT ON TABLE sonar.capture_rows TO cortex_agent;
 GRANT SELECT ON TABLE sonar.capture_rows TO cortex_reader;
 GRANT SELECT ON TABLE sonar.capture_rows TO engine_mysql_owner;
+GRANT SELECT ON TABLE sonar.capture_rows TO engine_mysql_service;
 
 RESET ROLE;

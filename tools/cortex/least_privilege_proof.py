@@ -37,6 +37,10 @@ TESTS = ("workspace.connection_tests", "workspace.connection_test_steps", "works
 LIVE = ("cortex.live_changes", "cortex.live_change_statements")
 # Sonar's declarations, written by the install alone
 SONAR_DECLARED = ("sonar.capture_kinds", "sonar.settings", "sonar.steps")
+# what Sonar captured, read by the engine whose capture it is, to populate its own tables
+CAPTURED = ("captures", "capture_rows", "capture_items")
+# the cortex's model Sonar reads, to write a measure against its object
+SONAR_READS = ("namespaces", "objects", "indexes")
 # the tables of a design's own rows outside the model, fenced as the design's other tables are
 FENCED_BY_DESIGN = LIVE + ("workspace.design_connections", "sonar.object_sizes", "sonar.object_activity", "sonar.index_activity", "sonar.statement_digests")
 # the columns each account updates, table by table, where it may not update the table whole; no other column of them
@@ -69,7 +73,13 @@ def policy(account, qualified):
     if schema == "sonar":
         if account == "sonar_service":
             return {"SELECT"} if qualified in SONAR_DECLARED else {"SELECT", "INSERT", "DELETE"} if table == "workspace_settings" else {"SELECT", "INSERT"}
+        if account == "engine_mysql_service" and table in CAPTURED:
+            # the engine populates its own tables from what Sonar captured of its engine (fenced by engine)
+            return {"SELECT"}
         return {"SELECT"} if cortex else set()
+    if account == "sonar_service" and table in SONAR_READS:
+        # the design a statistics capture's measures are written against (Sonar serves every engine)
+        return {"SELECT"}
     if account in ("sonar_service", "workspace_service"):
         return set()
     if account in ENGINE_ACCOUNTS:
@@ -97,7 +107,8 @@ def policy(account, qualified):
 FENCES = {"cortex.designs_of(name)", "cortex.engines_of(name)"}
 FUNCTIONS = {"cortex_service": FENCES | {"cortex.undo(uuid)"}, "cortex_agent": FENCES | {"cortex.undo(uuid)"},
              "cortex_reader": FENCES, "engine_mysql_service": FENCES, "engine_postgresql_service": FENCES,
-             "sonar_service": FENCES | {"sonar.capture_partitioned()", "sonar.open_capture(uuid)", "sonar.drop_capture(uuid)"},
+             "sonar_service": FENCES | {"sonar.capture_partitioned()", "sonar.open_capture(uuid)", "sonar.drop_capture(uuid)",
+                                         "sonar.analyze_capture(uuid)"},
              "workspace_service": FENCES}
 
 
@@ -236,7 +247,8 @@ def main():
             # two connections (MySQL's and the test engine's), MySQL's own row of one, a test, a link
             wrote += [f"{a} read {n} rows of 5"] if n != "5" else []
         check(not wrote, "cortex_agent and cortex_reader read connections, tests and links and write none", "; ".join(wrote))
-        not_engines = TESTS + LIVE + SONAR_DECLARED + ("workspace.design_connections", "workspace.workspaces", "sonar.captures", "sonar.object_sizes")
+        # an engine's account reads what Sonar captured of its engine (sonar.captures, the policy above), nothing else of Sonar's
+        not_engines = TESTS + LIVE + SONAR_DECLARED + ("workspace.design_connections", "workspace.workspaces", "sonar.object_sizes")
         plugin_reads = [f"{a} {t}" for a in ENGINE_ACCOUNTS for t in not_engines
                         if store.sql(f"BEGIN; SET ROLE {a}; SELECT count(*) FROM {t}; ROLLBACK;", check=False)[0] == 0]
         fence = store.value("SELECT pg_get_expr(polqual, polrelid) FROM pg_policy WHERE polrelid = 'cortex.objects'::regclass AND polname = 'own_engine'")
@@ -336,9 +348,10 @@ def main():
         feature_reads = [w for w, sql in [("read a connection", "SELECT count(*) FROM workspace.connections;"),
                                           ("read an engine's connection", "SELECT count(*) FROM engine_mysql.connections;"),
                                           ("write a connection", "INSERT INTO workspace.connections (name, engine) VALUES ('by a feature', 'mysql');")]
-                         + [(f"read {t}", f"SELECT count(*) FROM {t};") for t in not_engines]
+                         + [(f"read {t}", f"SELECT count(*) FROM {t};") for t in not_engines + ("sonar.captures",)]
                          if store.sql(f"BEGIN; SET ROLE notes_service; {sql} ROLLBACK;", check=False)[0] == 0]
-        check(not plugin_reads and not feature_reads, "no plugin's account reads tests, links, live changes or Sonar's rows and no feature's account reads or writes connections",
+        check(not plugin_reads and not feature_reads, "no plugin's account reads tests, links, live changes or Sonar's rows but its engine's captures, "
+              "and no feature's account reads or writes connections or captures",
               f"engines' accounts read: {plugin_reads}; the feature's account may: {feature_reads}")
         print("== what no account may do")
         tries = [("make a table", "CREATE TABLE cortex.x (id int);"), ("drop a table", "DROP TABLE cortex.namespaces;"),

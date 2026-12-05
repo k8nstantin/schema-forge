@@ -931,6 +931,41 @@ COMMENT ON FUNCTION engine_mysql.check_flavor() IS 'refuses what a MySQL design'
 
 
 --
+-- Name: analyze_capture(uuid); Type: FUNCTION; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE FUNCTION sonar.analyze_capture(capture uuid) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'sonar'
+    AS $$
+DECLARE
+  hex  text := replace(capture::text, '-', '');
+  part text;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM sonar.captures c WHERE c.id = analyze_capture.capture) THEN
+    RAISE EXCEPTION 'analyze_capture: no capture %', capture USING ERRCODE = 'foreign_key_violation';
+  END IF;
+  -- a capture's own tables are new, their statistics never gathered, so the planner joins them blind (found by Sonar's
+  -- probe: a populate of 2,608 objects took 68 s before, 16.5 s after); only their owner may analyze them, so Sonar
+  -- asks through this function, for its capture's tables alone
+  FOR part IN SELECT p FROM sonar.capture_partitioned() p LOOP
+    IF to_regclass(format('sonar.%I', part || '_' || hex)) IS NOT NULL THEN
+      EXECUTE format('ANALYZE sonar.%I', part || '_' || hex);
+    END IF;
+  END LOOP;
+END $$;
+
+
+ALTER FUNCTION sonar.analyze_capture(capture uuid) OWNER TO sonar_owner;
+
+--
+-- Name: FUNCTION analyze_capture(capture uuid); Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON FUNCTION sonar.analyze_capture(capture uuid) IS 'gathers the planner''s statistics of a capture''s own tables (sonar.capture_partitioned), once its rows are landed and before they are populated, as their owner: Sonar''s account may not analyze a table it does not own';
+
+
+--
 -- Name: capture_partitioned(); Type: FUNCTION; Schema: sonar; Owner: sonar_owner
 --
 
@@ -13531,6 +13566,7 @@ CREATE TABLE sonar.statement_digests (
     id uuid DEFAULT uuidv7() NOT NULL,
     design uuid NOT NULL,
     capture uuid NOT NULL,
+    namespace uuid NOT NULL,
     object uuid,
     digest text NOT NULL,
     statement text NOT NULL,
@@ -13578,6 +13614,13 @@ COMMENT ON COLUMN sonar.statement_digests.design IS 'the design the statement ra
 --
 
 COMMENT ON COLUMN sonar.statement_digests.capture IS 'the statistics capture that read it: its partition';
+
+
+--
+-- Name: COLUMN statement_digests.namespace; Type: COMMENT; Schema: sonar; Owner: sonar_owner
+--
+
+COMMENT ON COLUMN sonar.statement_digests.namespace IS 'the database the statement ran in, as the server keys a digest by it (MySQL''s SCHEMA_NAME): the same statement in two databases is two rows; one the server names no database for, or one outside the design, is not the design''s and is not kept';
 
 
 --
@@ -16305,11 +16348,11 @@ ALTER TABLE ONLY sonar.settings
 
 
 --
--- Name: statement_digests statement_digests_capture_object_digest_key; Type: CONSTRAINT; Schema: sonar; Owner: sonar_owner
+-- Name: statement_digests statement_digests_capture_namespace_digest_key; Type: CONSTRAINT; Schema: sonar; Owner: sonar_owner
 --
 
 ALTER TABLE ONLY sonar.statement_digests
-    ADD CONSTRAINT statement_digests_capture_object_digest_key UNIQUE NULLS NOT DISTINCT (capture, object, digest);
+    ADD CONSTRAINT statement_digests_capture_namespace_digest_key UNIQUE (capture, namespace, digest);
 
 
 --
@@ -18531,6 +18574,13 @@ CREATE INDEX populations_workspace ON sonar.populations USING btree (workspace);
 --
 
 CREATE INDEX settings_engine ON sonar.settings USING btree (engine);
+
+
+--
+-- Name: statement_digests_namespace; Type: INDEX; Schema: sonar; Owner: sonar_owner
+--
+
+CREATE INDEX statement_digests_namespace ON ONLY sonar.statement_digests USING btree (design, namespace);
 
 
 --
@@ -22196,6 +22246,14 @@ ALTER TABLE sonar.statement_digests
 
 
 --
+-- Name: statement_digests statement_digests_design_namespace_fkey; Type: FK CONSTRAINT; Schema: sonar; Owner: sonar_owner
+--
+
+ALTER TABLE sonar.statement_digests
+    ADD CONSTRAINT statement_digests_design_namespace_fkey FOREIGN KEY (design, namespace) REFERENCES cortex.namespaces(design, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+
+--
 -- Name: statement_digests statement_digests_design_object_fkey; Type: FK CONSTRAINT; Schema: sonar; Owner: sonar_owner
 --
 
@@ -22412,7 +22470,7 @@ CREATE POLICY everyone ON cortex.index_parts TO cortex_agent, cortex_owner, cort
 -- Name: indexes everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
 --
 
-CREATE POLICY everyone ON cortex.indexes TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON cortex.indexes TO cortex_agent, cortex_owner, cortex_reader, cortex_service, sonar_service USING (true) WITH CHECK (true);
 
 
 --
@@ -22447,14 +22505,14 @@ CREATE POLICY everyone ON cortex.locked_versions TO cortex_agent, cortex_owner, 
 -- Name: namespaces everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
 --
 
-CREATE POLICY everyone ON cortex.namespaces TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON cortex.namespaces TO cortex_agent, cortex_owner, cortex_reader, cortex_service, sonar_service USING (true) WITH CHECK (true);
 
 
 --
 -- Name: objects everyone; Type: POLICY; Schema: cortex; Owner: cortex_owner
 --
 
-CREATE POLICY everyone ON cortex.objects TO cortex_agent, cortex_owner, cortex_reader, cortex_service USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON cortex.objects TO cortex_agent, cortex_owner, cortex_reader, cortex_service, sonar_service USING (true) WITH CHECK (true);
 
 
 --
@@ -24070,6 +24128,14 @@ REVOKE ALL ON FUNCTION engine_mysql.check_flavor() FROM PUBLIC;
 
 
 --
+-- Name: FUNCTION analyze_capture(capture uuid); Type: ACL; Schema: sonar; Owner: sonar_owner
+--
+
+REVOKE ALL ON FUNCTION sonar.analyze_capture(capture uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION sonar.analyze_capture(capture uuid) TO sonar_service;
+
+
+--
 -- Name: FUNCTION capture_partitioned(); Type: ACL; Schema: sonar; Owner: sonar_owner
 --
 
@@ -24268,6 +24334,7 @@ GRANT REFERENCES ON TABLE cortex.indexes TO ui_owner;
 GRANT SELECT ON TABLE cortex.indexes TO cortex_reader;
 GRANT SELECT ON TABLE cortex.indexes TO insight_service;
 GRANT SELECT ON TABLE cortex.indexes TO knowledge_service;
+GRANT SELECT ON TABLE cortex.indexes TO sonar_service;
 GRANT SELECT ON TABLE cortex.indexes TO ui_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.indexes TO cortex_agent;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.indexes TO cortex_service;
@@ -24363,10 +24430,12 @@ GRANT SELECT,INSERT ON TABLE cortex.locked_versions TO cortex_service;
 GRANT REFERENCES ON TABLE cortex.namespaces TO engine_mysql_owner;
 GRANT REFERENCES ON TABLE cortex.namespaces TO insight_owner;
 GRANT REFERENCES ON TABLE cortex.namespaces TO knowledge_owner;
+GRANT REFERENCES ON TABLE cortex.namespaces TO sonar_owner;
 GRANT REFERENCES ON TABLE cortex.namespaces TO ui_owner;
 GRANT SELECT ON TABLE cortex.namespaces TO cortex_reader;
 GRANT SELECT ON TABLE cortex.namespaces TO insight_service;
 GRANT SELECT ON TABLE cortex.namespaces TO knowledge_service;
+GRANT SELECT ON TABLE cortex.namespaces TO sonar_service;
 GRANT SELECT ON TABLE cortex.namespaces TO ui_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.namespaces TO cortex_agent;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.namespaces TO cortex_service;
@@ -24402,6 +24471,7 @@ GRANT REFERENCES ON TABLE cortex.objects TO ui_owner;
 GRANT SELECT ON TABLE cortex.objects TO cortex_reader;
 GRANT SELECT ON TABLE cortex.objects TO insight_service;
 GRANT SELECT ON TABLE cortex.objects TO knowledge_service;
+GRANT SELECT ON TABLE cortex.objects TO sonar_service;
 GRANT SELECT ON TABLE cortex.objects TO ui_service;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.objects TO cortex_agent;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.objects TO cortex_service;
@@ -26411,6 +26481,7 @@ GRANT SELECT ON TABLE sonar.capture_items TO cortex_agent;
 GRANT SELECT ON TABLE sonar.capture_items TO cortex_reader;
 GRANT SELECT ON TABLE sonar.capture_items TO cortex_service;
 GRANT SELECT ON TABLE sonar.capture_items TO engine_mysql_owner;
+GRANT SELECT ON TABLE sonar.capture_items TO engine_mysql_service;
 GRANT SELECT,INSERT ON TABLE sonar.capture_items TO sonar_service;
 
 
@@ -26481,6 +26552,7 @@ GRANT SELECT ON TABLE sonar.capture_rows TO cortex_agent;
 GRANT SELECT ON TABLE sonar.capture_rows TO cortex_reader;
 GRANT SELECT ON TABLE sonar.capture_rows TO cortex_service;
 GRANT SELECT ON TABLE sonar.capture_rows TO engine_mysql_owner;
+GRANT SELECT ON TABLE sonar.capture_rows TO engine_mysql_service;
 GRANT SELECT,INSERT ON TABLE sonar.capture_rows TO sonar_service;
 
 
@@ -26494,6 +26566,7 @@ GRANT REFERENCES ON TABLE sonar.captures TO ui_owner;
 GRANT SELECT ON TABLE sonar.captures TO cortex_agent;
 GRANT SELECT ON TABLE sonar.captures TO cortex_reader;
 GRANT SELECT ON TABLE sonar.captures TO cortex_service;
+GRANT SELECT ON TABLE sonar.captures TO engine_mysql_service;
 GRANT SELECT,INSERT ON TABLE sonar.captures TO sonar_service;
 GRANT SELECT,REFERENCES ON TABLE sonar.captures TO engine_mysql_owner;
 

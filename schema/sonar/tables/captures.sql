@@ -102,6 +102,7 @@ GRANT SELECT ON TABLE sonar.captures TO cortex_service;
 GRANT SELECT ON TABLE sonar.captures TO cortex_agent;
 GRANT SELECT ON TABLE sonar.captures TO cortex_reader;
 GRANT SELECT,REFERENCES ON TABLE sonar.captures TO engine_mysql_owner;
+GRANT SELECT ON TABLE sonar.captures TO engine_mysql_service;
 GRANT REFERENCES ON TABLE sonar.captures TO insight_owner;
 GRANT REFERENCES ON TABLE sonar.captures TO knowledge_owner;
 GRANT REFERENCES ON TABLE sonar.captures TO ui_owner;

@@ -49,7 +49,7 @@ CREATE TRIGGER log_row AFTER INSERT OR DELETE OR UPDATE ON cortex.indexes FOR EA
 
 ALTER TABLE cortex.indexes ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY everyone ON cortex.indexes TO cortex_owner, cortex_service, cortex_agent, cortex_reader USING (true) WITH CHECK (true);
+CREATE POLICY everyone ON cortex.indexes TO cortex_owner, cortex_service, cortex_agent, cortex_reader, sonar_service USING (true) WITH CHECK (true);
 
 CREATE POLICY own_engine ON cortex.indexes USING ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of))) WITH CHECK ((design IN ( SELECT cortex.designs_of(CURRENT_USER) AS designs_of)));
 
@@ -65,5 +65,6 @@ GRANT SELECT ON TABLE cortex.indexes TO ui_service;
 GRANT REFERENCES ON TABLE cortex.indexes TO engine_mysql_owner;
 GRANT REFERENCES ON TABLE cortex.indexes TO sonar_owner;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cortex.indexes TO engine_mysql_service;
+GRANT SELECT ON TABLE cortex.indexes TO sonar_service;
 
 RESET ROLE;
