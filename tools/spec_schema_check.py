@@ -3,7 +3,7 @@
 against what the source installs (schema/dump/schema_forge_inventory.tsv, a fresh install of the source).
 
   1. every object the spec names: a name schema.object of an installed schema (cortex, engine_mysql, knowledge,
-     insight, ui), written in specs/, docs/ or README.md, is a table, view, function or column the source installs;
+     insight, ui, workspace, sonar), written in specs/, docs/ or README.md, is a table, view, function or column the source installs;
      a name in a part marked planned: (a decision's where, a sentence saying planned) is left out
   2. every count the README states of the store: its tables and objects in all, and each schema's tables
 
@@ -15,7 +15,7 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SCHEMAS = ("cortex", "engine_mysql", "knowledge", "insight", "ui")
+SCHEMAS = ("cortex", "engine_mysql", "knowledge", "insight", "ui", "workspace", "sonar")
 NAME = re.compile(r"\b(" + "|".join(SCHEMAS) + r")\.([a-z_][a-z0-9_]*)(?:\.([a-z_][a-z0-9_]*))?\b")
 
 

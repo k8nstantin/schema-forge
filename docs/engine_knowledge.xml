@@ -39,41 +39,41 @@
       same facts, so it carries no design fence.</p>
     <table>
       <head><cell>Table</cell><cell>Holds</cell></head>
-      <row><cell><c>builds</c></cell><cell>an engine version and flavor (references to cortex.engine_versions and
+      <row><cell><c>knowledge.builds</c></cell><cell>an engine version and flavor (references to cortex.engine_versions and
         cortex.engine_flavors), the build as the server names it (8.0.46), the image and its digest, its place in order</cell></row>
-      <row><cell><c>dimensions</c></cell><cell>what changes can come from. Server: version, SQL behaviour, text (character sets,
+      <row><cell><c>knowledge.dimensions</c></cell><cell>what changes can come from. Server: version, SQL behaviour, text (character sets,
         collations, letter case of names), time (time zones), scheduling, storage, security, replication and logging,
         limits, access, language (words, functions, types), installed features, the host. Schema: a change to an object,
         each object's captured context (its sql_mode, client character set, time zone, definer), data. Combined: another
         server, a scenario. Each is hard (across versions of one engine) or soft (across flavors or engines).</cell></row>
-      <row><cell><c>subject_kinds</c>, <c>subjects</c></cell><cell>anything a fact is about, by kind (a system variable, a
+      <row><cell><c>knowledge.subject_kinds</c>, <c>knowledge.subject_categories</c>, <c>knowledge.subjects</c></cell><cell>anything a fact is about, by kind (a system variable, a
         privilege, a word, a function, a data type, a character set, a collation, a storage engine, a plugin, an error, a
         sql_mode flag), each kind in a dimension, each subject unique per engine and kind</cell></row>
-      <row><cell><c>sources</c>, <c>passages</c></cell><cell>a manual page, a release note, a source file at a commit, the upgrade
+      <row><cell><c>knowledge.sources</c>, <c>knowledge.passages</c></cell><cell>a manual page, a release note, a source file at a commit, the upgrade
         checker's report; each passage with its text, its hash and an optional embedding</cell></row>
-      <row><cell><c>probes</c>, <c>probe_runs</c></cell><cell>a test (its statements, its subject, what each outcome means) and every
+      <row><cell><c>knowledge.probes</c>, <c>knowledge.probe_runs</c></cell><cell>a test (its statements, its subject, what each outcome means) and every
         run of it on a build: accepted, refused (errno, SQLSTATE and the server's message), changed on read-back, or the
         connection lost; who ran it and with which tool version</cell></row>
-      <row><cell><c>harvests</c></cell><cell>one tool's sweep of one kind on one build, its row count, and whether it was
+      <row><cell><c>knowledge.harvests</c></cell><cell>one tool's sweep of one kind on one build, its row count, and whether it was
         complete: a complete harvest that does not list a subject is what makes "not on this build" a fact</cell></row>
-      <row><cell><c>refreshes</c>, <c>stage_runs</c>, <c>verifications</c></cell><cell>the refresher's own log: each run of the
+      <row><cell><c>knowledge.refreshes</c>, <c>knowledge.stage_runs</c>, <c>knowledge.verifications</c></cell><cell>the refresher's own log: each run of the
         process, each stage within it, and each self-check with its result, so every fact traces to the run and the
         check that let it in</cell></row>
-      <row><cell><c>traits</c></cell><cell>the design columns a rule may test, registered by each engine (for example the
+      <row><cell><c>knowledge.traits</c></cell><cell>the design columns a rule may test, registered by each engine (for example the
         collation of a table, the sql_mode a routine was made under, an event's time zone, a privilege an account holds, a
         setting of the instance), each with how its table reaches what is judged (joins_by: id, object, grantee, or design
         for the whole instance), so the evaluator joins every trait the same way</cell></row>
-      <row><cell><c>rules</c>, <c>rule_fact_conditions</c>, <c>rule_trait_conditions</c>, <c>rule_move_conditions</c></cell><cell>a
+      <row><cell><c>knowledge.rules</c>, <c>knowledge.rule_fact_conditions</c>, <c>knowledge.rule_trait_conditions</c>, <c>knowledge.rule_move_conditions</c></cell><cell>a
         rule (its engine, dimension, move, verdict of breaks, changes, clear or working it out, hard or soft, its sentence,
         its state) and its conditions as typed rows: a fact of one subject, or of every subject a design trait's value names
         (one rule for every setting, privilege or collation a design uses, not one per subject), that differs across the
         move or, on the design's own build, is or is not a value; a design column compared with a value (equals, starts
         with, holds an item of a comma list such as a sql_mode flag, matches a pattern); a parameter of the move (equals,
         in, not in). Conditions in one group all hold; any group holding fires the rule.</cell></row>
-      <row><cell><c>rule_evidence</c>, <c>rule_crossings</c></cell><cell>what a rule rests on, each a probe run, a passage or a
+      <row><cell><c>knowledge.rule_evidence</c>, <c>knowledge.rule_crossings</c></cell><cell>what a rule rests on, each a probe run, a passage or a
         harvest; a rule that leads into another
         dimension (a version moved by dump and load starts a fresh server, whose defaults then apply)</cell></row>
-      <row><cell><c>hops</c></cell><cell>one build line to the next, up or down: how it is made (in place, dump and load,
+      <row><cell><c>knowledge.hops</c></cell><cell>one build line to the next, up or down: how it is made (in place, dump and load,
         replication) and whether it is supported, a rollback only, not supported, or not said by the manual; each with
         the passage that says so</cell></row>
     </table>
@@ -92,41 +92,41 @@
       build; a fact is never edited, a newer row supersedes it.</p>
     <table>
       <head><cell>Table</cell><cell>Typed columns, for example</cell></head>
-      <row><cell><c>k_variables_at</c></cell><cell>default global and session values, scope (global, session, both, or unknown
+      <row><cell><c>engine_mysql.k_variables_at</c></cell><cell>default global and session values, scope (global, session, both, or unknown
         where the probe cannot tell), minimum, maximum, where the value comes from, and the probe runs of SET GLOBAL, SET
         SESSION and SET PERSIST_ONLY</cell></row>
-      <row><cell><c>k_privileges_at</c></cell><cell>static or dynamic, the context it applies to, what it allows</cell></row>
-      <row><cell><c>k_keywords_at</c></cell><cell>reserved or not: from INFORMATION_SCHEMA.KEYWORDS on 8.0 and later; 5.7 has no such
+      <row><cell><c>engine_mysql.k_privileges_at</c></cell><cell>static or dynamic, the context it applies to, what it allows</cell></row>
+      <row><cell><c>engine_mysql.k_keywords_at</c></cell><cell>reserved or not: from INFORMATION_SCHEMA.KEYWORDS on 8.0 and later; 5.7 has no such
         table, and its probe is not built yet, so 5.7 has no keyword facts</cell></row>
-      <row><cell><c>k_functions_at</c>, <c>k_types_at</c></cell><cell>there or not, deprecated, and what changed</cell></row>
-      <row><cell><c>k_charsets_at</c>, <c>k_collations_at</c></cell><cell>default collation, maximum bytes a character, pad
+      <row><cell><c>engine_mysql.k_functions_at</c>, <c>engine_mysql.k_types_at</c></cell><cell>there or not, deprecated, and what changed</cell></row>
+      <row><cell><c>engine_mysql.k_charsets_at</c>, <c>engine_mysql.k_collations_at</c></cell><cell>default collation, maximum bytes a character, pad
         attribute</cell></row>
-      <row><cell><c>k_storage_engines_at</c>, <c>k_plugins_at</c></cell><cell>support (default, yes, no, disabled), status</cell></row>
-      <row><cell><c>k_errors_at</c></cell><cell>errno, SQLSTATE and the message as the server words it</cell></row>
-      <row><cell><c>k_sql_mode_flags_at</c></cell><cell>there or not, part of the default mode or not</cell></row>
-      <row><cell><c>k_components_at</c></cell><cell>installed or not (mysql.component, 8.0 and later)</cell></row>
-      <row><cell><c>k_status_variables_at</c></cell><cell>scope: global, session or both (SHOW GLOBAL and SESSION STATUS)</cell></row>
-      <row><cell><c>k_accounts_at</c></cell><cell>the built-in accounts: authentication plugin, locked or not</cell></row>
-      <row><cell><c>k_time_zones_at</c></cell><cell>the named time zones loaded, with or without leap seconds</cell></row>
-      <row><cell><c>k_limits_at</c></cell><cell>a limit's value and unit (characters, bytes, columns, indexes, parts, levels,
+      <row><cell><c>engine_mysql.k_storage_engines_at</c>, <c>engine_mysql.k_plugins_at</c></cell><cell>support (default, yes, no, disabled), status</cell></row>
+      <row><cell><c>engine_mysql.k_errors_at</c></cell><cell>errno, SQLSTATE and the message as the server words it</cell></row>
+      <row><cell><c>engine_mysql.k_sql_mode_flags_at</c></cell><cell>there or not, part of the default mode or not</cell></row>
+      <row><cell><c>engine_mysql.k_components_at</c></cell><cell>installed or not (mysql.component, 8.0 and later)</cell></row>
+      <row><cell><c>engine_mysql.k_status_variables_at</c></cell><cell>scope: global, session or both (SHOW GLOBAL and SESSION STATUS)</cell></row>
+      <row><cell><c>engine_mysql.k_accounts_at</c></cell><cell>the built-in accounts: authentication plugin, locked or not</cell></row>
+      <row><cell><c>engine_mysql.k_time_zones_at</c></cell><cell>the named time zones loaded, with or without leap seconds</cell></row>
+      <row><cell><c>engine_mysql.k_limits_at</c></cell><cell>a limit's value and unit (characters, bytes, columns, indexes, parts, levels,
         items), with the probe run at the limit and the one past it</cell></row>
-      <row><cell><c>k_syntax_at</c></cell><cell>a statement or clause accepted or not, and its effect: enforced, parsed and
+      <row><cell><c>engine_mysql.k_syntax_at</c></cell><cell>a statement or clause accepted or not, and its effect: enforced, parsed and
         ignored, read back changed, or as written; never absent</cell></row>
-      <row><cell><c>k_catalog_columns_at</c></cell><cell>every column of information_schema, performance_schema, mysql and sys:
+      <row><cell><c>engine_mysql.k_catalog_columns_at</c></cell><cell>every column of information_schema, performance_schema, mysql and sys:
         its type and position</cell></row>
-      <row><cell><c>k_help_topics_at</c></cell><cell>the server's own help: category, text, example, manual page, keywords</cell></row>
-      <row><cell><c>k_ps_setup_at</c></cell><cell>every performance_schema setup entry (instrument, consumer, thread, logger, meter,
+      <row><cell><c>engine_mysql.k_help_topics_at</c></cell><cell>the server's own help: category, text, example, manual page, keywords</cell></row>
+      <row><cell><c>engine_mysql.k_ps_setup_at</c></cell><cell>every performance_schema setup entry (instrument, consumer, thread, logger, meter,
         metric, actor, object, timer) as a fresh server has it, one table with a setup column</cell></row>
-      <row><cell><c>k_costs_at</c></cell><cell>the optimizer's cost constants (server and engine), value and default</cell></row>
-      <row><cell><c>k_innodb_metrics_at</c></cell><cell>the InnoDB metrics a build has, enabled or not</cell></row>
-      <row><cell><c>k_stopwords_at</c></cell><cell>InnoDB's default full-text stopwords</cell></row>
-      <row><cell><c>k_spatial_systems_at</c>, <c>k_units_at</c></cell><cell>the spatial reference systems and units of
+      <row><cell><c>engine_mysql.k_costs_at</c></cell><cell>the optimizer's cost constants (server and engine), value and default</cell></row>
+      <row><cell><c>engine_mysql.k_innodb_metrics_at</c></cell><cell>the InnoDB metrics a build has, enabled or not</cell></row>
+      <row><cell><c>engine_mysql.k_stopwords_at</c></cell><cell>InnoDB's default full-text stopwords</cell></row>
+      <row><cell><c>engine_mysql.k_spatial_systems_at</c>, <c>engine_mysql.k_units_at</c></cell><cell>the spatial reference systems and units of
         measure a build ships (8.0 and later)</cell></row>
-      <row><cell><c>k_optimizer_switches_at</c></cell><cell>each optimizer_switch flag, on or off by default</cell></row>
-      <row><cell><c>k_builtin_routines_at</c>, <c>k_sys_config_at</c></cell><cell>the routines a build ships in sys and
+      <row><cell><c>engine_mysql.k_optimizer_switches_at</c></cell><cell>each optimizer_switch flag, on or off by default</cell></row>
+      <row><cell><c>engine_mysql.k_builtin_routines_at</c>, <c>engine_mysql.k_sys_config_at</c></cell><cell>the routines a build ships in sys and
         mysql, and sys's own settings</cell></row>
-      <row><cell><c>k_account_grants_at</c></cell><cell>the grants a fresh server holds for the accounts it ships</cell></row>
-      <row><cell><c>k_startup_options_at</c></cell><cell>the server's command-line options (mysqld --verbose --help): what each
+      <row><cell><c>engine_mysql.k_account_grants_at</c></cell><cell>the grants a fresh server holds for the accounts it ships</cell></row>
+      <row><cell><c>engine_mysql.k_startup_options_at</c></cell><cell>the server's command-line options (mysqld --verbose --help): what each
         takes and its default</cell></row>
     </table>
     <p>engine_mysql's tables in all: 61, counted against MySQL's own catalog by tools/mysql/catalog_map_check.py, which
@@ -134,10 +134,12 @@
       (engines/mysql/catalog_map.toml) and checks every kind's facts table and every trait's column is installed. Its
       source (schema/engine_mysql, one file per table, no versions: decision no-migrations-ever) holds its design tables,
       its connection, the 30 k_ tables above, and the design tables only MySQL has that the catalog needed besides:
-      plugins, histograms, replication_channels, replication_filters, replication_failover_sources and
-      group_replication_actions (a kind of object such as mysql/plugin is a row of cortex.object_kinds). What every
-      engine has is the cortex's: an instance's settings,
-      an extract's size and activity layers, live changes. A new release of MySQL is rows: a
+      engine_mysql.plugins, engine_mysql.histograms, engine_mysql.replication_channels, engine_mysql.replication_filters,
+      engine_mysql.replication_failover_sources and engine_mysql.group_replication_actions (a kind of object such as
+      mysql/plugin is a row of cortex.object_kinds). What every engine has is the cortex's: an instance's settings
+      (cortex.instance_settings) and live changes (cortex.live_changes, cortex.live_change_statements); the size and
+      activity measures are Sonar's (sonar.object_sizes, sonar.object_activity, sonar.index_activity,
+      sonar.statement_digests). A new release of MySQL is rows: a
       build, its subjects and their facts; only a new kind of knowledge, or a new column of what a person designs, is a
       change of the tables.</p>
     <p>Another engine adds its own k_ tables in its namespace on the same shared machine; the rules machinery does not

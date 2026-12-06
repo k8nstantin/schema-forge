@@ -26,6 +26,13 @@ CREATE SCHEMA cortex;
 ALTER SCHEMA cortex OWNER TO cortex_owner;
 
 --
+-- Name: SCHEMA cortex; Type: COMMENT; Schema: -; Owner: cortex_owner
+--
+
+COMMENT ON SCHEMA cortex IS 'the cortex, the information system every engine shares and that names none: designs and their history (branches, turns, operations, row changes, locked versions), the model every engine shares (namespaces, objects, columns, indexes, keys, dependencies) and the plugs every engine fits into (plugins, engines, versions, flavors, kinds of object) (decision cortex-and-engine-schemas)';
+
+
+--
 -- Name: engine_mysql; Type: SCHEMA; Schema: -; Owner: engine_mysql_owner
 --
 
@@ -33,6 +40,13 @@ CREATE SCHEMA engine_mysql;
 
 
 ALTER SCHEMA engine_mysql OWNER TO engine_mysql_owner;
+
+--
+-- Name: SCHEMA engine_mysql; Type: COMMENT; Schema: -; Owner: engine_mysql_owner
+--
+
+COMMENT ON SCHEMA engine_mysql IS 'MySQL''s engine plugin, for MySQL 5.7, 8.0, 8.4 and 9.7 and its flavors: what only MySQL knows of a design, each table extending the cortex row of its kind with the same id; its connections'' details; and MySQL''s knowledge base, the facts of each build (the k_*_at tables) with their evidence (decisions service-plugins and knowledge-owner; docs/mysql_engine.xml, docs/engine_knowledge.xml)';
+
 
 --
 -- Name: extensions; Type: SCHEMA; Schema: -; Owner: cortex_owner
@@ -44,6 +58,13 @@ CREATE SCHEMA extensions;
 ALTER SCHEMA extensions OWNER TO cortex_owner;
 
 --
+-- Name: SCHEMA extensions; Type: COMMENT; Schema: -; Owner: cortex_owner
+--
+
+COMMENT ON SCHEMA extensions IS 'the PostgreSQL extensions the store requires, kept apart from every owner''s tables: pgvector, whose vector type the knowledge''s passages use (decisions pgvector-bundled and knowledge-vectors)';
+
+
+--
 -- Name: insight; Type: SCHEMA; Schema: -; Owner: insight_owner
 --
 
@@ -53,6 +74,13 @@ CREATE SCHEMA insight;
 ALTER SCHEMA insight OWNER TO insight_owner;
 
 --
+-- Name: SCHEMA insight; Type: COMMENT; Schema: -; Owner: insight_owner
+--
+
+COMMENT ON SCHEMA insight IS 'what is worked out about the model, a derived feature: rows worked out from each design and never logged, such as the links between objects read from their bodies with the line and statement as evidence (decision insight-layer)';
+
+
+--
 -- Name: knowledge; Type: SCHEMA; Schema: -; Owner: knowledge_owner
 --
 
@@ -60,6 +88,13 @@ CREATE SCHEMA knowledge;
 
 
 ALTER SCHEMA knowledge OWNER TO knowledge_owner;
+
+--
+-- Name: SCHEMA knowledge; Type: COMMENT; Schema: -; Owner: knowledge_owner
+--
+
+COMMENT ON SCHEMA knowledge IS 'the engines'' knowledge, shared and engine-neutral as the cortex is, global to every design: builds, dimensions, subjects, sources and passages, probes and their runs, harvests, the refresher''s own log, and the rules as rows; each engine''s typed facts are in its own schema (decisions knowledge-owner and knowledge-global-tables; docs/engine_knowledge.xml)';
+
 
 --
 -- Name: sonar; Type: SCHEMA; Schema: -; Owner: sonar_owner
@@ -85,6 +120,13 @@ CREATE SCHEMA ui;
 
 
 ALTER SCHEMA ui OWNER TO ui_owner;
+
+--
+-- Name: SCHEMA ui; Type: COMMENT; Schema: -; Owner: ui_owner
+--
+
+COMMENT ON SCHEMA ui IS 'the UI''s own state, a feature apart from the cortex: what people keep of what it shows (a person''s categories), every change an operation of a turn, undone with the design (decision canvas-state; docs/ui_screens.xml)';
+
 
 --
 -- Name: workspace; Type: SCHEMA; Schema: -; Owner: workspace_owner
