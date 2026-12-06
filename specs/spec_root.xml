@@ -90,6 +90,7 @@
       <tool path="tools/spec_decisions_list.py">The spec's decisions (specs/spec_root.xml), one per line</tool>
       <tool path="tools/spec_schema_check.py">The last link of the chain (spec → schema → container → local → container → spec)</tool>
       <tool path="tools/spec_tools_check.py">The tools against the spec</tool>
+      <tool path="tools/test_srs_follows_code_check.py">The proof of tools/srs_follows_code_check.py, on planted defects in a throwaway worktree of this checkout: a clean tree passes; a table the spec names only by its bare name fails, named; a change of the code with no change of the spec fails, named</tool>
       <tool path="tools/srs_follows_code_check.py">The SRS (the spec, the README and the site) moves with every change, since a change starts in the spec and ends in the site and the README (the owner, 2026-12-06)</tool>
       <tool path="tools/app/connections_proof.py">Proves Connections (specs/tasks/SF-208-ui-phases.xml, step 2) before it touches the owner's store</tool>
       <tool path="tools/app/app_proof_stack.py">The stack the app's proofs run on, made for one run and removed after</tool>

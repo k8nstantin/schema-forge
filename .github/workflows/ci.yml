@@ -22,6 +22,8 @@ jobs:
           python-version: "3.12"
       # The one command (specs/build_rules.xml one-check), the same here as on every developer's machine.
       - run: python3 tools/repository_rules_check.py
+      # the SRS check proved on planted defects (decision srs-follows-code)
+      - run: python3 tools/test_srs_follows_code_check.py
       # the chain's last link: what the spec says of the schema against what the source installs
       - run: python3 tools/spec_schema_check.py
       # the two structures locked (rule structures-first): every screen element's table in the installed schema, no ui
