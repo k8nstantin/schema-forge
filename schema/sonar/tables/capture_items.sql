@@ -85,6 +85,7 @@ GRANT SELECT ON TABLE sonar.capture_items TO cortex_service;
 GRANT SELECT ON TABLE sonar.capture_items TO cortex_agent;
 GRANT SELECT ON TABLE sonar.capture_items TO cortex_reader;
 GRANT SELECT ON TABLE sonar.capture_items TO engine_mysql_owner;
+GRANT SELECT ON TABLE sonar.capture_items TO engine_mysql_service;
 
 GRANT UPDATE(state) ON TABLE sonar.capture_items TO sonar_service;
 

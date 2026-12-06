@@ -167,3 +167,4 @@ knowledge/tables/rule_trait_conditions.sql
 knowledge/tables/verifications.sql
 ui/tables/categories.sql
 ui/tables/category_members.sql
+sonar/functions/analyze_capture.sql

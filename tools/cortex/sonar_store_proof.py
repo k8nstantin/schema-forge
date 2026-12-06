@@ -105,6 +105,35 @@ def main():
         check(rc == 0 and out.split() == ["2", "1"], f"engine_mysql_owner reads its engine's captures and rows: {out.split() if rc == 0 else err}", err)
         rc, _, err = as_role("engine_mysql_owner", "UPDATE sonar.captures SET sharing = 'global';")
         check(rc != 0 and "permission denied" in err, "engine_mysql_owner writes no capture", err)
+        # the engine populates its own tables from what Sonar captured of its engine
+        rc, out, err = as_role("engine_mysql_service", "SELECT count(*) FROM sonar.captures; SELECT count(*) FROM sonar.capture_rows; SELECT count(*) FROM sonar.capture_items;")
+        check(rc == 0 and out.split() == ["2", "1", "1"], f"engine_mysql_service reads its engine's captures, rows and items: {out.split() if rc == 0 else err}", err)
+        rc, _, err = as_role("engine_mysql_service", f"INSERT INTO sonar.capture_rows (capture, item, position, \"row\") VALUES ('{cap}', '{item}', 3, '{{}}');")
+        check(rc != 0 and "permission denied" in err, "engine_mysql_service writes no captured row", err)
+        # a capture's own tables analyzed as their owner, which Sonar's account may not do itself
+        rc, _, err = sonar(f"ANALYZE sonar.capture_rows_{hexid};")
+        before = store.value(f"SELECT reltuples FROM pg_class WHERE relname = 'capture_rows_{hexid}'")
+        rc, _, err = sonar(f"SELECT sonar.analyze_capture('{cap}');")
+        after = store.value(f"SELECT reltuples FROM pg_class WHERE relname = 'capture_rows_{hexid}'")
+        check(rc == 0 and before == "-1" and after == "1", f"sonar.analyze_capture gathers a capture's statistics its account could not (row estimate {before} before, {after} after)", err)
+
+        # a statement digest is kept under the database the server keys it by, one of the design's namespaces
+        from sf.cortex_test_fixture import in_turn, new_design
+        d1, b1 = new_design(store, "sonar-digests", "mysql", "8.0", "mysql")
+        d2, b2 = new_design(store, "sonar-digests-other", "mysql", "8.0", "mysql")
+        store.sql(in_turn(d1, b1, f"INSERT INTO cortex.namespaces (design, name, position) VALUES ('{d1}', 'shop', 1), ('{d1}', 'billing', 2);"))
+        store.sql(in_turn(d2, b2, f"INSERT INTO cortex.namespaces (design, name, position) VALUES ('{d2}', 'elsewhere', 1);"))
+        ns = lambda d, n: f"(SELECT id FROM cortex.namespaces WHERE design = '{d}' AND name = '{n}')"  # noqa: E731
+        digest = lambda d, n: (f"INSERT INTO sonar.statement_digests (design, capture, namespace, digest, statement, executions) "  # noqa: E731
+                               f"VALUES ('{d}', '{stats}', {ns(d, n)}, 'abc', 'SELECT ?', 1);")
+        rc, _, err = sonar(digest(d1, "shop") + digest(d1, "billing"))
+        check(rc == 0, "one statement run in two databases is kept twice, once under each", err)
+        rc, _, err = sonar(digest(d1, "shop"))
+        # the capture's own table refuses it, by its copy of the key (statement_digests_<capture>_capture_namespace_digest_key)
+        check(rc != 0 and "_capture_namespace_digest_key" in err, "the same statement twice in one database of one capture is refused", err)
+        rc, _, err = sonar(f"INSERT INTO sonar.statement_digests (design, capture, namespace, digest, statement, executions) "
+                           f"VALUES ('{d1}', '{stats}', {ns(d2, 'elsewhere')}, 'def', 'SELECT ?', 1);")
+        check(rc != 0 and "statement_digests_design_namespace_fkey" in err, "a digest under another design's database is refused", err)
 
         rc, _, err = sonar(f"SELECT sonar.drop_capture('{cap}');")
         check(rc != 0 and "cancel it first" in err, "drop_capture refuses a capture still reading", err)
