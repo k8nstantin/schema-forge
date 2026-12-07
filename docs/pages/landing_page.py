@@ -55,6 +55,7 @@ body = f"""
 <header class="hero">
   <p class="eyebrow">Open source · MySQL, PostgreSQL, Iceberg · MCP</p>
   <h1>You design the structure. Your agents build on it.</h1>
+  <p class="claim">Change anything. Break nothing. You and your agents, together.</p>
   <p class="big">Everyone is wrapping AI in another harness. Agents need something stronger: a structure. A database schema is the most exact spec an agent can be given: every table, column, key and type stated once, and held by the database itself.</p>
   <p>%PRODUCT% is where you design that structure and keep control of it: the source your data comes from, the destination it lands in (an analytics store, a lakehouse, the schema behind your app), on each engine, with that engine's full knowledge, release by release, inside the design. Your coding agent works on the same design through MCP; you see every change it makes, and you decide what lands.</p>
   <div class="btns"><a class="btn btn-primary" href="#why">Why it works</a>
@@ -107,7 +108,9 @@ body = f"""
 <div class="btns"><a class="btn btn-primary" href="{e(L.get("contribute", "#"))}">Contribute with your agent</a>
 <a class="btn btn-outline" href="{e(L.get("home", "#"))}">Read the design</a></div></div></section>
 """
-CSS = """.hero p.big{font-size:21px;color:var(--ink);font-weight:500}
+CSS = """.hero p.claim{font-size:28px;line-height:1.25;font-weight:700;color:var(--accent);margin:-6px 0 22px}
+@media (max-width:640px){.hero p.claim{font-size:22px}}
+.hero p.big{font-size:21px;color:var(--ink);font-weight:500}
 .screen-hero{padding-top:0}.screen-hero .shot{box-shadow:0 18px 48px rgba(0,0,0,.45)}
 .card.big{padding:22px 22px 18px}.card.big h3{font-size:22px;margin-bottom:8px}.card.big p{font-size:15.5px}.card .go{display:block;margin-top:12px;font:600 13px var(--mono)}
 .shot{display:block;width:100%;height:auto;border-radius:10px;border:1px solid var(--line)}
