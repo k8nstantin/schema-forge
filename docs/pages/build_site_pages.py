@@ -27,7 +27,9 @@ for file, html in docs.PAGES.items():
     open(os.path.join(site, file), "w", encoding="utf-8").write(html)
 shutil.copy(os.path.join(here, "favicon.svg"), os.path.join(site, "favicon.svg"))
 os.makedirs(os.path.join(site, "screenshots"), exist_ok=True)
-shutil.copy(os.path.join(here, "..", "screenshots", "table-and-turn.jpg"), os.path.join(site, "screenshots", "table-and-turn.jpg"))
+shots = os.path.join(here, "..", "screenshots")
+for shot_file in ("table-and-turn.jpg", "neighbourhood-graph.jpg"):  # only the screenshots a page shows are published
+    shutil.copy(os.path.join(shots, shot_file), os.path.join(site, "screenshots", shot_file))
 brief = sys.modules["agent_brief_page"]
 open(os.path.join(site, "llms.txt"), "w", encoding="utf-8").write(brief.LLMS_TXT)
 open(os.path.join(site, "agents.xml"), "w", encoding="utf-8").write(brief.AGENTS_XML)
