@@ -223,7 +223,7 @@ class Svg:
 
 
 # --- the look and the shared head ---------------------------------------------------------------------------------
-PAGES = [("home", "Start here"), ("architecture", "Architecture"), ("engines", "Engines"), ("database", "Database"),("template", "Owner Template"), ("build-spec", "Build Spec"), ("contribute", "Contribute")]
+PAGES = [("home", "Start here"), ("how", "How it works"), ("architecture", "Architecture"), ("engines", "Engines"), ("database", "Database"),("template", "Owner Template"), ("build-spec", "Build Spec"), ("contribute", "Contribute")]
 
 
 def _parameters():
@@ -246,7 +246,7 @@ def task_title(task):
     return f"{task.get('id')} · {task.get('name')}: {task.get('title')}"
 
 
-FILES = {"site": "index.html", "home": "start.html", "architecture": "architecture.html", "database": "database.html","template": "template.html",
+FILES = {"site": "index.html", "home": "start.html", "how": "how-it-works.html","architecture": "architecture.html", "database": "database.html","template": "template.html",
          "build-spec": "build-spec.html", "engines": "engines.html", "contribute": "contribute.html"}
 
 

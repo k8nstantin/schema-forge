@@ -58,7 +58,7 @@ body = f"""
   <p class="claim">Change anything. Break nothing. You and your agents, together.</p>
   <p class="big">Everyone is wrapping AI in another harness. Agents need something stronger: a structure. A database schema is the most exact spec an agent can be given: every table, column, key and type stated once, and held by the database itself.</p>
   <p>%PRODUCT% is where you design that structure and keep control of it: the source your data comes from, the destination it lands in (an analytics store, a lakehouse, the schema behind your app), on each engine, with that engine's full knowledge, release by release, inside the design. Your coding agent works on the same design through MCP; you see every change it makes, and you decide what lands.</p>
-  <div class="btns"><a class="btn btn-primary" href="#why">Why it works</a>
+  <div class="btns"><a class="btn btn-primary" href="{e(L.get("how", "#"))}">How it works</a>
   <a class="btn btn-secondary" href="%REPO%">GitHub</a>
   <a class="btn btn-secondary" href="{e(L.get("contribute", "#"))}">Build it with us</a></div>
   <span class="note">Being built in the open, every database a plugin.</span>

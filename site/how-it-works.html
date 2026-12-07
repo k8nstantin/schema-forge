@@ -1,0 +1,228 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="alternate" type="application/xml" title="For coding agents: the brief, agents.xml" href="https://k8nstantin.github.io/schema-forge/agents.xml">
+<title>How SchemaForge works</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap">
+<style>
+:root{
+  --bg:#F8F4FB;--surface:#FFFFFF;--raised:#FBF8FD;--ink:#1F062A;--ink2:#3B2447;--muted:#6B5A74;--line:#E3D9EA;
+  --accent:#9500BF;--accent-soft:#F3E3FA;--engine:#0E7C86;--engine-soft:#DDF2F3;--log:#8A5A00;--log-soft:#FBF0DA;
+  --crit:#B42318;--crit-soft:#FDECEA;
+  --head:"Space Grotesk",system-ui,-apple-system,"Segoe UI",sans-serif;--sans:system-ui,-apple-system,"Segoe UI",Arial,sans-serif;
+  --mono:"JetBrains Mono","Fira Code",ui-monospace,SFMono-Regular,Menlo,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;
+  --bg:#1F062A;--surface:#2A0F38;--raised:#331545;--ink:#FFFFFF;--ink2:#E3D6EC;--muted:#ADACAC;--line:#45285A;
+  --accent:#CC66FF;--accent-soft:#3C1452;--engine:#4FD1C5;--engine-soft:#123B3B;--log:#E8B04A;--log-soft:#33270F;--crit:#F97066;--crit-soft:#3A1A18}}
+:root[data-theme="dark"]{color-scheme:dark;
+  --bg:#1F062A;--surface:#2A0F38;--raised:#331545;--ink:#FFFFFF;--ink2:#E3D6EC;--muted:#ADACAC;--line:#45285A;
+  --accent:#CC66FF;--accent-soft:#3C1452;--engine:#4FD1C5;--engine-soft:#123B3B;--log:#E8B04A;--log-soft:#33270F;--crit:#F97066;--crit-soft:#3A1A18}
+*{box-sizing:border-box}
+.hero{background:linear-gradient(160deg,#1F062A 0%,#2A0838 55%,#3A0A4D 100%);color:#FFFFFF;border-radius:18px;padding:56px 28px 48px;margin:0 0 8px;position:relative;overflow:hidden}
+.hero::after{content:"";position:absolute;right:-120px;top:-120px;width:420px;height:420px;border-radius:50%;background:radial-gradient(closest-side,rgba(204,102,255,.35),transparent);pointer-events:none}
+.hero .eyebrow{font:500 12px/1.4 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:#CC66FF;margin:0 0 14px}
+.hero h1{color:#FFFFFF;font-size:52px;margin:0 0 16px;max-width:22ch}
+.hero p{color:#E3D6EC;font-size:18px;max-width:62ch;margin:0 0 24px}
+.btns{display:flex;flex-wrap:wrap;gap:10px;position:relative;z-index:1}
+.btn{display:inline-block;font:600 15px/1 var(--sans);padding:13px 20px;border-radius:10px;text-decoration:none;border:1.5px solid transparent}
+.btn-primary{background:#9500BF;color:#FFFFFF;border-color:#9500BF}.btn-primary:hover{background:#B500BA;border-color:#B500BA;color:#FFFFFF}
+.btn-secondary{background:transparent;color:#FFFFFF;border-color:rgba(255,255,255,.35)}.btn-secondary:hover{border-color:#CC66FF;color:#CC66FF}
+.note{display:inline-block;margin-top:22px;font:500 12.5px var(--mono);color:#ADACAC;position:relative;z-index:1}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px;margin-top:18px}
+.cards.two{grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr))}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:18px 18px 16px;min-width:0}
+.card h3{margin:0 0 6px;font-size:18px}.card p{margin:0;color:var(--ink2);font-size:14.5px}
+a.card{display:block;text-decoration:none;color:var(--ink)}a.card:hover{border-color:var(--accent)}a.card .go{display:block;margin-top:10px;color:var(--accent);font:600 13px var(--mono)}
+.kicker{font:500 12px/1.4 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--accent);margin:0 0 6px}
+.cta{background:var(--accent-soft);border:1px solid var(--line);border-radius:18px;padding:28px 24px}
+.foot{margin-top:56px;padding-top:18px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:8px 18px;font-size:13px;color:var(--muted)}
+@media (max-width:640px){.nav{position:static}.nav .sub{display:none}.hero{padding:40px 18px 36px}.hero h1{font-size:36px}.hero p{font-size:16px}}
+html{scroll-padding-top:calc(env(safe-area-inset-top,0px) + 120px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 var(--sans);-webkit-font-smoothing:antialiased}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:70;background:var(--bg)}
+.wrap{max-width:1120px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:20px 80px}
+.nav{position:sticky;top:env(safe-area-inset-top,0px);z-index:60;display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:0 0 14px;padding:8px 10px;background:var(--surface);border:1px solid var(--line);border-radius:10px}
+.nav .brand{font:600 15px/1 var(--head);color:var(--ink);border:0;padding:5px 8px 5px 2px}.nav .brand::before{content:"";display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--accent);margin-right:8px;vertical-align:0}
+.nav .l{font:500 10.5px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 4px 0 2px}
+.nav a{color:var(--ink);text-decoration:none;border:1px solid var(--line);border-radius:999px;padding:5px 12px;font-size:13px;white-space:nowrap}
+.nav a:hover{border-color:var(--accent);color:var(--accent)}
+.nav a[aria-current="page"]{background:var(--accent);border-color:var(--accent);color:var(--surface)}
+.nav .sub{flex-basis:100%;display:flex;flex-wrap:wrap;gap:4px 10px;padding-top:6px;border-top:1px solid var(--line);font-size:13px}
+.nav .sub a{border:0;padding:0;color:var(--accent);border-radius:0}
+.agents{margin-top:56px;border:1px dashed var(--accent);border-radius:14px;padding:18px 20px;background:var(--surface)}.agents p{margin:0 0 12px;max-width:80ch;color:var(--ink2)}.agents .kicker{margin-bottom:6px}
+.btn-outline{background:transparent;color:var(--accent);border-color:var(--accent)}.btn-outline:hover{background:var(--accent);color:#FFFFFF}
+.tb{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));border:1.5px solid var(--ink);background:var(--surface)}
+.tb div{padding:8px 12px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);min-width:0}
+.tb span{display:block;font:500 10.5px/1.2 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.tb b{font:500 14px/1.4 var(--mono);overflow-wrap:anywhere}.tb a{color:var(--accent)}
+h1{font:600 44px/1.08 var(--head);letter-spacing:-.01em;margin:22px 0 8px;text-wrap:balance}
+h2{font:600 28px/1.15 var(--head);letter-spacing:-.01em;margin:0 0 8px;text-wrap:balance;display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px}
+h3{font:600 21px/1.2 var(--head);margin:22px 0 6px;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}
+h4{margin:0 0 6px;font-size:15px}
+.draft{font:600 12px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--log);background:var(--log-soft);border:1px solid var(--log);border-radius:999px;padding:2px 10px;vertical-align:middle}
+.path{font:400 12.5px var(--mono);color:var(--muted)}
+.lede{color:var(--ink2);max-width:78ch;margin:0 0 14px}
+p{max-width:82ch}
+.small{font-size:13px;color:var(--muted)}
+code{font:13px var(--mono);background:var(--raised);border:1px solid var(--line);border-radius:4px;padding:0 4px;overflow-wrap:anywhere}
+a{color:var(--accent)}a:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+section{margin:52px 0 0}
+figure{margin:14px 0 0;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px;overflow-x:auto}
+figure svg{display:block;width:100%;height:auto;min-width:680px}
+figcaption{font-size:13.5px;color:var(--muted);margin-top:10px;max-width:86ch}
+.d text{fill:var(--ink);font:12.5px var(--sans)}.d .m{font-family:var(--mono);font-size:12px}.d .b6{font-weight:600}
+.d .lb{font-size:11px;fill:var(--muted)}.d .cap{font:600 11px var(--mono);letter-spacing:.06em;text-transform:uppercase;fill:var(--muted)}
+.d .halo{paint-order:stroke;stroke:var(--surface);stroke-width:4px;stroke-linejoin:round}
+.d .box{fill:var(--surface);stroke:var(--ink2);stroke-width:1.2}
+.d .pri{fill:var(--accent-soft);stroke:var(--accent);stroke-width:1.6}
+.d .eng{fill:var(--engine-soft);stroke:var(--engine);stroke-width:1.4}
+.d .lg{fill:var(--log-soft);stroke:var(--log);stroke-width:1.4}
+.d .file{fill:var(--raised);stroke:var(--ink);stroke-width:1.5}
+.d .band{fill:none;stroke:var(--line);stroke-width:1.2;stroke-dasharray:5 4}
+.d .ea{stroke:var(--accent);stroke-width:1.4;fill:none}.d .es{stroke:var(--muted);stroke-width:1.1;fill:none;stroke-dasharray:4 3}
+.d .mkf{fill:var(--accent)}.d .mkm{fill:var(--muted)}
+.d a:hover rect{stroke-width:2.4}
+table.t{border-collapse:collapse;width:100%;font-size:14px;background:var(--surface);border:1px solid var(--line)}
+table.t th{text-align:left;font:500 11px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding:8px 10px;border-bottom:1px solid var(--line);background:var(--raised)}
+table.t td{padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top;color:var(--ink2)}
+.scroll{overflow-x:auto}
+.pill{display:inline-block;font:500 11.5px var(--mono);border-radius:999px;padding:1px 9px;white-space:nowrap;border:1px solid var(--line);color:var(--ink2);background:var(--raised)}
+.pill.ok{color:var(--accent);background:var(--accent-soft);border-color:transparent}
+.pill.open{color:var(--log);background:var(--log-soft);border-color:transparent}
+.pill.eng{color:var(--engine);background:var(--engine-soft);border-color:transparent}
+.lab{font:500 10.5px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-right:6px}
+details{border-top:1px solid var(--line);padding:8px 0}summary{cursor:pointer;font-weight:600}
+pre{margin:8px 0 0;background:var(--raised);border:1px solid var(--line);border-radius:8px;padding:12px 14px;font:12.5px/1.55 var(--mono);color:var(--ink2);overflow:auto;white-space:pre}
+@media (max-width:640px){h1{font-size:34px}}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+
+.machine .frame{overflow-x:auto;border-radius:18px;background:radial-gradient(ellipse at 55% 45%,#2B0B3B,#14031C 75%);border:1px solid #3E1752}
+.machine svg.m{display:block;width:100%;min-width:1100px;height:auto}
+.machine svg.m text{font-family:var(--sans);fill:#F4EAFA}
+.machine .t1{font:700 26px var(--head)}.machine .t2{font:600 17px var(--sans)}.machine .t3{font:400 15px var(--sans);fill:#CDB6DB}
+.machine .mono{font:500 14px var(--mono)}
+.machine .spin{transform-box:fill-box;transform-origin:center;animation:sfspin var(--d,8s) linear infinite}
+.machine .ccw{animation-direction:reverse}
+.machine .beltmove{animation:sfbelt 9s linear infinite}
+.machine .blink{animation:sfblink 1.2s steps(2) infinite}
+@keyframes sfspin{to{transform:rotate(360deg)}}
+@keyframes sfbelt{to{transform:translateX(420px)}}
+@keyframes sfblink{50%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.machine .spin,.machine .beltmove,.machine .blink{animation:none}.machine .tok{display:none}}
+.machine .legend{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15em),1fr));gap:12px;margin-top:18px}
+.machine .legend div{border-left:4px solid;padding:4px 12px}
+.machine .legend b{display:block;font:700 17px var(--head)}.machine .legend span{color:var(--ink2);font-size:14.5px}
+</style>
+<div class="wrap"><span id="top"></span><nav class="nav" aria-label="SchemaForge"><a class="brand" href="index.html">SchemaForge</a><a href="start.html">Start here</a><a href="#top" aria-current="page">How it works</a><a href="architecture.html">Architecture</a><a href="engines.html">Engines</a><a href="database.html">Database</a><a href="template.html">Owner Template</a><a href="build-spec.html">Build Spec</a><a href="contribute.html">Contribute</a><a href="https://github.com/k8nstantin/schema-forge" target="_blank" rel="noopener">GitHub</a></nav>
+<header class="hero">
+  <p class="eyebrow">How it works</p>
+  <h1>The machine: raw servers in, proven answers out.</h1>
+  <p>Two gear trains do the gathering. The harvester learns each MySQL release from its own server; Sonar reads your database
+  exactly as it is. Everything lands as rows in one store, and the rules gearbox meshes the two to answer: what does this change,
+  this version, this server do to my schema?</p>
+  <div class="btns"><a class="btn btn-primary" href="index.html">Back to the front page</a>
+  <a class="btn btn-secondary" href="database.html">The database</a></div>
+</header>
+<section id="machine" class="machine"><div class="frame">
+<svg class="m" viewBox="0 0 1600 960" role="img" aria-label="SchemaForge as a machine: release servers feed the harvester gear train, your server and dump feed the Sonar gear train, both fill one PostgreSQL store, and a rules gearbox meshes engine knowledge with your design to give answers to you on the canvas and your agent through MCP.">
+<defs>
+  <linearGradient id="cyl" x1="0" x2="1"><stop offset="0" stop-color="#3C1452"/><stop offset=".5" stop-color="#5B2077"/><stop offset="1" stop-color="#2A0838"/></linearGradient>
+  <linearGradient id="srv" x1="0" x2="1"><stop offset="0" stop-color="#2E1240"/><stop offset="1" stop-color="#47205C"/></linearGradient>
+  <marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#9E8AAA"/></marker>
+  <clipPath id="beltclip"><rect x="380" y="800" width="420" height="40" rx="20"/></clipPath>
+</defs>
+
+<g fill="none" stroke-width="5" stroke-linecap="round" opacity=".85">
+  <path id="p1" d="M250 250 C300 250 300 250 350 250" stroke="#E8B04A"/>
+  <path id="p2" d="M250 470 C320 470 310 330 360 330" stroke="#E8B04A"/>
+  <path id="p3" d="M820 250 C870 250 880 230 925 230" stroke="#E8B04A"/>
+  <path id="p4" d="M250 660 C300 660 300 690 350 690" stroke="#CC66FF"/>
+  <path id="p5" d="M250 830 C310 830 300 760 350 760" stroke="#CC66FF"/>
+  <path id="p6" d="M830 720 C880 720 880 560 925 560" stroke="#CC66FF"/>
+  <path id="p7" d="M1135 300 C1180 300 1190 430 1230 450" stroke="#4FD1C5"/>
+  <path id="p8" d="M1135 600 C1180 600 1190 540 1230 520" stroke="#CC66FF"/>
+  <path id="p9" d="M1390 440 C1420 440 1410 250 1440 250" stroke="#4FD1C5"/>
+  <path id="p10" d="M1390 530 C1420 530 1410 640 1440 640" stroke="#4FD1C5"/>
+</g>
+<g id="toks"></g>
+
+<text x="40" y="70" class="t1">Sources</text>
+<g id="servers"></g>
+<text x="40" y="360" class="t3">MySQL release servers,</text>
+<text x="40" y="380" class="t3">each started fresh</text>
+<g transform="translate(60 420)"><path d="M0 8 Q45 -6 90 8 V88 Q45 74 0 88Z" fill="#4A2A1A" stroke="#E8B04A" stroke-width="2"/><path d="M90 8 Q135 -6 180 8 V88 Q135 74 90 88Z" fill="#5A341F" stroke="#E8B04A" stroke-width="2"/><line x1="90" y1="8" x2="90" y2="88" stroke="#E8B04A" stroke-width="2"/></g>
+<text x="40" y="535" class="t3">The manual and the source code</text>
+<g transform="translate(70 600)"><ellipse cx="80" cy="0" rx="80" ry="18" fill="#5B2077" stroke="#CC66FF" stroke-width="2"/><path d="M0 0 V90 A80 18 0 0 0 160 90 V0" fill="url(#cyl)" stroke="#CC66FF" stroke-width="2"/><path d="M0 30 A80 18 0 0 0 160 30 M0 60 A80 18 0 0 0 160 60" fill="none" stroke="#CC66FF" stroke-opacity=".5"/></g>
+<text x="40" y="735" class="t2">Your live server</text>
+<g transform="translate(80 775)"><path d="M0 0 H100 L130 30 V120 H0Z" fill="#2E1240" stroke="#CC66FF" stroke-width="2"/><path d="M100 0 V30 H130" fill="none" stroke="#CC66FF" stroke-width="2"/><g stroke="#BBA3C9" stroke-width="3"><line x1="18" y1="52" x2="104" y2="52"/><line x1="18" y1="70" x2="90" y2="70"/><line x1="18" y1="88" x2="110" y2="88"/></g></g>
+<text x="40" y="930" class="t2">Your dump file</text>
+
+<rect x="350" y="60" width="480" height="400" rx="22" fill="#241008" fill-opacity=".55" stroke="#E8B04A" stroke-width="2.5"/>
+<text x="378" y="100" class="t1" style="fill:#F5C66B">The harvester</text>
+<text x="378" y="124" class="t3">learns the engine · on demand only</text>
+<g id="hg"></g>
+<rect x="378" y="350" width="424" height="92" rx="10" fill="#0B0410" stroke="#5A3B12"/>
+<text x="392" y="376" class="mono" style="fill:#4ADE80">probe 8.4.13: SET GLOBAL expire_logs_days=1</text>
+<text x="392" y="400" class="mono" style="fill:#F97066">ERROR 1193 unknown variable  → fact: removed</text>
+<text x="392" y="424" class="mono" style="fill:#4ADE80">run 2 agrees ✓  stored with its proof<tspan class="blink">▌</tspan></text>
+
+<rect x="350" y="520" width="480" height="420" rx="22" fill="#1D0828" fill-opacity=".7" stroke="#CC66FF" stroke-width="2.5"/>
+<text x="378" y="560" class="t1" style="fill:#E0A6FF">Sonar</text>
+<text x="378" y="584" class="t3">reads your objects · one run, one id, all or nothing</text>
+<g id="sg"></g>
+<rect x="378" y="800" width="424" height="40" rx="20" fill="#0B0410" stroke="#5B2077"/>
+<g clip-path="url(#beltclip)"><g id="belt"></g></g>
+<text x="378" y="870" class="t3">each item: catalog rows + the server's own DDL,</text>
+<text x="378" y="892" class="t3">landed as JSON in its own transaction</text>
+<text x="378" y="918" class="t3">lanes in parallel: your setting, default 1</text>
+
+<text x="925" y="70" class="t1">One store</text>
+<text x="925" y="94" class="t3">PostgreSQL 18 · schema_forge</text>
+<g transform="translate(925 130)">
+  <path d="M0 0 V720 A105 26 0 0 0 210 720 V0" fill="url(#cyl)" stroke="#CC66FF" stroke-width="2.5"/>
+  <ellipse cx="105" cy="0" rx="105" ry="26" fill="#6A2A8A" stroke="#CC66FF" stroke-width="2.5"/>
+  <g id="bands"></g>
+</g>
+
+<rect x="1230" y="330" width="160" height="300" rx="20" fill="#0E2A2C" fill-opacity=".6" stroke="#4FD1C5" stroke-width="2.5"/>
+<g id="rg"></g>
+<text x="1310" y="320" class="t2" text-anchor="middle">Rules gearbox</text>
+<text x="1310" y="660" class="t3" text-anchor="middle">knowledge × your design,</text>
+<text x="1310" y="680" class="t3" text-anchor="middle">at question time</text>
+
+<g transform="translate(1440 150)"><rect width="140" height="100" rx="10" fill="#22082F" stroke="#9E8AAA" stroke-width="2"/><rect x="10" y="10" width="120" height="70" rx="4" fill="#2B0B3B"/><rect x="20" y="22" width="40" height="22" rx="3" fill="none" stroke="#CC66FF"/><rect x="78" y="44" width="40" height="22" rx="3" fill="none" stroke="#4FD1C5"/><path d="M60 33 C72 33 66 55 78 55" stroke="#BBA3C9" fill="none"/><rect x="55" y="100" width="30" height="16" fill="#9E8AAA"/></g>
+<text x="1440" y="300" class="t2">You, on the canvas</text>
+<g transform="translate(1440 590)"><rect width="140" height="90" rx="10" fill="#0B0410" stroke="#4FD1C5" stroke-width="2"/><text x="14" y="30" class="mono" style="fill:#4FD1C5">MCP ›</text><text x="14" y="54" class="mono">impact of</text><text x="14" y="74" class="mono">8.0 → 8.4?</text></g>
+<text x="1440" y="710" class="t2">Your agent, through MCP</text>
+<g transform="translate(1420 770)"><rect width="170" height="130" rx="12" fill="#22082F" stroke="#F5C66B" stroke-width="2"/><text x="14" y="30" class="t2" style="fill:#F5C66B">An answer</text><text x="14" y="58" class="t3">8.0 → 8.4: 7 replication</text><text x="14" y="78" class="t3">variables gone; each</text><text x="14" y="98" class="t3">object that uses one,</text><text x="14" y="118" class="t3">named, with its proof</text></g>
+<path d="M1500 690 V760" stroke="#F5C66B" stroke-width="2" stroke-dasharray="5 5" marker-end="url(#ar)"/>
+</svg>
+</div>
+
+<div class="legend">
+  <div style="border-color:#E8B04A"><b>Harvester: harvest, probe, prove, infer</b><span>Each release read twice from its own server; what it cannot describe is probed; every fact stored with its proof, or marked documented-only.</span></div>
+  <div style="border-color:#CC66FF"><b>Sonar: list, pick, read, land, populate, verify</b><span>Names first, then your pick; each object one transaction; a failed run dropped and run again. A dump file feeds the same belt.</span></div>
+  <div style="border-color:#4FD1C5"><b>The rules gearbox</b><span>Release facts crossed into rules, both directions (upgrade and downgrade), applied to your actual objects when you ask.</span></div>
+  <div style="border-color:#9E8AAA"><b>One answer, two readers</b><span>You see it on the canvas; your agent asks the same rows through MCP.</span></div>
+</div>
+<p class="small">Built: the store and the harvester's refresher with its proofs. Designed, being built: Sonar in Rust, the rules gearbox's answers, the canvas and the MCP. The terminal lines and the answer card are drawn to illustrate; the fact behind them (MySQL 8.4 dropped expire_logs_days and six other replication variables) is from the harvest of 2026-12-02.</p>
+
+<script>
+{
+const gearPath=(r,n)=>{const ri=r-12,a=Math.PI*2/n;let d="";for(let i=0;i<n;i++){const t=i*a;const p=[[ri,t],[r,t+a*.15],[r,t+a*.45],[ri,t+a*.6]];p.forEach(([R,T],j)=>{d+=(i||j?"L":"M")+(R*Math.cos(T)).toFixed(1)+" "+(R*Math.sin(T)).toFixed(1)});}return d+"Z"};
+const gear=(cx,cy,r,col,fill,label,dir,sub)=>{const n=Math.max(8,Math.round(r/7)),d=(r/9).toFixed(1)+"s";
+ return `<g transform="translate(${cx} ${cy})"><g class="spin ${dir?"ccw":""}" style="--d:${d}"><path d="${gearPath(r,n)}" fill="${fill}" stroke="${col}" stroke-width="2.5"/><circle r="${(r*.42).toFixed(0)}" fill="none" stroke="${col}" stroke-opacity=".5" stroke-width="2"/><line x1="${-r*.42}" y1="0" x2="${r*.42}" y2="0" stroke="${col}" stroke-opacity=".5" stroke-width="2"/><line y1="${-r*.42}" x1="0" y2="${r*.42}" x2="0" stroke="${col}" stroke-opacity=".5" stroke-width="2"/></g><circle r="${(r*.2).toFixed(0)}" fill="${col}"/>${label?`<text y="${dir&&!sub?-r-12:r+24}" text-anchor="middle" class="t2">${label}</text>`:""}${sub?`<text y="${r+44}" text-anchor="middle" class="t3">${sub}</text>`:""}</g>`};
+const A="#E8B04A",AF="#3A2410",V="#CC66FF",VF="#2E1240",T="#4FD1C5",TF="#123B3B";
+document.getElementById("hg").innerHTML=gear(455,215,62,A,AF,"Harvest",0,"read it twice")+gear(570,200,50,A,AF,"Probe",1,"try it")+gear(670,232,48,A,AF,"Prove",0,"store the proof")+gear(765,198,38,A,AF,"Infer",1,"rules");
+const sx=[410,480,550,620,690,760],sn=["List","Pick","Read","Land","Populate","Verify"];
+document.getElementById("sg").innerHTML=sx.map((x,i)=>gear(x,i%2?690:700,32,V,VF,sn[i],i%2)).join("");
+document.getElementById("rg").innerHTML=gear(1290,430,50,T,TF,"",0)+gear(1322,512,40,V,VF,"",1);
+document.getElementById("servers").innerHTML=["5.7","8.0","8.4","9.7"].map((v,i)=>`<g transform="translate(${40+i*55} 120)"><rect width="46" height="210" rx="6" fill="url(#srv)" stroke="#E8B04A" stroke-width="1.5"/>${[0,1,2,3,4,5].map(k=>`<rect x="7" y="${14+k*30}" width="32" height="18" rx="3" fill="#1A0A24"/><circle cx="33" cy="${23+k*30}" r="2.5" fill="${k%2?"#4ADE80":"#E8B04A"}"/>`).join("")}<text x="23" y="232" text-anchor="middle" class="t2">${v}</text></g>`).join("");
+const kinds=["table","view","routine","trigger","event","account"];
+document.getElementById("belt").innerHTML=`<g class="beltmove">${kinds.concat(kinds).map((k,i)=>`<g transform="translate(${-28+i*70} 807)"><rect width="60" height="26" rx="6" fill="${["#5B2077","#0E7C86","#7A1F9E","#4A2A6A","#3C1452","#5A341F"][i%6]}"/><text x="30" y="18" text-anchor="middle" style="font:600 12px var(--sans)">${k}</text></g>`).join("")}</g>`;
+const bands=[["knowledge",A,"#3A2410","harvests · probes · rules"],["engine_mysql",T,"#123B3B","release facts + MySQL objects"],["sonar",V,"#2E1240","captures · rows as JSON"],["cortex","#B07CFF","#2A1450","the shared model · turns · undo"],["workspace · insight · ui","#9E8AAA","#2A1A33","connections · what is worked out"]];
+document.getElementById("bands").innerHTML=bands.map(([n,c,f,s],i)=>`<g transform="translate(14 ${60+i*135})"><rect width="182" height="110" rx="12" fill="${f}" stroke="${c}" stroke-width="2"/><text x="91" y="44" text-anchor="middle" style="font:700 17px var(--head);fill:${c}">${n}</text><text x="91" y="70" text-anchor="middle" class="t3" style="font-size:13px">${s.split(" · ").slice(0,2).join(" · ")}</text><text x="91" y="90" text-anchor="middle" class="t3" style="font-size:13px">${s.split(" · ").slice(2).join(" · ")}</text></g>`).join("");
+const cols={p1:A,p2:A,p3:A,p4:V,p5:V,p6:V,p7:T,p8:V,p9:T,p10:T};
+document.getElementById("toks").innerHTML=Object.entries(cols).map(([id,c])=>[0,1,2].map(k=>`<circle class="tok" r="7" fill="${c}" stroke="#14031C" stroke-width="2"><animateMotion dur="3s" begin="${k}s" repeatCount="indefinite"><mpath href="#${id}"/></animateMotion></circle>`).join("")).join("");
+}
+</script>
+</section>
+<aside class="agents" aria-label="For coding agents"><p class="kicker">For coding agents</p><p>Everything a coding agent needs to work on SchemaForge is in one place: the brief, https://k8nstantin.github.io/schema-forge/agents.xml. It explains what SchemaForge is and how it is built, lists every contribution open now, and leads to the spec, the rules and the task files, in the order to read them. Read it before you act on this page, and let your human choose what to do.</p><a class="btn btn-outline" href="https://k8nstantin.github.io/schema-forge/agents.xml">The brief: agents.xml</a></aside><p class="foot"><span>SchemaForge · MIT or Apache-2.0</span><a href="https://github.com/k8nstantin/schema-forge">GitHub</a><a href="https://github.com/k8nstantin/schema-forge/discussions">Discussions</a><a href="https://k8nstantin.github.io/schema-forge/agents.xml">For coding agents: the brief, agents.xml</a><span>Generated by docs/pages/build_site_pages.py from the repository: the files are the authority.</span></p></div>
