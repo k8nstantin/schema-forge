@@ -53,17 +53,22 @@ LIMIT  10;"""
 
 body = f"""
 <header class="hero">
-  <p class="eyebrow">Open source · multi-engine · MCP</p>
-  <h1>Every data system speaks a dialect of the same thing: a SQL schema. Change one, and see what it breaks in the others, before it lands.</h1>
-  <p>Being built in the open: one relational catalog for every engine, with nothing lost, on which a change is followed across systems: what the definitions state, what actually runs, and how far that can be seen. The architect and the coding agent see the same blast radius (<a href="doc-change-across-systems.html">the design</a>).</p>
-  <p>%PRODUCT% is where you and your coding agent design and manage database schemas together, for every database you run: the agent through MCP, you on the canvas, every change checked against your team's rules, nothing landing unchecked. Each database is an engine plugin, so a schema converts from one engine to another, and everything known about it is stored with it.</p>
-  <div class="btns"><a class="btn btn-primary" href="#does">What it does</a>
+  <p class="eyebrow">Open source · MySQL, PostgreSQL, Iceberg · MCP</p>
+  <h1>You design the structure. Your agents build on it.</h1>
+  <p class="big">Everyone is wrapping AI in another harness. Agents need something stronger: a structure. A database schema is the most exact spec an agent can be given: every table, column, key and type stated once, and held by the database itself.</p>
+  <p>%PRODUCT% is where you design that structure and keep control of it: the source your data comes from, the destination it lands in (an analytics store, a lakehouse, the schema behind your app), on any engine, with that engine's full knowledge, release by release, inside the design. Your coding agent works on the same design through MCP; you see every change it makes, and you decide what lands.</p>
+  <div class="btns"><a class="btn btn-primary" href="#why">Why it works</a>
   <a class="btn btn-secondary" href="%REPO%">GitHub</a>
   <a class="btn btn-secondary" href="{e(L.get("contribute", "#"))}">Build it with us</a></div>
   <span class="note">Being built in the open, every database a plugin.</span>
 </header>
 
-<section id="why"><p class="kicker">Why %PRODUCT%</p><h2>Two things no other tool does together.</h2>
+<section id="why"><p class="kicker">Why %PRODUCT%</p><h2>The structure holds what no harness can.</h2>
+<div class="cards two">
+<div class="card big"><h3>Every engine's knowledge, inside the database</h3><p>What each release of an engine accepts, refuses and defaults to, read from the real server and proven there, stored as rows beside your design. MySQL first: 5.7, 8.0, 8.4 and 9.7 and Percona Server, every object read, stored and written back identical. A design is checked against the release it runs on, not against a manual.</p><a class="go" href="{e(L.get("engines", "#"))}">The engines →</a></div>
+<div class="card big"><h3>Source and destination, designed as one</h3><p>Design the schema your data starts in and the one it ends up in, on different engines if you like: MySQL feeding a lakehouse, PostgreSQL behind your app. Both are structures your agents build between, and a change to one shows what it breaks in the other, before it lands (<a href="doc-change-across-systems.html">the design</a>).</p><a class="go" href="#ways">Ways to work →</a></div>
+<div class="card big"><h3>Kept exactly as you designed it</h3><p>The design is files in git, and the database is installed from them. Every install is dumped and compared with its source, object by object, so a change an agent made without you is found and named. You decide what passes.</p><a class="go" href="{e(L.get("database", "#"))}">The database →</a></div>
+</div>
 <div class="cards two">
 <div class="card big"><h3>Convert from one engine to another</h3><p>Every engine maps its database once into one shared model and Apache Arrow's types. So a schema moves from MySQL to PostgreSQL, from PostgreSQL to Iceberg, or back, as one step through the hub, never a converter per pair. Every move names each type kept, widened, approximated or lost, and a new engine converts to all the others the day it arrives.</p><a class="go" href="{e(L.get("engines", "#"))}#families">The engines and their families →</a></div>
 <div class="card big"><h3>The schema's intelligence, stored with it</h3><p>What depends on what, what each object means, what breaks your rules: worked out from the schema and kept beside it in the same PostgreSQL, with the embeddings to find it by meaning. You and your agent ask in plain words, and one SQL query searches by meaning, structure and lineage at once.</p><a class="go" href="#one-place">How it is stored →</a></div>

@@ -1,6 +1,6 @@
 # SchemaForge
 
-**Every data system speaks a dialect of the same thing: a SQL schema. Change one, and see what it breaks in the others, where and when, before it lands.**
+**You design the structure. Your agents build on it.** A database schema is the most exact spec an agent can be given; SchemaForge is where you design it and keep control of it, source and destination, on any engine, with that engine's knowledge release by release inside the design. Change one, and see what it breaks in the others, where and when, before it lands.
 
 MySQL, PostgreSQL, Spanner, CockroachDB, Apache Iceberg, Snowflake, BigQuery: under the hood they could not be more
 different, and every one of them is described the same way, by namespaces, tables, views, routines, columns, types,
