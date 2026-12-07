@@ -84,7 +84,9 @@ install it, prove it and fill its knowledge:
   capture to a partition: capture, populate, then verify against the source, object by object. Its store is built and
   proven (`tools/cortex/sonar_store_proof.py`), changed by what a Python prototype proved on MySQL 5.7 to 9.7 and the
   owner's private schema (digests kept per database, the design readable to Sonar, the engine reading its captures, a
-  capture's tables analyzed). The Rust crates are next, one pull request each:
+  capture's tables analyzed). The Rust crates are next. Their plan is written and waits for the owner's yes (decision
+  `sonar-rust-plan`, open): what the store's source still lacks, nine rules the crates are built by, and thirteen pull
+  requests in order, each with its proof:
   [the plan](https://k8nstantin.github.io/schema-forge/doc-reading-a-source.html).
 - **The spec, the README and the site move with the code.** `tools/srs_follows_code_check.py`, run by
   `tools/repository_rules_check.py` on every change and in CI: every table and function of the source is named with its
