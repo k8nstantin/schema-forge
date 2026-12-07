@@ -108,7 +108,7 @@ body = f"""
 <div class="btns"><a class="btn btn-primary" href="{e(L.get("contribute", "#"))}">Contribute with your agent</a>
 <a class="btn btn-outline" href="{e(L.get("home", "#"))}">Read the design</a></div></div></section>
 """
-CSS = """.hero p.claim{font-size:28px;line-height:1.25;font-weight:700;color:var(--accent);margin:-6px 0 22px}
+CSS = """.hero p.claim{font-size:28px;line-height:1.25;font-weight:700;color:#E9A8FF;margin:-6px 0 22px}
 @media (max-width:640px){.hero p.claim{font-size:22px}}
 .hero p.big{font-size:21px;color:var(--ink);font-weight:500}
 .screen-hero{padding-top:0}.screen-hero .shot{box-shadow:0 18px 48px rgba(0,0,0,.45)}
