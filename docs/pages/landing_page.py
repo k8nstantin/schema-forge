@@ -56,18 +56,20 @@ body = f"""
   <p class="eyebrow">Open source · MySQL, PostgreSQL, Iceberg · MCP</p>
   <h1>You design the structure. Your agents build on it.</h1>
   <p class="big">Everyone is wrapping AI in another harness. Agents need something stronger: a structure. A database schema is the most exact spec an agent can be given: every table, column, key and type stated once, and held by the database itself.</p>
-  <p>%PRODUCT% is where you design that structure and keep control of it: the source your data comes from, the destination it lands in (an analytics store, a lakehouse, the schema behind your app), on any engine, with that engine's full knowledge, release by release, inside the design. Your coding agent works on the same design through MCP; you see every change it makes, and you decide what lands.</p>
+  <p>%PRODUCT% is where you design that structure and keep control of it: the source your data comes from, the destination it lands in (an analytics store, a lakehouse, the schema behind your app), on each engine, with that engine's full knowledge, release by release, inside the design. Your coding agent works on the same design through MCP; you see every change it makes, and you decide what lands.</p>
   <div class="btns"><a class="btn btn-primary" href="#why">Why it works</a>
   <a class="btn btn-secondary" href="%REPO%">GitHub</a>
   <a class="btn btn-secondary" href="{e(L.get("contribute", "#"))}">Build it with us</a></div>
   <span class="note">Being built in the open, every database a plugin.</span>
 </header>
 
+<section id="see" class="screen-hero"><figure class="screen">{shot("neighbourhood-graph.jpg", "A table at the centre of its neighbourhood: the tables its keys link, the views and routines that read it, a schema outside it, and its partitions")}<figcaption>The structure, seen whole: <code>orders</code> at the centre, the keys that link it, the view and the procedure that read its columns (with the SQL that proves it), a schema outside it, and how its partitions split the data.</figcaption></figure></section>
+
 <section id="why"><p class="kicker">Why %PRODUCT%</p><h2>The structure holds what no harness can.</h2>
 <div class="cards two">
 <div class="card big"><h3>Every engine's knowledge, inside the database</h3><p>What each release of an engine accepts, refuses and defaults to, read from the real server and proven there, stored as rows beside your design. MySQL first: 5.7, 8.0, 8.4 and 9.7 and Percona Server, every object read, stored and written back identical. A design is checked against the release it runs on, not against a manual.</p><a class="go" href="{e(L.get("engines", "#"))}">The engines →</a></div>
-<div class="card big"><h3>Source and destination, designed as one</h3><p>Design the schema your data starts in and the one it ends up in, on different engines if you like: MySQL feeding a lakehouse, PostgreSQL behind your app. Both are structures your agents build between, and a change to one shows what it breaks in the other, before it lands (<a href="doc-change-across-systems.html">the design</a>).</p><a class="go" href="#ways">Ways to work →</a></div>
-<div class="card big"><h3>Kept exactly as you designed it</h3><p>The design is files in git, and the database is installed from them. Every install is dumped and compared with its source, object by object, so a change an agent made without you is found and named. You decide what passes.</p><a class="go" href="{e(L.get("database", "#"))}">The database →</a></div>
+<div class="card big"><h3>Source and destination, designed as one</h3><p>Design the schema your data starts in and the one it ends up in, on different engines if you like: MySQL feeding a lakehouse, PostgreSQL behind your app. Both are structures your agents build between; being built next, a change to one shows what it breaks in the other, before it lands (<a href="doc-change-across-systems.html">the design</a>).</p><a class="go" href="#ways">Ways to work →</a></div>
+<div class="card big"><h3>Kept exactly as you designed it</h3><p>Every change your agent makes is recorded and can be undone, and its changes for one prompt form a turn you accept or reject whole. The database itself refuses a change that breaks the design's rules. Nothing lands that you did not see.</p><a class="go" href="{e(L.get("database", "#"))}">The database →</a></div>
 </div>
 <div class="cards two">
 <div class="card big"><h3>Convert from one engine to another</h3><p>Every engine maps its database once into one shared model and Apache Arrow's types. So a schema moves from MySQL to PostgreSQL, from PostgreSQL to Iceberg, or back, as one step through the hub, never a converter per pair. Every move names each type kept, widened, approximated or lost, and a new engine converts to all the others the day it arrives.</p><a class="go" href="{e(L.get("engines", "#"))}#families">The engines and their families →</a></div>
@@ -105,7 +107,9 @@ body = f"""
 <div class="btns"><a class="btn btn-primary" href="{e(L.get("contribute", "#"))}">Contribute with your agent</a>
 <a class="btn btn-outline" href="{e(L.get("home", "#"))}">Read the design</a></div></div></section>
 """
-CSS = """.card.big{padding:22px 22px 18px}.card.big h3{font-size:22px;margin-bottom:8px}.card.big p{font-size:15.5px}.card .go{display:block;margin-top:12px;font:600 13px var(--mono)}
+CSS = """.hero p.big{font-size:21px;color:var(--ink);font-weight:500}
+.screen-hero{padding-top:0}.screen-hero .shot{box-shadow:0 18px 48px rgba(0,0,0,.45)}
+.card.big{padding:22px 22px 18px}.card.big h3{font-size:22px;margin-bottom:8px}.card.big p{font-size:15.5px}.card .go{display:block;margin-top:12px;font:600 13px var(--mono)}
 .shot{display:block;width:100%;height:auto;border-radius:10px;border:1px solid var(--line)}
 figure.screen svg{min-width:0}
 .sql{font:13px/1.6 var(--mono);background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px 18px;color:var(--ink);overflow-x:auto;margin:14px 0 0}"""
