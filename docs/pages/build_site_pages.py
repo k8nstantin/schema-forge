@@ -12,7 +12,7 @@ page_shared.Svg.__init__ = _track
 here = os.path.dirname(os.path.abspath(__file__))
 site = os.path.join(here, "..", "..", "site")
 # each page's module and the key of the page it writes (page_shared.FILES)
-PAGES = {"landing_page": "site", "home_page": "home", "architecture_page": "architecture", "engines_page": "engines",
+PAGES = {"landing_page": "site", "home_page": "home", "how_it_works_page": "how","architecture_page": "architecture", "engines_page": "engines",
          "database_page": "database","build_spec_page": "build-spec",
          "agent_brief_page": "contribute"}
 os.makedirs(site, exist_ok=True)
