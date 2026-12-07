@@ -80,6 +80,15 @@ install it, prove it and fill its knowledge:
     qa3 -->|a finding| fix
     fix --> spec
   ```
+- **Sonar's store, and its plan.** Sonar reads a source (a live server or a dump) into its own schema, `sonar`, a
+  capture to a partition: capture, populate, then verify against the source, object by object. Its store is built and
+  proven (`tools/cortex/sonar_store_proof.py`), changed by what a Python prototype proved on MySQL 5.7 to 9.7 and the
+  owner's private schema (digests kept per database, the design readable to Sonar, the engine reading its captures, a
+  capture's tables analyzed). The Rust crates are next, one pull request each:
+  [the plan](https://k8nstantin.github.io/schema-forge/doc-reading-a-source.html).
+- **The spec, the README and the site move with the code.** `tools/srs_follows_code_check.py`, run by
+  `tools/repository_rules_check.py` on every change and in CI: every table and function of the source is named with its
+  group in the spec, and a change of the code that leaves the spec unchanged does not pass.
 - **The schema designed from its two structures.** The source, MySQL itself: every catalog table of 5.7, 8.0, 8.4
   and 9.7 (360) is classed in `engines/mysql/catalog_map.toml`, and `tools/mysql/catalog_map_check.py` proves
   engine_mysql holds all of it (61 tables). The destination, the locked screens: every element of the 19 screens is

@@ -173,6 +173,12 @@ def main():
         fail(r.stdout[-1500:] + r.stderr[-500:])
     print(r.stdout.strip().splitlines()[-1])
 
+    step("The SRS follows the code: every table and function of the source named with its group in the spec, and a change of the code changing the spec too (tools/srs_follows_code_check.py, decision srs-follows-code)")
+    r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "srs_follows_code_check.py")], cwd=ROOT, capture_output=True, text=True)
+    if r.returncode:
+        fail(r.stdout[-2500:] + r.stderr[-500:])
+    print(r.stdout.strip().splitlines()[-1])
+
     step("Every path a decision names exists, or is written as planned:")
     missing = decision_paths()
     if missing:

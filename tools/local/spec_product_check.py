@@ -218,6 +218,7 @@ ELSEWHERE = {
     "schemas-beyond-databases": "planned plugins",
     "rename-recorded": "planned (o8)",
     "column-impact": "planned (o7)",
+    "srs-follows-code": "tools/srs_follows_code_check.py, run by tools/repository_rules_check.py and CI; tools/test_srs_follows_code_check.py proves it",
     "no-migrations-ever": "the source and the deployment: tools/sf/source_loader.py refuses every ALTER but row security's; tools/local/schema_update.py",
     "schema-qa-gates": "tools/local/schema_update.py runs the gates; tools/local/test_schema_update.py proves them",
     "column-names-mean": "schema QA check 4 and the accepted file",

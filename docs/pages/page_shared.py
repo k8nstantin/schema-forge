@@ -66,7 +66,8 @@ def installed():
         for c in out.get(m.group(1), {}).get("columns", []):
             if c["name"] == m.group(2).strip('"'):
                 c["comment"] = unq(m.group(3))
-    for m in re.finditer(r"^ALTER TABLE ONLY ([\w.]+)\n    ADD CONSTRAINT \w+ (.+?);$", text, re.M):
+    # a partitioned table's keys are written ALTER TABLE without ONLY (they hold for its partitions too)
+    for m in re.finditer(r"^ALTER TABLE (?:ONLY )?([\w.]+)\n    ADD CONSTRAINT \w+ (.+?);$", text, re.M):
         t, k = out.get(m.group(1)), m.group(2)
         if t is None:
             continue
@@ -82,6 +83,13 @@ def installed():
         elif fk:
             cols[fk.group(1)].update({"ref": fk.group(2), "ref_col": fk.group(3), "on_delete": fk.group(4)})
     return out
+
+
+def schema_comments():
+    """Each schema's own description, as the installed schema has it (COMMENT ON SCHEMA in schema/dump/schema_forge.sql,
+    made by each schema's schema.sql of the source): {schema: comment}."""
+    text = open(f"{REPO}/schema/dump/schema_forge.sql", encoding="utf-8").read()
+    return {m.group(1): m.group(2).replace("''", "'") for m in re.finditer(r"^COMMENT ON SCHEMA (\w+) IS '((?:[^']|'')*)';", text, re.M)}
 
 
 def database():
@@ -137,7 +145,8 @@ class Svg:
         s = min(sx, sy)
         return cx + dx * s, cy + dy * s
 
-    def arrow(self, a, b, label="", cls="ea", lx=0, ly=0):
+    def arrow(self, a, b, label="", cls="ea", lx=0, ly=0, at=0.5):
+        """at: where along the line its label sits, 0 at a, 1 at b."""
         ax, ay, aw, ah = self.boxes[a]
         bx, by, bw, bh = self.boxes[b]
         acx, acy, bcx, bcy = ax + aw / 2, ay + ah / 2, bx + bw / 2, by + bh / 2
@@ -147,8 +156,7 @@ class Svg:
         self.parts.append(f'<line x1="{x1:.1f}" y1="{y1:.1f}" x2="{x2:.1f}" y2="{y2:.1f}" class="{cls}" marker-end="url(#{mk})"/>')
         self.lines.append((a, b, x1, y1, x2, y2))
         if label:
-            t = (label if isinstance(label, (int, float)) else 0.5)
-            mx, my = x1 + (x2 - x1) * 0.5 + lx, y1 + (y2 - y1) * 0.5 + ly
+            mx, my = x1 + (x2 - x1) * at + lx, y1 + (y2 - y1) * at + ly
             self.parts.append(f'<text x="{mx:.1f}" y="{my - 4:.1f}" text-anchor="middle" class="lb m halo">{e(label)}</text>')
             tw = 6.6 * len(label)
             self.labels.append((mx - tw / 2, my - 14, tw, 13, label))

@@ -1,9 +1,51 @@
 """The Database page: the one database, schema_forge, as the source gives it: every namespace with its two roles,
 every table with its columns, types, references, keys and comments, as installed (schema/dump/schema_forge.sql), each
 linked to its file of the source (schema/<schema>/tables); nothing about a table is typed here."""
-from page_shared import OWNERS, Svg, database, e, page, source_rows
+from page_shared import OWNERS, Svg, database, e, page, schema_comments, source_rows
 
 db, edges = database()
+ABOUT = schema_comments()
+
+# --- the groups at a glance: every schema of the source a box, an arrow where one group's tables reference another's ----
+# every table belongs to its group, the schema of the source it is in; who references whom is read from the keys
+GROUP_OF = lambda name: name.split(".")[0]  # noqa: E731
+CROSS = {}
+for table, _, ref in edges:
+    a, b = GROUP_OF(table), GROUP_OF(ref)
+    if a != b and a in db and b in db:
+        CROSS[(a, b)] = CROSS.get((a, b), 0) + 1
+NAMES_OF = [ns for ns, _ in OWNERS if db[ns]["tables"]]
+# the cortex at the centre, every other group around it, in the order that keeps each arrow off the others
+RING = [ns for ns in ("knowledge", "engine_mysql", "workspace", "sonar", "ui", "insight") if ns in NAMES_OF] + \
+       [ns for ns in NAMES_OF if ns not in ("cortex", "knowledge", "engine_mysql", "workspace", "sonar", "ui", "insight")]
+import math  # noqa: E402
+g = Svg(1040, 540, "Every group of the source, the schema its tables are in, with how many tables it holds; an arrow where one group's tables reference another's, with how many references.")
+g.box("grp_cortex", 420, 238, 200, 60, "cortex", f"{len(db['cortex']['tables'])} tables", cls="pri", href="#cortex")
+for i, ns in enumerate(RING):
+    ang = math.radians(-150 + i * (360 / max(len(RING), 1)))
+    cx, cy = 520 + 360 * math.cos(ang), 268 + 200 * math.sin(ang)
+    g.box(f"grp_{ns}", round(cx - 95), round(cy - 29), 190, 58, ns, f"{len(db[ns]['tables'])} tables",
+          cls="eng" if ns.startswith("engine_") else "lg", href=f"#{ns}")
+for (a, b), n in sorted(CROSS.items()):
+    if f"grp_{a}" in g.boxes and f"grp_{b}" in g.boxes:
+        # the label near the group that refers, so two arrows into one group keep their counts apart
+        g.arrow(f"grp_{a}", f"grp_{b}", f"{n}", at=0.3)
+g.containers = set()
+groups_svg = g.render()
+
+
+def group_card(ns):
+    """A group: its own description (its schema's comment in the source), its tables, whom it refers to and who refers to it."""
+    out = sorted((b, n) for (a, b), n in CROSS.items() if a == ns)
+    inn = sorted((a, n) for (a, b), n in CROSS.items() if b == ns)
+    refs = lambda lst: ", ".join(f'<a href="#{e(x)}"><code>{e(x)}</code></a> ({n})' for x, n in lst) or "none"  # noqa: E731
+    about = ABOUT.get(ns, "")
+    return (f'<article class="tbl"><h3><a href="#{e(ns)}"><code class="tn">{e(ns)}</code></a><span class="path">{len(db[ns]["tables"])} tables · schema/{e(ns)}</span></h3>'
+            f'<p>{e(about[:1].upper() + about[1:])}</p>'
+            f'<p class="small">Refers to: {refs(out)}<br>Referred to by: {refs(inn)}</p></article>')
+
+
+group_cards = "".join(group_card(ns) for ns in NAMES_OF)
 
 # --- the cortex at a glance: its tables, each a link to its card --------------------------------------------------------
 NAMES = sorted(t["short"] for t in db["cortex"]["tables"])
@@ -112,7 +154,9 @@ for ns, folder in OWNERS:
         + f'<details><summary>The file, whole</summary><pre>{e(t["text"].strip())}</pre></details></article>'
         for t in tables)
     toc.append(f'<a href="#{e(ns)}">{e(ns)} ({len(tables)})</a>')
-    sections.append(f'<section id="{e(ns)}"><p class="kicker">{e(folder)}</p><h2><code>{e(ns)}</code></h2>'
+    about = ABOUT.get(ns, "")
+    sections.append(f'<section id="{e(ns)}"><p class="kicker">{e(folder)} · {len(tables)} tables</p><h2><code>{e(ns)}</code></h2>'
+                    + (f'<p class="lede">{e(about[:1].upper() + about[1:])}</p>' if about else "") +
                     f'<table class="roles"><thead><tr><th>Role</th><th></th><th>What it may do</th></tr></thead><tbody>{role_rows}</tbody></table>'
                     f'{cards}</section>')
 
@@ -158,7 +202,13 @@ body = f"""
 namespace, its own owner and its own service account, the only writer of its tables. Every id is a UUIDv7. Every table below is
 as installed (schema/dump/schema_forge.sql), each with its file of the source (schema/&lt;schema&gt;/tables), the schema as it is: no versions,
 no migrations; every column's comment is its comment in the database. {total} tables.</p>
-<div class="toc"><a href="#map">The cortex at a glance</a><a href="#design-rows">A design is a row</a><a href="#how">How it works</a><a href="#extends">How an engine extends it</a>{"".join(toc)}</div></header>
+<div class="toc"><a href="#groups">The groups</a><a href="#map">The cortex at a glance</a><a href="#design-rows">A design is a row</a><a href="#how">How it works</a><a href="#extends">How an engine extends it</a>{"".join(toc)}</div></header>
+<section id="groups"><p class="kicker">The groups</p><h2>Every table belongs to one group: the schema of the source it is in.</h2>
+<p class="lede">{len(NAMES_OF)} groups hold {total} tables. The cortex is the centre: what every engine shares. Each other group is an
+owner of its own, with its own folder of the source, its own owner role and service account, the only writer of its tables. An arrow
+runs from a group to a group its tables reference, with how many references; nothing points into a group from outside unless it is
+drawn here. Each box links to its group's tables below; what each group is for is its own description in the database.</p>
+<figure>{groups_svg}</figure>{group_cards}</section>
 <section id="map"><p class="kicker">The cortex at a glance</p><h2>{CORTEX_TOTAL} tables in {len(GROUPS)} groups. Click any.</h2>
 <figure>{cortex_svg}</figure></section>
 <section id="design-rows"><p class="kicker">A design is a row</p><h2>Everything else of a design points at it.</h2>

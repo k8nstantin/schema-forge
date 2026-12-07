@@ -14,11 +14,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # the whole history: tools/srs_follows_code_check.py measures a change against main (decision srs-follows-code)
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       # The one command (specs/build_rules.xml one-check), the same here as on every developer's machine.
       - run: python3 tools/repository_rules_check.py
+      # the SRS check proved on planted defects (decision srs-follows-code)
+      - run: python3 tools/test_srs_follows_code_check.py
       # the chain's last link: what the spec says of the schema against what the source installs
       - run: python3 tools/spec_schema_check.py
       # the two structures locked (rule structures-first): every screen element's table in the installed schema, no ui
