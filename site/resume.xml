@@ -22,14 +22,14 @@
       <role company="AccelerationDB" title="Database Architect · 2009–2014"><approach>MySQL at scale, as a practice.</approach><did>Ran a consulting practice for MySQL scale and high availability; the engagements below were its clients.</did><did>Organized the Silicon Valley MySQL Meetup; published a comparison of MySQL failover systems.</did></role>
       <role company="Zuora" title="Database Architect · 2013"><did>Built scalable, high-performing MySQL infrastructure.</did></role>
       <role company="Adchemy" title="Database Architect · 2012–2013"><did>MySQL architecture and operations; designed and implemented Tungsten replication and a Postgres-XC cluster.</did></role>
-      <role company="Constant Contact" title="MySQL Replication Architect · 2011"><did>Cross-datacenter master-master replication for MySQL with Tungsten Enterprise.</did></role>
-      <role company="USVD" title="MySQL Cluster Architect · 2011"><did>Designed and deployed MySQL NDB Cluster 7.1, migrated from 7.0, with cluster-to-cluster replication, backup and recovery.</did></role>
+      <role company="Constant Contact" title="MySQL Tungsten Replication Project · 2011"><did>Cross-datacenter master-master replication for MySQL with Tungsten Enterprise.</did></role>
+      <role company="USVD" title="MySQL NDB Cluster Deployment · 2011"><did>Designed and deployed MySQL NDB Cluster 7.1, migrated from 7.0, with cluster-to-cluster replication, backup and recovery.</did></role>
       <role company="Akiban Technologies" title="Lead Database Architect · 2010–2011"><approach>A new storage model that existing applications can still use.</approach><did>Owned the product roadmap, integrated the engine with MySQL and MariaDB, and led the first customer deployment.</did></role>
       <role company="Apple" title="Databases Architect, iAd · 2010"><did>MySQL architecture for the iAd advertising platform.</did></role>
       <role company="Continuent" title="Architect · 2009–2010"><did>Architect for carrier-grade replication across MySQL, PostgreSQL and Oracle.</did></role>
       <role company="TriCore Solutions" title="Database Consultant · 2009–2010"><did>MySQL and PostgreSQL high availability on replicated block storage (DRBD and Heartbeat) for clients.</did></role>
-      <role company="HubSpot" title="MySQL Architect · 2009"><did>MySQL architecture and administration: multi-master replication, cluster management, a data warehouse.</did></role>
-      <role company="Online Buddies" title="MySQL and Oracle Databases · 2009"><did>Ran MySQL and Oracle databases with replicated block storage.</did></role>
+      <role company="HubSpot" title="Managing MySQL Databases · 2009"><did>MySQL architecture and administration: multi-master replication, cluster management, a data warehouse.</did></role>
+      <role company="Online Buddies" title="Managing MySQL Databases, DRBD · 2009"><did>Ran MySQL and Oracle databases with replicated block storage.</did></role>
       <role company="FM Global" title="Database Consultant · 2009"><did>Implemented Oracle backup and recovery (RMAN).</did></role>
       <role company="Athletes' Performance" title="Senior Database Architect · 2008"><did>Designed transactional and analytics databases with high availability, backup and recovery.</did></role>
       <role company="NYISO" title="Architecture Consultant · 2008"><did>Clustered Oracle architecture and financial systems for New York's grid operator.</did></role>

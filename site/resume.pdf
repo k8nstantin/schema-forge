@@ -64,7 +64,7 @@ endobj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 5 0 R >>
 endobj
 7 0 obj
-<< /Length 4330 >>
+<< /Length 4351 >>
 stream
 BT /F2 10.5 Tf 54.0 724.4 Td (Databases at scale) Tj ET
 BT /F2 10 Tf 54.0 704.4 Td (Telmate  ·  Database Architect · 2016–2018) Tj ET
@@ -94,9 +94,9 @@ BT /F2 10 Tf 54.0 368.0 Td (Zuora  ·  Database Architect · 2013) Tj ET
 BT /F1 9.5 Tf 64.0 354.7 Td (•  Built scalable, high-performing MySQL infrastructure.) Tj ET
 BT /F2 10 Tf 54.0 334.7 Td (Adchemy  ·  Database Architect · 2012–2013) Tj ET
 BT /F1 9.5 Tf 64.0 321.3 Td (•  MySQL architecture and operations; designed and implemented Tungsten replication and a Postgres-XC cluster.) Tj ET
-BT /F2 10 Tf 54.0 301.3 Td (Constant Contact  ·  MySQL Replication Architect · 2011) Tj ET
+BT /F2 10 Tf 54.0 301.3 Td (Constant Contact  ·  MySQL Tungsten Replication Project · 2011) Tj ET
 BT /F1 9.5 Tf 64.0 288.0 Td (•  Cross-datacenter master-master replication for MySQL with Tungsten Enterprise.) Tj ET
-BT /F2 10 Tf 54.0 268.0 Td (USVD  ·  MySQL Cluster Architect · 2011) Tj ET
+BT /F2 10 Tf 54.0 268.0 Td (USVD  ·  MySQL NDB Cluster Deployment · 2011) Tj ET
 BT /F1 9.5 Tf 64.0 254.6 Td (•  Designed and deployed MySQL NDB Cluster 7.1, migrated from 7.0, with cluster-to-cluster replication, backup and) Tj ET
 BT /F1 9.5 Tf 64.0 242.3 Td (recovery.) Tj ET
 BT /F2 10 Tf 54.0 222.3 Td (Akiban Technologies  ·  Lead Database Architect · 2010–2011) Tj ET
@@ -109,17 +109,17 @@ BT /F2 10 Tf 54.0 129.9 Td (Continuent  ·  Architect · 2009–2010) Tj ET
 BT /F1 9.5 Tf 64.0 116.5 Td (•  Architect for carrier-grade replication across MySQL, PostgreSQL and Oracle.) Tj ET
 BT /F2 10 Tf 54.0 96.5 Td (TriCore Solutions  ·  Database Consultant · 2009–2010) Tj ET
 BT /F1 9.5 Tf 64.0 83.2 Td (•  MySQL and PostgreSQL high availability on replicated block storage \(DRBD and Heartbeat\) for clients.) Tj ET
-BT /F2 10 Tf 54.0 63.2 Td (HubSpot  ·  MySQL Architect · 2009) Tj ET
+BT /F2 10 Tf 54.0 63.2 Td (HubSpot  ·  Managing MySQL Databases · 2009) Tj ET
 endstream
 endobj
 8 0 obj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 7 0 R >>
 endobj
 9 0 obj
-<< /Length 4271 >>
+<< /Length 4275 >>
 stream
 BT /F1 9.5 Tf 64.0 725.6 Td (•  MySQL architecture and administration: multi-master replication, cluster management, a data warehouse.) Tj ET
-BT /F2 10 Tf 54.0 705.6 Td (Online Buddies  ·  MySQL and Oracle Databases · 2009) Tj ET
+BT /F2 10 Tf 54.0 705.6 Td (Online Buddies  ·  Managing MySQL Databases, DRBD · 2009) Tj ET
 BT /F1 9.5 Tf 64.0 692.3 Td (•  Ran MySQL and Oracle databases with replicated block storage.) Tj ET
 BT /F2 10 Tf 54.0 672.3 Td (FM Global  ·  Database Consultant · 2009) Tj ET
 BT /F1 9.5 Tf 64.0 658.9 Td (•  Implemented Oracle backup and recovery \(RMAN\).) Tj ET
@@ -196,13 +196,13 @@ xref
 0000000334 00000 n 
 0000004669 00000 n 
 0000004805 00000 n 
-0000009187 00000 n 
-0000009323 00000 n 
-0000013646 00000 n 
-0000013783 00000 n 
-0000015489 00000 n 
+0000009208 00000 n 
+0000009344 00000 n 
+0000013671 00000 n 
+0000013808 00000 n 
+0000015514 00000 n 
 trailer
 << /Size 13 /Root 1 0 R >>
 startxref
-15627
+15652
 %%EOF

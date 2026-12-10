@@ -156,7 +156,7 @@
     },
     {
       "name": "Constant Contact",
-      "position": "MySQL Replication Architect · 2011",
+      "position": "MySQL Tungsten Replication Project · 2011",
       "summary": "",
       "highlights": [
         "Cross-datacenter master-master replication for MySQL with Tungsten Enterprise."
@@ -165,7 +165,7 @@
     },
     {
       "name": "USVD",
-      "position": "MySQL Cluster Architect · 2011",
+      "position": "MySQL NDB Cluster Deployment · 2011",
       "summary": "",
       "highlights": [
         "Designed and deployed MySQL NDB Cluster 7.1, migrated from 7.0, with cluster-to-cluster replication, backup and recovery."
@@ -210,7 +210,7 @@
     },
     {
       "name": "HubSpot",
-      "position": "MySQL Architect · 2009",
+      "position": "Managing MySQL Databases · 2009",
       "summary": "",
       "highlights": [
         "MySQL architecture and administration: multi-master replication, cluster management, a data warehouse."
@@ -219,7 +219,7 @@
     },
     {
       "name": "Online Buddies",
-      "position": "MySQL and Oracle Databases · 2009",
+      "position": "Managing MySQL Databases, DRBD · 2009",
       "summary": "",
       "highlights": [
         "Ran MySQL and Oracle databases with replicated block storage."
