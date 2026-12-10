@@ -1,0 +1,121 @@
+CONSTANTIN ALEXANDER
+AI Systems Architect: RL-RAG, open-weights models, agent infrastructure
+LinkedIn: https://www.linkedin.com/in/constantin-alexander/   GitHub: https://github.com/k8nstantin
+Languages: English, Russian, Spanish, Georgian
+
+EXPERIENCE
+
+AI AND DATA PLATFORMS
+
+Gryphon AI | Lead Data Architect, AI · current
+Approach: Make a company's whole database estate answerable in plain language, and prove every answer.
+- Led the design and build of a knowledge network over every database object in the estate, so engineers and agents can ask what a change will break before they make it.
+- Created the verifier that scores the system against the raw source; its list of exact gaps drives each round of fixes and model tuning.
+- Built the serverless lakehouse the answers are checked against, and gave agents direct access for impact, drift and migration questions.
+
+ProxySQL
+Approach: Put intelligence between the application and the database.
+- Connection pooling, query routing and caching for MySQL and PostgreSQL at scale.
+
+O'Reilly Auto Parts
+Approach: Move a national retailer's data to the cloud without locking it into one vendor.
+- Led the migration to GCP and Azure onto one streaming and warehouse platform.
+- Put an open table format under both warehouses, so one copy of the data serves both.
+- Migrated more than 6,000 PostgreSQL databases to a managed service; stood up a data catalog for GDPR and CCPA.
+
+CareRev
+Approach: One stream for all of the company's data.
+- Made a single event stream the pipeline for the business: every change in the operational databases reaches the lake and the warehouse as it happens.
+- Analytics on data in flight; moved the whole platform from Heroku to AWS.
+
+Everflow
+Approach: Upgrade in place, with users on it.
+- Upgraded production MySQL 5.6 to 5.7 live with zero downtime, where the cloud provider's own path meant a multi-day outage.
+
+365 Retail Markets
+Approach: From on-premise to a streaming data lake.
+- Moved on-premise systems to AWS and built a data lake fed by change data capture, with a warehouse and batch pipelines on top.
+
+Krolm | Founder · 2020
+Approach: Replace batch ETL with streams.
+- Founded a company building streaming pipelines that fill data lakes, with data analysed, enriched and governed at any stage rather than after a nightly load.
+
+DATABASES AT SCALE
+
+Telmate | Database Architect · 2016–2018
+Approach: High availability first, then the cloud.
+- Designed the highly available MySQL and MariaDB architecture on flash storage, load-balanced and replicated across zones.
+- Led the move to managed cloud databases and a new reporting platform; ran an early cloud-warehouse pilot.
+
+Walmart eCommerce | MySQL Galera Architect · 2015–2016
+Approach: Synchronous replication, designed from the internals out.
+- Architected the synchronous-replication cluster: replication internals, network topology, physical and logical design and the rollout.
+
+SpringbokSQL | Founder · 2014–2016
+Approach: Package performance as an appliance.
+- Founded a company designing database appliances: transactional MySQL and MariaDB on flash with synchronous replication, and a columnar analytics appliance.
+- Published flash-storage benchmarks for MySQL and MariaDB.
+
+Ultimate Gaming | Database Architect · 2013–2014
+Approach: Remove the bottleneck at the storage layer.
+- Moved the transactional databases from a SAN to on-server flash with synchronous replication: 99.999% uptime and no replication lag.
+- Redesigned reporting, cutting runs from hours to minutes; moved game messaging to a distributed store.
+
+AccelerationDB | Database Architect · 2009–2014
+Approach: MySQL at scale, as a practice.
+- Ran a consulting practice for scale and high availability: Zuora, Adchemy, Constant Contact (cross-datacenter master-master), USVD (clustered MySQL), HubSpot (multi-master and a data warehouse).
+- Organized the Silicon Valley MySQL Meetup; published a comparison of MySQL failover systems.
+
+Akiban Technologies | Lead Database Architect · 2010–2011
+Approach: A new storage model that existing applications can still use.
+- Owned the product roadmap, integrated the engine with MySQL and MariaDB, and led the first customer deployment.
+
+Apple | Databases Architect, iAd · 2010
+- MySQL architecture for the iAd advertising platform.
+
+Continuent | Architect · 2009–2010
+- Architect for carrier-grade replication across MySQL, PostgreSQL and Oracle.
+
+FM Global, TriCore Solutions, Online Buddies | Database Consultant · 2009–2010
+- Oracle backup and recovery at FM Global; MySQL and PostgreSQL high availability on replicated block storage for TriCore's clients and for Online Buddies.
+
+Athletes' Performance | Senior Database Architect · 2008
+- Designed transactional and analytics databases with high availability, backup and recovery.
+
+NYISO | Architecture Consultant · 2008
+- Clustered Oracle architecture and financial systems for New York's grid operator.
+
+ENTERPRISE SYSTEMS AND LEADERSHIP
+
+Xerox Global Services | Database Manager · 2006–2007
+Approach: Uptime through process.
+- Ran database, ERP and data-warehouse operations; introduced monitoring and change management; proposed and carried out an IT reorganization.
+
+24 Hour Fitness | Lead Applications Manager · 2005–2006
+Approach: A rested team delivers.
+- Led applications support: a new on-call model cut overtime while uptime rose; built a certification program for the team; created the SOX compliance program.
+
+Audio Audit | Manager Database Operations · 2003–2005
+Approach: Cut cost by changing the stack.
+- Led the move from Oracle and PHP to MySQL and Java: $3M lower license and administration cost, with better uptime.
+
+GE, Engineered Materials Solutions, Texas Instruments | Technical Architecture Lead · 2000–2002
+- Consolidated GE's finance systems onto a new platform, planned ERP rollouts, and took Oracle Applications live at Texas Instruments with backup and disaster recovery.
+
+Oracle Corporation | Managing Principal Consultant · 1996–1999
+- Led Oracle Applications technical-architecture projects and a team of six consultants.
+
+JBS Corporation | Principal Consultant · 1990–1996
+- Implemented mid-range ERP systems for clients; led a team of five.
+
+PROJECTS
+- SchemaForge (https://github.com/k8nstantin/schema-forge): RL-RAG ground truth for database change: MySQL 5.7 to 9.7 read live, every engine rule proven on a real server, served to people and agents. Approach: Nothing lost, and a fact counts only when a test on the real server proves it.
+- SuperX (https://github.com/k8nstantin/superx): Operating system for coding agents: every trajectory captured into an insert-only graph, the work scheduled and dispatched. Approach: History as evidence: nothing overwritten, so what an agent did can always be checked.
+- swindex (https://github.com/k8nstantin/swindex): Graph retrieval for RAG: Leiden communities and hub routing answer multi-hop questions in microseconds. Approach: Retrieve by structure when similarity stops being enough; publish the benchmark, not the claim.
+- go-leiden (https://github.com/k8nstantin/go-leiden): First native Go Leiden (the algorithm behind GraphRAG), written end to end by autonomous agents. Approach: Agents can ship production code when specs, checks and feedback drive them.
+- KungFu (https://github.com/k8nstantin/kungfu): Branchless version control for agents: CRDT merges, signed mutations, an MCP server. Approach: Remove an assumption built for one human at a time instead of patching around it.
+- EventHorizon (https://github.com/k8nstantin/eventhorizon): Semantic gateway between agents and data sources: MCP, REST, gRPC, DataFusion federation, Cedar. Approach: One governed door between agents and every data source.
+- mcps (https://github.com/k8nstantin/mcps): MCP servers that give agents typed access to real databases. Approach: Give agents typed, direct access to the real system, not a description of it.
+
+EDUCATION
+City University of Seattle, Bachelor's, Accounting; Six Sigma Green Belt; Oracle Consulting Bootcamp

@@ -371,7 +371,11 @@ def page(key, title, css, body, sub="", agents=None):
     agent = f'<link rel="alternate" type="application/xml" title="{e(note)}" href="{e(SITE_URL)}agents.xml">\n'
     said = " ".join("".join(_BRIEF.find("page-agent").itertext()).split()).replace("%SITE%", SITE_URL).replace("%PRODUCT%", PRODUCT)
     said, brief, button = agents or (said, f"{SITE_URL}agents.xml", "The brief: agents.xml")
-    box = (f'<aside class="agents" aria-label="For coding agents"><p class="kicker">For coding agents</p><p>{e(said)}</p>'
+    # a page with its own brief shows the brief's full address, to copy and paste into an agent
+    copy = (f'<p class="copyurl"><code>{e(brief)}</code> <button type="button" class="btn btn-outline" '
+            f'onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{{this.textContent=\'Copied\'}})">'
+            'Copy</button></p>') if agents else ""
+    box = (f'<aside class="agents" aria-label="For coding agents"><p class="kicker">For coding agents</p><p>{e(said)}</p>{copy}'
            f'<a class="btn btn-outline" href="{e(brief)}">{e(button)}</a></aside>'
            )
     head = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
