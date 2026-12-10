@@ -64,7 +64,7 @@ endobj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 5 0 R >>
 endobj
 7 0 obj
-<< /Length 4351 >>
+<< /Length 4273 >>
 stream
 BT /F2 10.5 Tf 54.0 724.4 Td (Databases at scale) Tj ET
 BT /F2 10 Tf 54.0 704.4 Td (Telmate  ·  Database Architect · 2016–2018) Tj ET
@@ -109,57 +109,57 @@ BT /F2 10 Tf 54.0 129.9 Td (Continuent  ·  Architect · 2009–2010) Tj ET
 BT /F1 9.5 Tf 64.0 116.5 Td (•  Architect for carrier-grade replication across MySQL, PostgreSQL and Oracle.) Tj ET
 BT /F2 10 Tf 54.0 96.5 Td (TriCore Solutions  ·  Database Consultant · 2009–2010) Tj ET
 BT /F1 9.5 Tf 64.0 83.2 Td (•  MySQL and PostgreSQL high availability on replicated block storage \(DRBD and Heartbeat\) for clients.) Tj ET
-BT /F2 10 Tf 54.0 63.2 Td (HubSpot  ·  Managing MySQL Databases · 2009) Tj ET
 endstream
 endobj
 8 0 obj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 7 0 R >>
 endobj
 9 0 obj
-<< /Length 4275 >>
+<< /Length 4353 >>
 stream
-BT /F1 9.5 Tf 64.0 725.6 Td (•  MySQL architecture and administration: multi-master replication, cluster management, a data warehouse.) Tj ET
-BT /F2 10 Tf 54.0 705.6 Td (Online Buddies  ·  Managing MySQL Databases, DRBD · 2009) Tj ET
-BT /F1 9.5 Tf 64.0 692.3 Td (•  Ran MySQL and Oracle databases with replicated block storage.) Tj ET
-BT /F2 10 Tf 54.0 672.3 Td (FM Global  ·  Database Consultant · 2009) Tj ET
-BT /F1 9.5 Tf 64.0 658.9 Td (•  Implemented Oracle backup and recovery \(RMAN\).) Tj ET
-BT /F2 10 Tf 54.0 638.9 Td (Athletes' Performance  ·  Senior Database Architect · 2008) Tj ET
-BT /F1 9.5 Tf 64.0 625.6 Td (•  Designed transactional and analytics databases with high availability, backup and recovery.) Tj ET
-BT /F2 10 Tf 54.0 605.6 Td (NYISO  ·  Architecture Consultant · 2008) Tj ET
-BT /F1 9.5 Tf 64.0 592.2 Td (•  Clustered Oracle architecture and financial systems for New York's grid operator.) Tj ET
-BT /F2 10.5 Tf 54.0 568.6 Td (Enterprise systems and leadership) Tj ET
-BT /F2 10 Tf 54.0 548.6 Td (Xerox Global Services  ·  Database Manager · 2006–2007) Tj ET
-BT /F1 9.5 Tf 54.0 535.2 Td (Approach: Uptime through process.) Tj ET
-BT /F1 9.5 Tf 64.0 521.9 Td (•  Ran database, ERP and data-warehouse operations; introduced monitoring and change management; proposed) Tj ET
-BT /F1 9.5 Tf 64.0 509.5 Td (and carried out an IT reorganization.) Tj ET
-BT /F2 10 Tf 54.0 489.5 Td (24 Hour Fitness  ·  Lead Applications Manager · 2005–2006) Tj ET
-BT /F1 9.5 Tf 54.0 476.2 Td (Approach: A rested team delivers.) Tj ET
-BT /F1 9.5 Tf 64.0 462.8 Td (•  Led applications support: a new on-call model cut overtime while uptime rose; built a certification program for the) Tj ET
-BT /F1 9.5 Tf 64.0 450.5 Td (team; created the SOX compliance program.) Tj ET
-BT /F2 10 Tf 54.0 430.5 Td (Audio Audit  ·  Manager Database Operations · 2003–2005) Tj ET
-BT /F1 9.5 Tf 54.0 417.1 Td (Approach: Cut cost by changing the stack.) Tj ET
-BT /F1 9.5 Tf 64.0 403.8 Td (•  Led the move from Oracle and PHP to MySQL and Java: $3M lower license and administration cost, with better) Tj ET
-BT /F1 9.5 Tf 64.0 391.4 Td (uptime.) Tj ET
-BT /F2 10 Tf 54.0 371.4 Td (GE  ·  Project Manager, Technical Architecture · 2002) Tj ET
-BT /F1 9.5 Tf 64.0 358.1 Td (•  Consolidated GE's claims, disbursement and Oracle Financials systems onto a new platform; wrote the) Tj ET
-BT /F1 9.5 Tf 64.0 345.7 Td (architecture and migration plans and coordinated the teams.) Tj ET
-BT /F2 10 Tf 54.0 325.7 Td (Engineered Materials Solutions  ·  Project Manager, Technology and Architecture · 2001–2002) Tj ET
-BT /F1 9.5 Tf 64.0 312.4 Td (•  Wrote the ERP roadmap and technical architecture, selected and sized the platform, and led the developers, DBAs) Tj ET
-BT /F1 9.5 Tf 64.0 300.0 Td (and support.) Tj ET
-BT /F2 10 Tf 54.0 280.0 Td (Texas Instruments  ·  Oracle Applications Deployment · 2000–2001) Tj ET
-BT /F1 9.5 Tf 64.0 266.7 Td (•  Took Oracle Applications live: architecture, sizing, backup and recovery, disaster recovery, administration) Tj ET
-BT /F1 9.5 Tf 64.0 254.3 Td (procedures.) Tj ET
-BT /F2 10 Tf 54.0 234.3 Td (Oracle Corporation  ·  Managing Principal Consultant · 1996–1999) Tj ET
-BT /F1 9.5 Tf 64.0 221.0 Td (•  Led Oracle Applications technical-architecture projects and a team of six consultants.) Tj ET
-BT /F2 10 Tf 54.0 201.0 Td (JBS Corporation  ·  Principal Consultant · 1990–1996) Tj ET
-BT /F1 9.5 Tf 64.0 187.6 Td (•  Implemented mid-range ERP systems for clients; led a team of five.) Tj ET
-BT /F2 13 Tf 54.0 156.7 Td (Projects) Tj ET
-BT /F1 9.5 Tf 64.0 141.4 Td (•  SchemaForge \(github.com/k8nstantin/schema-forge\): RL-RAG ground truth for database change: MySQL 5.7 to) Tj ET
-BT /F1 9.5 Tf 64.0 129.0 Td (9.7 read live, every engine rule proven on a real server, served to people and agents. Nothing lost, and a fact counts) Tj ET
-BT /F1 9.5 Tf 64.0 116.7 Td (only when a test on the real server proves it.) Tj ET
-BT /F1 9.5 Tf 64.0 101.3 Td (•  SuperX \(github.com/k8nstantin/superx\): Operating system for coding agents: every trajectory captured into an) Tj ET
-BT /F1 9.5 Tf 64.0 89.0 Td (insert-only graph, the work scheduled and dispatched. History as evidence: nothing overwritten, so what an agent did) Tj ET
-BT /F1 9.5 Tf 64.0 76.6 Td (can always be checked.) Tj ET
+BT /F2 10 Tf 54.0 725.0 Td (HubSpot  ·  Managing MySQL Databases · 2009) Tj ET
+BT /F1 9.5 Tf 64.0 711.6 Td (•  MySQL architecture and administration: multi-master replication, cluster management, a data warehouse.) Tj ET
+BT /F2 10 Tf 54.0 691.6 Td (Online Buddies  ·  Managing MySQL Databases, DRBD · 2009) Tj ET
+BT /F1 9.5 Tf 64.0 678.3 Td (•  Ran MySQL and Oracle databases with replicated block storage.) Tj ET
+BT /F2 10 Tf 54.0 658.3 Td (FM Global  ·  Database Consultant · 2009) Tj ET
+BT /F1 9.5 Tf 64.0 644.9 Td (•  Implemented Oracle backup and recovery \(RMAN\).) Tj ET
+BT /F2 10 Tf 54.0 624.9 Td (Athletes' Performance  ·  Senior Database Architect · 2008) Tj ET
+BT /F1 9.5 Tf 64.0 611.6 Td (•  Designed transactional and analytics databases with high availability, backup and recovery.) Tj ET
+BT /F2 10 Tf 54.0 591.6 Td (NYISO  ·  Architecture Consultant · 2008) Tj ET
+BT /F1 9.5 Tf 64.0 578.2 Td (•  Clustered Oracle architecture and financial systems for New York's grid operator.) Tj ET
+BT /F2 10.5 Tf 54.0 554.6 Td (Enterprise systems and leadership) Tj ET
+BT /F2 10 Tf 54.0 534.6 Td (Xerox Global Services  ·  Database Manager · 2006–2007) Tj ET
+BT /F1 9.5 Tf 54.0 521.2 Td (Approach: Uptime through process.) Tj ET
+BT /F1 9.5 Tf 64.0 507.9 Td (•  Ran database, ERP and data-warehouse operations; introduced monitoring and change management; proposed) Tj ET
+BT /F1 9.5 Tf 64.0 495.5 Td (and carried out an IT reorganization.) Tj ET
+BT /F2 10 Tf 54.0 475.5 Td (24 Hour Fitness  ·  Lead Applications Manager · 2005–2006) Tj ET
+BT /F1 9.5 Tf 54.0 462.2 Td (Approach: A rested team delivers.) Tj ET
+BT /F1 9.5 Tf 64.0 448.8 Td (•  Led applications support: a new on-call model cut overtime while uptime rose; built a certification program for the) Tj ET
+BT /F1 9.5 Tf 64.0 436.5 Td (team; created the SOX compliance program.) Tj ET
+BT /F2 10 Tf 54.0 416.5 Td (Audio Audit  ·  Manager Database Operations · 2003–2005) Tj ET
+BT /F1 9.5 Tf 54.0 403.1 Td (Approach: Cut cost by changing the stack.) Tj ET
+BT /F1 9.5 Tf 64.0 389.8 Td (•  Led the move from Oracle and PHP to MySQL and Java: $3M lower license and administration cost, with better) Tj ET
+BT /F1 9.5 Tf 64.0 377.4 Td (uptime.) Tj ET
+BT /F2 10 Tf 54.0 357.4 Td (GE  ·  Project Manager, Technical Architecture · 2002) Tj ET
+BT /F1 9.5 Tf 64.0 344.1 Td (•  Consolidated GE's claims, disbursement and Oracle Financials systems onto a new platform; wrote the) Tj ET
+BT /F1 9.5 Tf 64.0 331.7 Td (architecture and migration plans and coordinated the teams.) Tj ET
+BT /F2 10 Tf 54.0 311.7 Td (Engineered Materials Solutions  ·  Project Manager, Technology and Architecture · 2001–2002) Tj ET
+BT /F1 9.5 Tf 64.0 298.4 Td (•  Wrote the ERP roadmap and technical architecture, selected and sized the platform, and led the developers, DBAs) Tj ET
+BT /F1 9.5 Tf 64.0 286.0 Td (and support.) Tj ET
+BT /F2 10 Tf 54.0 266.0 Td (Texas Instruments  ·  Oracle Applications Deployment · 2000–2001) Tj ET
+BT /F1 9.5 Tf 64.0 252.7 Td (•  Took Oracle Applications live: architecture, sizing, backup and recovery, disaster recovery, administration) Tj ET
+BT /F1 9.5 Tf 64.0 240.3 Td (procedures.) Tj ET
+BT /F2 10 Tf 54.0 220.3 Td (Oracle Corporation  ·  Managing Principal Consultant · 1996–1999) Tj ET
+BT /F1 9.5 Tf 64.0 207.0 Td (•  Led Oracle Applications technical-architecture projects and a team of six consultants.) Tj ET
+BT /F2 10 Tf 54.0 187.0 Td (JBS Corporation  ·  Principal Consultant · 1990–1996) Tj ET
+BT /F1 9.5 Tf 64.0 173.6 Td (•  Implemented mid-range ERP systems for clients; led a team of five.) Tj ET
+BT /F2 13 Tf 54.0 142.7 Td (Projects) Tj ET
+BT /F1 9.5 Tf 64.0 127.4 Td (•  SchemaForge \(github.com/k8nstantin/schema-forge\): RL-RAG ground truth for database change: MySQL 5.7 to) Tj ET
+BT /F1 9.5 Tf 64.0 115.0 Td (9.7 read live, every engine rule proven on a real server, served to people and agents. Nothing lost, and a fact counts) Tj ET
+BT /F1 9.5 Tf 64.0 102.7 Td (only when a test on the real server proves it.) Tj ET
+BT /F1 9.5 Tf 64.0 87.3 Td (•  SuperX \(github.com/k8nstantin/superx\): Operating system for coding agents: every trajectory captured into an) Tj ET
+BT /F1 9.5 Tf 64.0 75.0 Td (insert-only graph, the work scheduled and dispatched. History as evidence: nothing overwritten, so what an agent did) Tj ET
+BT /F1 9.5 Tf 64.0 62.6 Td (can always be checked.) Tj ET
 endstream
 endobj
 10 0 obj
@@ -196,8 +196,8 @@ xref
 0000000334 00000 n 
 0000004669 00000 n 
 0000004805 00000 n 
-0000009208 00000 n 
-0000009344 00000 n 
+0000009130 00000 n 
+0000009266 00000 n 
 0000013671 00000 n 
 0000013808 00000 n 
 0000015514 00000 n 

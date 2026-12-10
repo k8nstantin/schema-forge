@@ -43,7 +43,8 @@ def build(blocks):
         lead = size * 1.3
         lines = _wrap(text, font, size, PAGE_W - 2 * MARGIN - indent)
         y -= before
-        if y - lead * len(lines) < MARGIN and ops:
+        keep = 3 * lead if font == "F2" else 0  # a heading keeps room for the start of what follows it
+        if y - lead * len(lines) - keep < MARGIN and ops:
             pages.append(ops)
             ops, y = [], PAGE_H - MARGIN
         for line in lines:
