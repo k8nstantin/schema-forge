@@ -13,6 +13,7 @@ Exit 0 when all hold, 1 otherwise.
 import json
 import os
 import re
+import struct
 import sys
 import xml.etree.ElementTree as ET
 
@@ -27,6 +28,75 @@ problems = []
 unknown = sorted({c for _, _, text, _, _ in resume_page.pdf_blocks() for c in text if not resume_pdf.known_width(c)})
 if unknown:
     problems.append("PDF characters with no Helvetica width: " + " ".join(f"{c!r} U+{ord(c):04X}" for c in unknown))
+
+# every width the PDF uses, against Helvetica's own metrics where the font is installed (macOS); elsewhere said, not failed
+HELVETICA = "/System/Library/Fonts/Helvetica.ttc"
+
+
+def font_widths(data, offset):
+    """{character: advance width in thousandths of the em} of one font in a TrueType collection, read from its own
+    head, hhea, hmtx and cmap (format 4) tables, and its PostScript name."""
+    n = struct.unpack(">H", data[offset + 4:offset + 6])[0]
+    tables = {data[offset + 12 + 16 * i:offset + 16 + 16 * i].decode("latin-1"):
+              struct.unpack(">II", data[offset + 20 + 16 * i:offset + 28 + 16 * i]) for i in range(n)}
+    head, hhea, hmtx, cmap, name = (tables[t][0] for t in ("head", "hhea", "hmtx", "cmap", "name"))
+    upem = struct.unpack(">H", data[head + 18:head + 20])[0]
+    metrics = struct.unpack(">H", data[hhea + 34:hhea + 36])[0]
+    advance = [struct.unpack(">H", data[hmtx + 4 * i:hmtx + 4 * i + 2])[0] for i in range(metrics)]
+    glyph = {}
+    for i in range(struct.unpack(">H", data[cmap + 2:cmap + 4])[0]):
+        platform, encoding, sub = struct.unpack(">HHI", data[cmap + 4 + 8 * i:cmap + 12 + 8 * i])
+        s = cmap + sub
+        if (platform == 0 or (platform == 3 and encoding == 1)) and struct.unpack(">H", data[s:s + 2])[0] == 4:
+            segs = struct.unpack(">H", data[s + 6:s + 8])[0] // 2
+            ends = struct.unpack(f">{segs}H", data[s + 14:s + 14 + 2 * segs])
+            starts = struct.unpack(f">{segs}H", data[s + 16 + 2 * segs:s + 16 + 4 * segs])
+            deltas = struct.unpack(f">{segs}h", data[s + 16 + 4 * segs:s + 16 + 6 * segs])
+            ro = s + 16 + 6 * segs
+            ranges = struct.unpack(f">{segs}H", data[ro:ro + 2 * segs])
+            for k in range(segs):
+                for c in range(starts[k], min(ends[k], 0x2100) + 1):
+                    if ranges[k] == 0:
+                        g = (c + deltas[k]) & 0xFFFF
+                    else:
+                        at = ro + 2 * k + ranges[k] + 2 * (c - starts[k])
+                        g = struct.unpack(">H", data[at:at + 2])[0]
+                        g = (g + deltas[k]) & 0xFFFF if g else 0
+                    if g:
+                        glyph[chr(c)] = g
+            break
+    count, strings = struct.unpack(">HH", data[name + 2:name + 6])
+    ps = ""
+    for i in range(count):
+        platform, _, _, nid, length, at = struct.unpack(">HHHHHH", data[name + 6 + 12 * i:name + 18 + 12 * i])
+        if nid == 6:
+            raw = data[name + strings + at:name + strings + at + length]
+            ps = raw.decode("utf-16-be") if platform == 3 else raw.decode("latin-1")
+            break
+    return ps, {c: round(advance[min(g, metrics - 1)] * 1000 / upem) for c, g in glyph.items()}
+
+
+used = {font: {c for f, _, text, _, _ in resume_page.pdf_blocks() if f == font for c in text} for font in ("F1", "F2")}
+if os.path.exists(HELVETICA):
+    with open(HELVETICA, "rb") as fh:
+        ttc = fh.read()
+    fonts = dict(font_widths(ttc, o) for o in struct.unpack(f">{struct.unpack('>I', ttc[8:12])[0]}I", ttc[12:12 + 4 * struct.unpack('>I', ttc[8:12])[0]]))
+    for f, ps in (("F1", "Helvetica"), ("F2", "Helvetica-Bold")):
+        for c in sorted(used[f] | {"•", "·", "–"}):
+            ours = round(resume_pdf._width(c, f, 1000))
+            if ps not in fonts:
+                problems.append(f"{ps} is not in {HELVETICA}, which holds " + ", ".join(f"{k} ({len(v)} characters)" for k, v in fonts.items()))
+                break
+            if c not in fonts[ps]:
+                problems.append(f"{ps}: {c!r} not in the installed font ({len(fonts[ps])} characters read)")
+            elif abs(fonts[ps][c] - ours) > 1:
+                problems.append(f"{ps}: {c!r} U+{ord(c):04X} measured {ours}, the font says {fonts[ps][c]}")
+    if "Helvetica" in fonts and abs(fonts["Helvetica"].get("•", 556) - 556) <= 1:
+        problems.append("the width check would not have caught the old guess of 556 for the bullet")
+    print(f"widths: every character the PDF uses checked against {HELVETICA}; the old 556 bullet guess would fail "
+          f"(the font says {fonts.get('Helvetica', {}).get('•')})")
+else:
+    print(f"widths: not compared ({HELVETICA} is not on this machine); every character still has a width")
 
 # the PDF: the same on every build, with pages and clean links
 pdf = resume_page.resume_pdf()
@@ -75,11 +145,14 @@ def agrees(name, text):
     at = 0
     for company, title in roles:
         for part in (company, title):
-            i = plain.find(part, at) if part else at
-            if i < 0:
-                found.append(f"{name}: {part!r} missing or out of order" if part in plain else f"{name}: missing {part!r}")
+            if not part:
+                continue
+            word = re.compile(r"(?<![\w-])" + re.escape(part) + r"(?![\w-])")  # whole words: "GE" never inside "MANAGER"
+            m = word.search(plain, at)
+            if not m:
+                found.append(f"{name}: {part!r} missing or out of order" if word.search(plain) else f"{name}: missing {part!r}")
             else:
-                at = i
+                at = m.start()
     flat = " ".join(plain.split())
     found += [f"{name}: a point differs from the record: {p[:60]!r}" for p in points if " ".join(p.split()) not in flat]
     found += [f"{name}: missing the address {a}" for a in (resume_page.LI, resume_page.GH, resume_page.SITE) if a not in plain]
@@ -96,6 +169,10 @@ swapped = text.replace(first, "\0").replace(second, first).replace("\0", second)
 caught = agrees("self-test", swapped)
 if not any("out of order" in c for c in caught) or not any("point differs" in c for c in caught):
     problems.append("the check did not catch a swapped role and a changed point: " + "; ".join(caught[:3]))
+# and a short name found only inside other words ("GE" in "MANAGEMENT") counts as missing
+lone = re.sub(r"(?<![\w-])GE(?![\w-])", "General Electric", text) + "\nCHANGE"  # "GE" left only inside a word
+if not any("'GE'" in c for c in agrees("self-test", lone)):
+    problems.append("the check found 'GE' inside other words after the GE role was renamed")
 
 for p in problems:
     print("FAIL ", p)
