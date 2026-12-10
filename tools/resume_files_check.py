@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Checks the resume's downloadable files as the build writes them (site/resume.xml, .json, .txt, .pdf):
   - every character in the PDF's text has a known Helvetica width (an unknown one throws off wrapping,
-    bullet indents and link boxes);
+    bullet indents and link boxes), equal to the installed font's where /System/Library/Fonts/Helvetica.ttc exists;
+  - the page, XML, JSON, text and PDF hold the same roles in the same order, word for word, with the same addresses
+    (self-tests prove a swapped role, a changed point and a name found only inside another word are caught);
   - the PDF is two builds the same, has its pages, and every link box points to an https address with no
     trailing punctuation;
   - the JSON parses and every work date is a four-digit year or "present";
