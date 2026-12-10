@@ -165,6 +165,40 @@ def resume_xml():
     return "\n".join(out)
 
 
+def resume_json():
+    """The same record as JSON, in the JSON Resume shape (basics, work, projects, languages, education)."""
+    import json
+    work = [{"name": company, "position": title, "summary": approach, "highlights": points, "era": era}
+            for era, roles in ERAS for company, title, approach, points in roles]
+    return json.dumps({"basics": {"name": "Constantin Alexander", "label": "AI Systems Architect: RL-RAG, open-weights models, agent infrastructure",
+                                  "profiles": [{"network": "LinkedIn", "url": "https://www.linkedin.com/in/constantin-alexander/"},
+                                               {"network": "GitHub", "url": GH}]},
+                       "work": work,
+                       "projects": [{"name": n, "url": f"{GH}/{r}", "description": w, "keywords": [s], "approach": a} for n, r, w, s, a in PROJECTS],
+                       "progression": [{"when": w, "step": n, "summary": l} for w, n, l in STEPS],
+                       "languages": [{"language": l} for l in ("English", "Russian", "Spanish", "Georgian")],
+                       "education": [{"institution": "City University of Seattle", "studyType": "Bachelor's", "area": "Accounting"}],
+                       "certificates": [{"name": "Six Sigma Green Belt"}, {"name": "Oracle Consulting Bootcamp"}]},
+                      ensure_ascii=False, indent=2) + "\n"
+
+
+def resume_text():
+    """The same record as plain text."""
+    out = ["CONSTANTIN ALEXANDER", "AI Systems Architect: RL-RAG, open-weights models, agent infrastructure",
+           f"LinkedIn: https://www.linkedin.com/in/constantin-alexander/   GitHub: {GH}",
+           "Languages: English, Russian, Spanish, Georgian", "", "EXPERIENCE"]
+    for era, roles in ERAS:
+        out += ["", era.upper()]
+        for company, title, approach, points in roles:
+            out += ["", company + (f" | {title}" if title else "")]
+            if approach:
+                out.append(f"Approach: {approach}")
+            out += [f"- {p}" for p in points]
+    out += ["", "PROJECTS"] + [f"- {n} ({GH}/{r}): {w}. Approach: {a}" for n, r, w, s, a in PROJECTS]
+    out += ["", "EDUCATION", "City University of Seattle, Bachelor's, Accounting; Six Sigma Green Belt; Oracle Consulting Bootcamp", ""]
+    return "\n".join(out)
+
+
 def experience():
     from page_shared import e
     out = ['<section id="experience"><p class="kicker">Experience</p><h2>What I did, and how.</h2>']
@@ -185,7 +219,10 @@ body = f"""
   and what it achieved. Today that is RL-RAG: retrieval that a ground-truth verifier scores against the raw source, each gap turned
   into training signal until the system knows the source exactly.</p>
   <div class="btns"><a class="btn btn-primary" href="https://www.linkedin.com/in/constantin-alexander/">LinkedIn</a>
-  <a class="btn btn-secondary" href="{GH}">GitHub</a></div>
+  <a class="btn btn-secondary" href="{GH}">GitHub</a>
+  <a class="btn btn-secondary" href="resume.xml" download>Download XML</a>
+  <a class="btn btn-secondary" href="resume.json" download>Download JSON</a>
+  <a class="btn btn-secondary" href="resume.txt" download>Download text</a></div>
   <span class="note">English, Russian, Spanish, Georgian · organizer, the Silicon Valley MySQL Meetup · 30K+ LinkedIn followers</span>
 </header>
 
@@ -256,6 +293,8 @@ AGENTS = ("Get to know me through the work: point your agent at resume.xml. It h
           "something is not stated. Ask it anything, or start with the questions it suggests.", "resume.xml",
           "The resume brief: resume.xml")
 RESUME_XML = resume_xml()
+RESUME_JSON = resume_json()
+RESUME_TEXT = resume_text()
 HTML = page("resume", "Constantin Alexander · Resume", CSS, body, agents=AGENTS,
             sub='<a href="#focus">What I do</a> <a href="#experience">Experience</a> <a href="#progression">AI progression</a> '
                 '<a href="#rl-rag">How the RL-RAG works</a> <a href="#projects">Projects</a> <a href="#skills">Toolbox</a>')

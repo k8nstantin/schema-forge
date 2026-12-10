@@ -1,0 +1,374 @@
+{
+  "basics": {
+    "name": "Constantin Alexander",
+    "label": "AI Systems Architect: RL-RAG, open-weights models, agent infrastructure",
+    "profiles": [
+      {
+        "network": "LinkedIn",
+        "url": "https://www.linkedin.com/in/constantin-alexander/"
+      },
+      {
+        "network": "GitHub",
+        "url": "https://github.com/k8nstantin"
+      }
+    ]
+  },
+  "work": [
+    {
+      "name": "Gryphon AI",
+      "position": "Lead Data Architect, AI · current",
+      "summary": "Make a company's whole database estate answerable in plain language, and prove every answer.",
+      "highlights": [
+        "Led the design and build of a knowledge network over every database object in the estate, so engineers and agents can ask what a change will break before they make it.",
+        "Created the verifier that scores the system against the raw source; its list of exact gaps drives each round of fixes and model tuning.",
+        "Built the serverless lakehouse the answers are checked against, and gave agents direct access for impact, drift and migration questions."
+      ],
+      "era": "AI and data platforms"
+    },
+    {
+      "name": "ProxySQL",
+      "position": "",
+      "summary": "Put intelligence between the application and the database.",
+      "highlights": [
+        "Connection pooling, query routing and caching for MySQL and PostgreSQL at scale."
+      ],
+      "era": "AI and data platforms"
+    },
+    {
+      "name": "O'Reilly Auto Parts",
+      "position": "",
+      "summary": "Move a national retailer's data to the cloud without locking it into one vendor.",
+      "highlights": [
+        "Led the migration to GCP and Azure onto one streaming and warehouse platform.",
+        "Put an open table format under both warehouses, so one copy of the data serves both.",
+        "Migrated more than 6,000 PostgreSQL databases to a managed service; stood up a data catalog for GDPR and CCPA."
+      ],
+      "era": "AI and data platforms"
+    },
+    {
+      "name": "CareRev",
+      "position": "",
+      "summary": "One stream for all of the company's data.",
+      "highlights": [
+        "Made a single event stream the pipeline for the business: every change in the operational databases reaches the lake and the warehouse as it happens.",
+        "Analytics on data in flight; moved the whole platform from Heroku to AWS."
+      ],
+      "era": "AI and data platforms"
+    },
+    {
+      "name": "Everflow",
+      "position": "",
+      "summary": "Upgrade in place, with users on it.",
+      "highlights": [
+        "Upgraded production MySQL 5.6 to 5.7 live with zero downtime, where the cloud provider's own path meant a multi-day outage."
+      ],
+      "era": "AI and data platforms"
+    },
+    {
+      "name": "365 Retail Markets",
+      "position": "",
+      "summary": "From on-premise to a streaming data lake.",
+      "highlights": [
+        "Moved on-premise systems to AWS and built a data lake fed by change data capture, with a warehouse and batch pipelines on top."
+      ],
+      "era": "AI and data platforms"
+    },
+    {
+      "name": "Krolm",
+      "position": "Founder · 2020",
+      "summary": "Replace batch ETL with streams.",
+      "highlights": [
+        "Founded a company building streaming pipelines that fill data lakes, with data analysed, enriched and governed at any stage rather than after a nightly load."
+      ],
+      "era": "AI and data platforms"
+    },
+    {
+      "name": "Telmate",
+      "position": "Database Architect · 2016–2018",
+      "summary": "High availability first, then the cloud.",
+      "highlights": [
+        "Designed the highly available MySQL and MariaDB architecture on flash storage, load-balanced and replicated across zones.",
+        "Led the move to managed cloud databases and a new reporting platform; ran an early cloud-warehouse pilot."
+      ],
+      "era": "Databases at scale"
+    },
+    {
+      "name": "Walmart eCommerce",
+      "position": "MySQL Galera Architect · 2015–2016",
+      "summary": "Synchronous replication, designed from the internals out.",
+      "highlights": [
+        "Architected the synchronous-replication cluster: replication internals, network topology, physical and logical design and the rollout."
+      ],
+      "era": "Databases at scale"
+    },
+    {
+      "name": "SpringbokSQL",
+      "position": "Founder · 2014–2016",
+      "summary": "Package performance as an appliance.",
+      "highlights": [
+        "Founded a company designing database appliances: transactional MySQL and MariaDB on flash with synchronous replication, and a columnar analytics appliance.",
+        "Published flash-storage benchmarks for MySQL and MariaDB."
+      ],
+      "era": "Databases at scale"
+    },
+    {
+      "name": "Ultimate Gaming",
+      "position": "Database Architect · 2013–2014",
+      "summary": "Remove the bottleneck at the storage layer.",
+      "highlights": [
+        "Moved the transactional databases from a SAN to on-server flash with synchronous replication: 99.999% uptime and no replication lag.",
+        "Redesigned reporting, cutting runs from hours to minutes; moved game messaging to a distributed store."
+      ],
+      "era": "Databases at scale"
+    },
+    {
+      "name": "AccelerationDB",
+      "position": "Database Architect · 2009–2014",
+      "summary": "MySQL at scale, as a practice.",
+      "highlights": [
+        "Ran a consulting practice for scale and high availability: Zuora, Adchemy, Constant Contact (cross-datacenter master-master), USVD (clustered MySQL), HubSpot (multi-master and a data warehouse).",
+        "Organized the Silicon Valley MySQL Meetup; published a comparison of MySQL failover systems."
+      ],
+      "era": "Databases at scale"
+    },
+    {
+      "name": "Akiban Technologies",
+      "position": "Lead Database Architect · 2010–2011",
+      "summary": "A new storage model that existing applications can still use.",
+      "highlights": [
+        "Owned the product roadmap, integrated the engine with MySQL and MariaDB, and led the first customer deployment."
+      ],
+      "era": "Databases at scale"
+    },
+    {
+      "name": "Apple",
+      "position": "Databases Architect, iAd · 2010",
+      "summary": "",
+      "highlights": [
+        "MySQL architecture for the iAd advertising platform."
+      ],
+      "era": "Databases at scale"
+    },
+    {
+      "name": "Continuent",
+      "position": "Architect · 2009–2010",
+      "summary": "",
+      "highlights": [
+        "Architect for carrier-grade replication across MySQL, PostgreSQL and Oracle."
+      ],
+      "era": "Databases at scale"
+    },
+    {
+      "name": "FM Global, TriCore Solutions, Online Buddies",
+      "position": "Database Consultant · 2009–2010",
+      "summary": "",
+      "highlights": [
+        "Oracle backup and recovery at FM Global; MySQL and PostgreSQL high availability on replicated block storage for TriCore's clients and for Online Buddies."
+      ],
+      "era": "Databases at scale"
+    },
+    {
+      "name": "Athletes' Performance",
+      "position": "Senior Database Architect · 2008",
+      "summary": "",
+      "highlights": [
+        "Designed transactional and analytics databases with high availability, backup and recovery."
+      ],
+      "era": "Databases at scale"
+    },
+    {
+      "name": "NYISO",
+      "position": "Architecture Consultant · 2008",
+      "summary": "",
+      "highlights": [
+        "Clustered Oracle architecture and financial systems for New York's grid operator."
+      ],
+      "era": "Databases at scale"
+    },
+    {
+      "name": "Xerox Global Services",
+      "position": "Database Manager · 2006–2007",
+      "summary": "Uptime through process.",
+      "highlights": [
+        "Ran database, ERP and data-warehouse operations; introduced monitoring and change management; proposed and carried out an IT reorganization."
+      ],
+      "era": "Enterprise systems and leadership"
+    },
+    {
+      "name": "24 Hour Fitness",
+      "position": "Lead Applications Manager · 2005–2006",
+      "summary": "A rested team delivers.",
+      "highlights": [
+        "Led applications support: a new on-call model cut overtime while uptime rose; built a certification program for the team; created the SOX compliance program."
+      ],
+      "era": "Enterprise systems and leadership"
+    },
+    {
+      "name": "Audio Audit",
+      "position": "Manager Database Operations · 2003–2005",
+      "summary": "Cut cost by changing the stack.",
+      "highlights": [
+        "Led the move from Oracle and PHP to MySQL and Java: $3M lower license and administration cost, with better uptime."
+      ],
+      "era": "Enterprise systems and leadership"
+    },
+    {
+      "name": "GE, Engineered Materials Solutions, Texas Instruments",
+      "position": "Technical Architecture Lead · 2000–2002",
+      "summary": "",
+      "highlights": [
+        "Consolidated GE's finance systems onto a new platform, planned ERP rollouts, and took Oracle Applications live at Texas Instruments with backup and disaster recovery."
+      ],
+      "era": "Enterprise systems and leadership"
+    },
+    {
+      "name": "Oracle Corporation",
+      "position": "Managing Principal Consultant · 1996–1999",
+      "summary": "",
+      "highlights": [
+        "Led Oracle Applications technical-architecture projects and a team of six consultants."
+      ],
+      "era": "Enterprise systems and leadership"
+    },
+    {
+      "name": "JBS Corporation",
+      "position": "Principal Consultant · 1990–1996",
+      "summary": "",
+      "highlights": [
+        "Implemented mid-range ERP systems for clients; led a team of five."
+      ],
+      "era": "Enterprise systems and leadership"
+    }
+  ],
+  "projects": [
+    {
+      "name": "SchemaForge",
+      "url": "https://github.com/k8nstantin/schema-forge",
+      "description": "RL-RAG ground truth for database change: MySQL 5.7 to 9.7 read live, every engine rule proven on a real server, served to people and agents",
+      "keywords": [
+        "Rust, PostgreSQL"
+      ],
+      "approach": "Nothing lost, and a fact counts only when a test on the real server proves it."
+    },
+    {
+      "name": "SuperX",
+      "url": "https://github.com/k8nstantin/superx",
+      "description": "Operating system for coding agents: every trajectory captured into an insert-only graph, the work scheduled and dispatched",
+      "keywords": [
+        "Rust, SurrealDB"
+      ],
+      "approach": "History as evidence: nothing overwritten, so what an agent did can always be checked."
+    },
+    {
+      "name": "swindex",
+      "url": "https://github.com/k8nstantin/swindex",
+      "description": "Graph retrieval for RAG: Leiden communities and hub routing answer multi-hop questions in microseconds",
+      "keywords": [
+        "Rust, Fjall"
+      ],
+      "approach": "Retrieve by structure when similarity stops being enough; publish the benchmark, not the claim."
+    },
+    {
+      "name": "go-leiden",
+      "url": "https://github.com/k8nstantin/go-leiden",
+      "description": "First native Go Leiden (the algorithm behind GraphRAG), written end to end by autonomous agents",
+      "keywords": [
+        "Go"
+      ],
+      "approach": "Agents can ship production code when specs, checks and feedback drive them."
+    },
+    {
+      "name": "KungFu",
+      "url": "https://github.com/k8nstantin/kungfu",
+      "description": "Branchless version control for agents: CRDT merges, signed mutations, an MCP server",
+      "keywords": [
+        "Rust, Loro"
+      ],
+      "approach": "Remove an assumption built for one human at a time instead of patching around it."
+    },
+    {
+      "name": "EventHorizon",
+      "url": "https://github.com/k8nstantin/eventhorizon",
+      "description": "Semantic gateway between agents and data sources: MCP, REST, gRPC, DataFusion federation, Cedar",
+      "keywords": [
+        "Rust"
+      ],
+      "approach": "One governed door between agents and every data source."
+    },
+    {
+      "name": "mcps",
+      "url": "https://github.com/k8nstantin/mcps",
+      "description": "MCP servers that give agents typed access to real databases",
+      "keywords": [
+        "MCP"
+      ],
+      "approach": "Give agents typed, direct access to the real system, not a description of it."
+    }
+  ],
+  "progression": [
+    {
+      "when": "1990–2009",
+      "step": "Enterprise systems",
+      "summary": "ERP and Oracle architecture for Oracle, Texas Instruments, GE and Xerox; led teams and operations"
+    },
+    {
+      "when": "2009–2018",
+      "step": "Databases at scale",
+      "summary": "High availability for Apple, Walmart and Telmate; 99.999% uptime at Ultimate Gaming; SpringbokSQL founded"
+    },
+    {
+      "when": "2018–2025",
+      "step": "Data platforms",
+      "summary": "Retailers and startups moved to the cloud on one data stream; 6,000+ databases migrated"
+    },
+    {
+      "when": "2025",
+      "step": "LLMs meet the database estate",
+      "summary": "A knowledge network that makes a whole estate answerable, every answer cited"
+    },
+    {
+      "when": "Apr–May 2026",
+      "step": "Graph retrieval and autonomous agents",
+      "summary": "Retrieval by structure; a production library written end to end by agents"
+    },
+    {
+      "when": "Jul 2026",
+      "step": "The verifier becomes the reward",
+      "summary": "Every answer scored against the raw source; every gap becomes training signal"
+    },
+    {
+      "when": "Nov 2026 – now",
+      "step": "RL-RAG on open-weights models",
+      "summary": "Proven knowledge as the reward; models tuned until they know the source exactly"
+    }
+  ],
+  "languages": [
+    {
+      "language": "English"
+    },
+    {
+      "language": "Russian"
+    },
+    {
+      "language": "Spanish"
+    },
+    {
+      "language": "Georgian"
+    }
+  ],
+  "education": [
+    {
+      "institution": "City University of Seattle",
+      "studyType": "Bachelor's",
+      "area": "Accounting"
+    }
+  ],
+  "certificates": [
+    {
+      "name": "Six Sigma Green Belt"
+    },
+    {
+      "name": "Oracle Consulting Bootcamp"
+    }
+  ]
+}
