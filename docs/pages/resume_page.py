@@ -215,9 +215,9 @@ body = f"""
 <header class="hero">
   <p class="eyebrow">Resume</p>
   <h1>Constantin Alexander</h1>
-  <p>AI systems architect. I build RL-RAG: retrieval that a ground-truth verifier scores against the raw source, every gap turned
-  into training signal until the system knows the source exactly. Each role and project below is set out as the approach taken,
-  the work done and the result.</p>
+  <p>I make data systems answerable and provably right. I designed databases and data platforms that run without loss or
+  downtime; now I build RL-RAG, retrieval trained against ground truth on open-weights models, and the infrastructure AI agents
+  work on.</p>
   <div class="btns"><a class="btn btn-primary" href="https://www.linkedin.com/in/constantin-alexander/">LinkedIn</a>
   <a class="btn btn-secondary" href="{GH}">GitHub</a>
   <a class="btn btn-secondary" href="resume.xml" download>Download XML</a>
