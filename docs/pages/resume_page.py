@@ -89,10 +89,10 @@ ERAS = [
    ["Owned the product roadmap, integrated the engine with MySQL and MariaDB, and led the first customer deployment."]),
   ("Apple", "Databases Architect, iAd · 2010", "", ["MySQL architecture for the iAd advertising platform."]),
   ("Continuent", "Architect · 2009–2010", "", ["Architect for carrier-grade replication across MySQL, PostgreSQL and Oracle."]),
-  ("Athletes' Performance", "Senior Database Architect · 2008", "", ["Designed transactional and analytics databases with high availability, backup and recovery."]),
-  ("NYISO", "Architecture Consultant · 2008", "", ["Clustered Oracle architecture and financial systems for New York's grid operator."]),
   ("FM Global, TriCore Solutions, Online Buddies", "Database Consultant · 2009–2010", "",
    ["Oracle backup and recovery at FM Global; MySQL and PostgreSQL high availability on replicated block storage for TriCore's clients and for Online Buddies."]),
+  ("Athletes' Performance", "Senior Database Architect · 2008", "", ["Designed transactional and analytics databases with high availability, backup and recovery."]),
+  ("NYISO", "Architecture Consultant · 2008", "", ["Clustered Oracle architecture and financial systems for New York's grid operator."]),
  ]),
  ("Enterprise systems and leadership", [
   ("Xerox Global Services", "Database Manager · 2006–2007", "Uptime through process.",

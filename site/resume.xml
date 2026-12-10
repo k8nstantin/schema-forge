@@ -22,9 +22,9 @@
       <role company="Akiban Technologies" title="Lead Database Architect · 2010–2011"><approach>A new storage model that existing applications can still use.</approach><did>Owned the product roadmap, integrated the engine with MySQL and MariaDB, and led the first customer deployment.</did></role>
       <role company="Apple" title="Databases Architect, iAd · 2010"><did>MySQL architecture for the iAd advertising platform.</did></role>
       <role company="Continuent" title="Architect · 2009–2010"><did>Architect for carrier-grade replication across MySQL, PostgreSQL and Oracle.</did></role>
+      <role company="FM Global, TriCore Solutions, Online Buddies" title="Database Consultant · 2009–2010"><did>Oracle backup and recovery at FM Global; MySQL and PostgreSQL high availability on replicated block storage for TriCore's clients and for Online Buddies.</did></role>
       <role company="Athletes' Performance" title="Senior Database Architect · 2008"><did>Designed transactional and analytics databases with high availability, backup and recovery.</did></role>
       <role company="NYISO" title="Architecture Consultant · 2008"><did>Clustered Oracle architecture and financial systems for New York's grid operator.</did></role>
-      <role company="FM Global, TriCore Solutions, Online Buddies" title="Database Consultant · 2009–2010"><did>Oracle backup and recovery at FM Global; MySQL and PostgreSQL high availability on replicated block storage for TriCore's clients and for Online Buddies.</did></role>
     </era>
     <era name="Enterprise systems and leadership">
       <role company="Xerox Global Services" title="Database Manager · 2006–2007"><approach>Uptime through process.</approach><did>Ran database, ERP and data-warehouse operations; introduced monitoring and change management; proposed and carried out an IT reorganization.</did></role>
