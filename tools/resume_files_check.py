@@ -51,7 +51,8 @@ if ET.fromstring(resume_page.resume_xml()).tag != "resume":
 if not resume_page.resume_text().startswith("CONSTANTIN ALEXANDER"):
     problems.append("resume.txt does not start with the name")
 
-# the formats agree: every role (company, title and dates) and every address is in each, once per role
+# the formats agree: the XML and JSON hold the record's roles in order (company, title and dates); the page, XML, text
+# and PDF each contain every company, title and address
 roles = [(c, t) for _, rs in resume_page.ERAS for c, t, _, _ in rs]
 pdf_text = "\n".join(text for _, _, text, _, _ in resume_page.pdf_blocks())
 formats = {"page": resume_page.body, "xml": resume_page.resume_xml(), "text": resume_page.resume_text(), "pdf": pdf_text}
