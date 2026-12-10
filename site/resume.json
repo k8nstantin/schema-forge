@@ -21,7 +21,7 @@
   "work": [
     {
       "name": "Gryphon AI",
-      "position": "Lead Data Architect, AI · current",
+      "position": "Lead Data Architect, AI",
       "summary": "Build the company's data platform as a serverless lake, then make the whole estate answerable and prove every answer.",
       "highlights": [
         "Designed and built the company's Apache Iceberg data lake on GCP, taking it through three architectures to a fully serverless one: Spark jobs that start on demand and are paid per run, an Iceberg REST catalog, and tables that appear in BigQuery with no registration step.",
@@ -30,7 +30,8 @@
         "Led the design and build of a knowledge network over every database object in the estate, so engineers and agents can ask what a change will break before they make it.",
         "Created the verifier that scores the system against the raw source; its list of exact gaps drives each round of fixes and model tuning."
       ],
-      "era": "AI and data platforms"
+      "era": "AI and data platforms",
+      "endDate": "present"
     },
     {
       "name": "ProxySQL",
@@ -82,250 +83,304 @@
     },
     {
       "name": "Krolm",
-      "position": "Founder · 2020",
+      "position": "Founder",
       "summary": "Replace batch ETL with streams.",
       "highlights": [
         "Founded a company building streaming pipelines that fill data lakes, with data analysed, enriched and governed at any stage rather than after a nightly load."
       ],
-      "era": "AI and data platforms"
+      "era": "AI and data platforms",
+      "startDate": "2020",
+      "endDate": "2020"
     },
     {
       "name": "Telmate",
-      "position": "Database Architect · 2016–2018",
+      "position": "Database Architect",
       "summary": "High availability first, then the cloud.",
       "highlights": [
         "Designed the highly available MySQL and MariaDB architecture on flash storage, load-balanced and replicated across zones.",
         "Led the move to managed cloud databases and a new reporting platform; ran an early cloud-warehouse pilot."
       ],
-      "era": "Databases at scale"
+      "era": "Databases at scale",
+      "startDate": "2016",
+      "endDate": "2018"
     },
     {
       "name": "Walmart eCommerce",
-      "position": "MySQL Galera Architect · 2015–2016",
+      "position": "MySQL Galera Architect",
       "summary": "Synchronous replication, designed from the internals out.",
       "highlights": [
         "Architected the synchronous-replication cluster: replication internals, network topology, physical and logical design and the rollout."
       ],
-      "era": "Databases at scale"
+      "era": "Databases at scale",
+      "startDate": "2015",
+      "endDate": "2016"
     },
     {
       "name": "SpringbokSQL",
-      "position": "Founder · 2014–2016",
+      "position": "Founder",
       "summary": "Package performance as an appliance.",
       "highlights": [
         "Founded a company designing database appliances: transactional MySQL and MariaDB on flash with synchronous replication, and a columnar analytics appliance.",
         "Published flash-storage benchmarks for MySQL and MariaDB."
       ],
-      "era": "Databases at scale"
+      "era": "Databases at scale",
+      "startDate": "2014",
+      "endDate": "2016"
     },
     {
       "name": "Ultimate Gaming",
-      "position": "Database Architect · 2013–2014",
+      "position": "Database Architect",
       "summary": "Remove the bottleneck at the storage layer.",
       "highlights": [
         "Moved the transactional databases from a SAN to on-server flash with synchronous replication: 99.999% uptime and no replication lag.",
         "Redesigned reporting, cutting runs from hours to minutes; moved game messaging to a distributed store."
       ],
-      "era": "Databases at scale"
+      "era": "Databases at scale",
+      "startDate": "2013",
+      "endDate": "2014"
     },
     {
       "name": "AccelerationDB",
-      "position": "Database Architect · 2009–2014",
+      "position": "Database Architect",
       "summary": "MySQL at scale, as a practice.",
       "highlights": [
         "Ran a consulting practice for MySQL scale and high availability; the engagements below were its clients.",
         "Organized the Silicon Valley MySQL Meetup; published a comparison of MySQL failover systems."
       ],
-      "era": "Databases at scale"
+      "era": "Databases at scale",
+      "startDate": "2009",
+      "endDate": "2014"
     },
     {
       "name": "Zuora",
-      "position": "Database Architect · 2013",
+      "position": "Database Architect",
       "summary": "",
       "highlights": [
         "Built scalable, high-performing MySQL infrastructure."
       ],
-      "era": "Databases at scale"
+      "era": "Databases at scale",
+      "startDate": "2013",
+      "endDate": "2013"
     },
     {
       "name": "Adchemy",
-      "position": "Database Architect · 2012–2013",
+      "position": "Database Architect",
       "summary": "",
       "highlights": [
         "MySQL architecture and operations; designed and implemented Tungsten replication and a Postgres-XC cluster."
       ],
-      "era": "Databases at scale"
+      "era": "Databases at scale",
+      "startDate": "2012",
+      "endDate": "2013"
     },
     {
       "name": "Constant Contact",
-      "position": "MySQL Tungsten Replication Project · 2011",
+      "position": "MySQL Tungsten Replication Project",
       "summary": "",
       "highlights": [
         "Cross-datacenter master-master replication for MySQL with Tungsten Enterprise."
       ],
-      "era": "Databases at scale"
+      "era": "Databases at scale",
+      "startDate": "2011",
+      "endDate": "2011"
     },
     {
       "name": "USVD",
-      "position": "MySQL NDB Cluster Deployment · 2011",
+      "position": "MySQL NDB Cluster Deployment",
       "summary": "",
       "highlights": [
         "Designed and deployed MySQL NDB Cluster 7.1, migrated from 7.0, with cluster-to-cluster replication, backup and recovery."
       ],
-      "era": "Databases at scale"
+      "era": "Databases at scale",
+      "startDate": "2011",
+      "endDate": "2011"
     },
     {
       "name": "Akiban Technologies",
-      "position": "Lead Database Architect · 2010–2011",
+      "position": "Lead Database Architect",
       "summary": "A new storage model that existing applications can still use.",
       "highlights": [
         "Owned the product roadmap, integrated the engine with MySQL and MariaDB, and led the first customer deployment."
       ],
-      "era": "Databases at scale"
+      "era": "Databases at scale",
+      "startDate": "2010",
+      "endDate": "2011"
     },
     {
       "name": "Apple",
-      "position": "Databases Architect, iAd · 2010",
+      "position": "Databases Architect, iAd",
       "summary": "",
       "highlights": [
         "MySQL architecture for the iAd advertising platform."
       ],
-      "era": "Databases at scale"
+      "era": "Databases at scale",
+      "startDate": "2010",
+      "endDate": "2010"
     },
     {
       "name": "Continuent",
-      "position": "Architect · 2009–2010",
+      "position": "Architect",
       "summary": "",
       "highlights": [
         "Architect for carrier-grade replication across MySQL, PostgreSQL and Oracle."
       ],
-      "era": "Databases at scale"
+      "era": "Databases at scale",
+      "startDate": "2009",
+      "endDate": "2010"
     },
     {
       "name": "TriCore Solutions",
-      "position": "Database Consultant · 2009–2010",
+      "position": "Database Consultant",
       "summary": "",
       "highlights": [
         "MySQL and PostgreSQL high availability on replicated block storage (DRBD and Heartbeat) for clients."
       ],
-      "era": "Databases at scale"
+      "era": "Databases at scale",
+      "startDate": "2009",
+      "endDate": "2010"
     },
     {
       "name": "HubSpot",
-      "position": "Managing MySQL Databases · 2009",
+      "position": "Managing MySQL Databases",
       "summary": "",
       "highlights": [
         "MySQL architecture and administration: multi-master replication, cluster management, a data warehouse."
       ],
-      "era": "Databases at scale"
+      "era": "Databases at scale",
+      "startDate": "2009",
+      "endDate": "2009"
     },
     {
       "name": "Online Buddies",
-      "position": "Managing MySQL Databases, DRBD · 2009",
+      "position": "Managing MySQL Databases, DRBD",
       "summary": "",
       "highlights": [
         "Ran MySQL and Oracle databases with replicated block storage."
       ],
-      "era": "Databases at scale"
+      "era": "Databases at scale",
+      "startDate": "2009",
+      "endDate": "2009"
     },
     {
       "name": "FM Global",
-      "position": "Database Consultant · 2009",
+      "position": "Database Consultant",
       "summary": "",
       "highlights": [
         "Implemented Oracle backup and recovery (RMAN)."
       ],
-      "era": "Databases at scale"
+      "era": "Databases at scale",
+      "startDate": "2009",
+      "endDate": "2009"
     },
     {
       "name": "Athletes' Performance",
-      "position": "Senior Database Architect · 2008",
+      "position": "Senior Database Architect",
       "summary": "",
       "highlights": [
         "Designed transactional and analytics databases with high availability, backup and recovery."
       ],
-      "era": "Databases at scale"
+      "era": "Databases at scale",
+      "startDate": "2008",
+      "endDate": "2008"
     },
     {
       "name": "NYISO",
-      "position": "Architecture Consultant · 2008",
+      "position": "Architecture Consultant",
       "summary": "",
       "highlights": [
         "Clustered Oracle architecture and financial systems for New York's grid operator."
       ],
-      "era": "Databases at scale"
+      "era": "Databases at scale",
+      "startDate": "2008",
+      "endDate": "2008"
     },
     {
       "name": "Xerox Global Services",
-      "position": "Database Manager · 2006–2007",
+      "position": "Database Manager",
       "summary": "Uptime through process.",
       "highlights": [
         "Ran database, ERP and data-warehouse operations; introduced monitoring and change management; proposed and carried out an IT reorganization."
       ],
-      "era": "Enterprise systems and leadership"
+      "era": "Enterprise systems and leadership",
+      "startDate": "2006",
+      "endDate": "2007"
     },
     {
       "name": "24 Hour Fitness",
-      "position": "Lead Applications Manager · 2005–2006",
+      "position": "Lead Applications Manager",
       "summary": "A rested team delivers.",
       "highlights": [
         "Led applications support: a new on-call model cut overtime while uptime rose; built a certification program for the team; created the SOX compliance program."
       ],
-      "era": "Enterprise systems and leadership"
+      "era": "Enterprise systems and leadership",
+      "startDate": "2005",
+      "endDate": "2006"
     },
     {
       "name": "Audio Audit",
-      "position": "Manager Database Operations · 2003–2005",
+      "position": "Manager Database Operations",
       "summary": "Cut cost by changing the stack.",
       "highlights": [
         "Led the move from Oracle and PHP to MySQL and Java: $3M lower license and administration cost, with better uptime."
       ],
-      "era": "Enterprise systems and leadership"
+      "era": "Enterprise systems and leadership",
+      "startDate": "2003",
+      "endDate": "2005"
     },
     {
       "name": "GE",
-      "position": "Project Manager, Technical Architecture · 2002",
+      "position": "Project Manager, Technical Architecture",
       "summary": "",
       "highlights": [
         "Consolidated GE's claims, disbursement and Oracle Financials systems onto a new platform; wrote the architecture and migration plans and coordinated the teams."
       ],
-      "era": "Enterprise systems and leadership"
+      "era": "Enterprise systems and leadership",
+      "startDate": "2002",
+      "endDate": "2002"
     },
     {
       "name": "Engineered Materials Solutions",
-      "position": "Project Manager, Technology and Architecture · 2001–2002",
+      "position": "Project Manager, Technology and Architecture",
       "summary": "",
       "highlights": [
         "Wrote the ERP roadmap and technical architecture, selected and sized the platform, and led the developers, DBAs and support."
       ],
-      "era": "Enterprise systems and leadership"
+      "era": "Enterprise systems and leadership",
+      "startDate": "2001",
+      "endDate": "2002"
     },
     {
       "name": "Texas Instruments",
-      "position": "Oracle Applications Deployment · 2000–2001",
+      "position": "Oracle Applications Deployment",
       "summary": "",
       "highlights": [
         "Took Oracle Applications live: architecture, sizing, backup and recovery, disaster recovery, administration procedures."
       ],
-      "era": "Enterprise systems and leadership"
+      "era": "Enterprise systems and leadership",
+      "startDate": "2000",
+      "endDate": "2001"
     },
     {
       "name": "Oracle Corporation",
-      "position": "Managing Principal Consultant · 1996–1999",
+      "position": "Managing Principal Consultant",
       "summary": "",
       "highlights": [
         "Led Oracle Applications technical-architecture projects and a team of six consultants."
       ],
-      "era": "Enterprise systems and leadership"
+      "era": "Enterprise systems and leadership",
+      "startDate": "1996",
+      "endDate": "1999"
     },
     {
       "name": "JBS Corporation",
-      "position": "Principal Consultant · 1990–1996",
+      "position": "Principal Consultant",
       "summary": "",
       "highlights": [
         "Implemented mid-range ERP systems for clients; led a team of five."
       ],
-      "era": "Enterprise systems and leadership"
+      "era": "Enterprise systems and leadership",
+      "startDate": "1990",
+      "endDate": "1996"
     }
   ],
   "projects": [

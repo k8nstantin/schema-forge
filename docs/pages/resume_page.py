@@ -181,8 +181,17 @@ def resume_xml():
 def resume_json():
     """The same record as JSON, in the JSON Resume shape (basics, work, projects, languages, education)."""
     import json
-    work = [{"name": company, "position": title, "summary": approach, "highlights": points, "era": era}
-            for era, roles in ERAS for company, title, approach, points in roles]
+    def role(era, company, title, approach, points):
+        # the title carries its dates after the last " · " ("Founder · 2014–2016", "Lead Data Architect, AI · current")
+        position, _, when = title.rpartition(" · ") if " · " in title else (title, "", "")
+        r = {"name": company, "position": position, "summary": approach, "highlights": points, "era": era}
+        if when == "current":
+            r["endDate"] = "present"
+        elif when:
+            start, _, end = when.partition("–")
+            r["startDate"], r["endDate"] = start, end or start
+        return r
+    work = [role(era, *r) for era, roles in ERAS for r in roles]
     return json.dumps({"basics": {"name": "Constantin Alexander", "label": "AI Systems Architect: RL-RAG, open-weights models, agent infrastructure",
                                   "url": f"{SITE}resume.html", "latestProject": {"name": "SchemaForge", "url": SITE},
                                   "profiles": [{"network": "LinkedIn", "url": "https://www.linkedin.com/in/constantin-alexander/"},
