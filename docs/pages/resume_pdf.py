@@ -15,9 +15,17 @@ _W = {"F1": [278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 33
 PAGE_W, PAGE_H, MARGIN = 612, 792, 54
 
 
+# the characters past ASCII the resume uses, by their Adobe Helvetica / Helvetica-Bold widths (the same in both)
+_WIDE = {"·": 278, "–": 556, "—": 1000, "•": 350, "…": 1000}
+
+
+def known_width(c):
+    return 32 <= ord(c) <= 126 or c in _WIDE
+
+
 def _width(text, font, size):
     w = _W[font]
-    return sum(w[ord(c) - 32] if 32 <= ord(c) <= 126 else 556 for c in text) * size / 1000
+    return sum(w[ord(c) - 32] if 32 <= ord(c) <= 126 else _WIDE.get(c, 556) for c in text) * size / 1000
 
 
 def _wrap(text, font, size, width, rest=None):

@@ -160,6 +160,7 @@ below is read from <code>specs/</code>.</p>
 <tr><td><code>tools/app/app_build.py</code></td><td>Builds and checks the app</td></tr>
 <tr><td><code>tools/app/app_preview.py</code></td><td>Starts the app for the owner to open</td></tr>
 <tr><td><code>tools/app/server_proof.py</code></td><td>Proves axon (crates/axon), SchemaForge&#x27;s server, on the owner&#x27;s store, read as cortex_reader with its password from the accounts file</td></tr>
+<tr><td><code>tools/resume_files_check.py</code></td><td>Checks the resume&#x27;s downloadable files as the build writes them (site/resume.xml, .json, .txt, .pdf)</td></tr>
 <tr><td><code>tools/build_site.py</code></td><td>Builds the site (site/), AGENTS.md, CLAUDE.md and the Copilot instructions from the spec and the owners&#x27; folders, with docs/pages/build_site_pages.py; tools/repository_rules_check.py then checks they are committed as built</td></tr>
 <tr><td><code>tools/cortex/sonar_store_proof.py</code></td><td>Proves Sonar&#x27;s store (docs/reading_a_source.xml; schema/sonar, schema/workspace) on the source installed in a container</td></tr>
 <tr><td><code>tools/cortex/connections_refusals_proof.py</code></td><td>What the store and engine_mysql refuse and keep of connections and designs (task SF-88, step 1), on a store installed as the installer installs it (the whole source, tools/sf/source_loader.py)</td></tr>

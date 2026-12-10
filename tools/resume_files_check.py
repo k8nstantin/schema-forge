@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""Checks the resume's downloadable files as the build writes them (site/resume.xml, .json, .txt, .pdf):
+  - every character in the PDF's text has a known Helvetica width (an unknown one throws off wrapping,
+    bullet indents and link boxes);
+  - the PDF is two builds the same, has its pages, and every link box points to an https address with no
+    trailing punctuation;
+  - the JSON parses and every work date is a four-digit year or "present";
+  - the XML parses with root <resume>, and the text starts with the name.
+Exit 0 when all hold, 1 otherwise.
+
+  python3 tools/resume_files_check.py
+"""
+import json
+import os
+import re
+import sys
+import xml.etree.ElementTree as ET
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "docs", "pages"))
+import resume_page  # noqa: E402
+import resume_pdf  # noqa: E402
+
+problems = []
+
+# every character the PDF draws has its own width
+unknown = sorted({c for _, _, text, _, _ in resume_page.pdf_blocks() for c in text if not resume_pdf.known_width(c)})
+if unknown:
+    problems.append("PDF characters with no Helvetica width: " + " ".join(f"{c!r} U+{ord(c):04X}" for c in unknown))
+
+# the PDF: the same on every build, with pages and clean links
+pdf = resume_page.resume_pdf()
+if pdf != resume_page.resume_pdf():
+    problems.append("the PDF differs between two builds")
+if not pdf.startswith(b"%PDF-1.4") or b"/Type /Page " not in pdf:
+    problems.append("the PDF has no header or no pages")
+for url in re.findall(rb"/URI \(([^)]*)\)", pdf):
+    if not url.startswith(b"https://") or url[-1:] in b".,;:":
+        problems.append(f"bad PDF link {url!r}")
+
+# the JSON: dates are years or present
+data = json.loads(resume_page.resume_json())
+for w in data["work"]:
+    for key in ("startDate", "endDate"):
+        if key in w and not re.fullmatch(r"\d{4}|present", w[key]):
+            problems.append(f"{w['name']}: {key} {w[key]!r}")
+
+# the XML and the text
+if ET.fromstring(resume_page.resume_xml()).tag != "resume":
+    problems.append("resume.xml's root is not <resume>")
+if not resume_page.resume_text().startswith("CONSTANTIN ALEXANDER"):
+    problems.append("resume.txt does not start with the name")
+
+# the formats agree: every role (company, title and dates) and every address is in each, once per role
+roles = [(c, t) for _, rs in resume_page.ERAS for c, t, _, _ in rs]
+pdf_text = "\n".join(text for _, _, text, _, _ in resume_page.pdf_blocks())
+formats = {"page": resume_page.body, "xml": resume_page.resume_xml(), "text": resume_page.resume_text(), "pdf": pdf_text}
+xml_roles = [(r.get("company"), r.get("title")) for r in ET.fromstring(resume_page.resume_xml()).iter("role")]
+json_roles = [(w["name"], " · ".join([w["position"]] + ([("current" if w.get("endDate") == "present" else
+               w["startDate"] if w["startDate"] == w["endDate"] else f"{w['startDate']}–{w['endDate']}")]
+               if w.get("endDate") else [])) if w["position"] else "") for w in data["work"]]
+for name, got in (("xml", xml_roles), ("json", json_roles)):
+    if got != roles:
+        problems.append(f"{name} roles differ from the record: " + "; ".join(f"{a} != {b}" for a, b in zip(got, roles) if a != b)
+                        + ("" if len(got) == len(roles) else f" ({len(got)} roles, the record has {len(roles)})"))
+for name, text in formats.items():
+    plain = text.replace("&amp;", "&").replace("&#x27;", "'").replace("&#39;", "'")
+    for company, title in roles:
+        for part in (company, title):
+            if part and part not in plain:
+                problems.append(f"{name}: missing {part!r}")
+    for address in (resume_page.LI, resume_page.GH, resume_page.SITE):
+        if address not in plain:
+            problems.append(f"{name}: missing the address {address}")
+
+for p in problems:
+    print("FAIL ", p)
+print(f"== resume files: {len(problems)} problem(s)")
+sys.exit(1 if problems else 0)
