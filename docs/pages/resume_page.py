@@ -7,7 +7,7 @@ GH = "https://github.com/k8nstantin"
 
 # the AI progression: year, step, one line; the last step is the accent
 STEPS = [("1990–2009", "Enterprise systems", "ERP and Oracle architecture for Oracle, Texas Instruments, GE and Xerox; led teams and operations"),
-         ("2009–2018", "Databases at scale", "High availability for Apple, Walmart and Telmate; 99.999% uptime at Ultimate Gaming; two companies founded"),
+         ("2009–2018", "Databases at scale", "High availability for Apple, Walmart and Telmate; 99.999% uptime at Ultimate Gaming; SpringbokSQL founded"),
          ("2018–2025", "Data platforms", "Retailers and startups moved to the cloud on one data stream; 6,000+ databases migrated"),
          ("2025", "LLMs meet the database estate", "A knowledge network that makes a whole estate answerable, every answer cited"),
          ("Apr–May 2026", "Graph retrieval and autonomous agents", "Retrieval by structure; a production library written end to end by agents"),
