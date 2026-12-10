@@ -65,22 +65,37 @@ for name, got in (("xml", xml_roles), ("json", json_roles)):
         problems.append(f"{name} roles differ from the record: " + "; ".join(f"{a} != {b}" for a, b in zip(got, roles) if a != b)
                         + ("" if len(got) == len(roles) else f" ({len(got)} roles, the record has {len(roles)})"))
 points = [p for _, rs in resume_page.ERAS for _, _, a, ps in rs for p in ([a] if a else []) + ps]
-for name, text in formats.items():
+
+
+def agrees(name, text):
+    """What in one format's text differs from the record: a company or title missing or out of the record's order,
+    an approach or point not word for word, an address missing."""
+    found = []
     plain = text.replace("&amp;", "&").replace("&#x27;", "'").replace("&#39;", "'").replace("&quot;", '"')
-    at = 0  # every company, title, approach and point, found in the record's order
+    at = 0
     for company, title in roles:
         for part in (company, title):
             i = plain.find(part, at) if part else at
             if i < 0:
-                problems.append(f"{name}: {part!r} missing or out of order" if part in plain else f"{name}: missing {part!r}")
+                found.append(f"{name}: {part!r} missing or out of order" if part in plain else f"{name}: missing {part!r}")
             else:
                 at = i
-    for p in points:
-        if " ".join(p.split()) not in " ".join(plain.split()):
-            problems.append(f"{name}: a point differs from the record: {p[:60]!r}")
-    for address in (resume_page.LI, resume_page.GH, resume_page.SITE):
-        if address not in plain:
-            problems.append(f"{name}: missing the address {address}")
+    flat = " ".join(plain.split())
+    found += [f"{name}: a point differs from the record: {p[:60]!r}" for p in points if " ".join(p.split()) not in flat]
+    found += [f"{name}: missing the address {a}" for a in (resume_page.LI, resume_page.GH, resume_page.SITE) if a not in plain]
+    return found
+
+
+for name, text in formats.items():
+    problems += agrees(name, text)
+
+# the check itself: a text with two roles swapped and a point changed must be caught on both counts
+text = resume_page.resume_text()
+first, second = roles[0][0], roles[1][0]  # the two newest companies, swapped
+swapped = text.replace(first, "\0").replace(second, first).replace("\0", second).replace(points[1], points[1].replace(" ", " changed ", 1))
+caught = agrees("self-test", swapped)
+if not any("out of order" in c for c in caught) or not any("point differs" in c for c in caught):
+    problems.append("the check did not catch a swapped role and a changed point: " + "; ".join(caught[:3]))
 
 for p in problems:
     print("FAIL ", p)
