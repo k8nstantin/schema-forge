@@ -10,7 +10,7 @@ from page_shared import SITE_URL as SITE  # SchemaForge's site, the latest proje
 STEPS = [("1990–2009", "Enterprise systems", "ERP and Oracle architecture for Oracle, Texas Instruments, GE and Xerox; led teams and operations"),
          ("2009–2018", "Databases at scale", "High availability for Apple, Walmart and Telmate; 99.999% uptime at Ultimate Gaming; SpringbokSQL founded"),
          ("2018–2025", "Data platforms", "Retailers and startups moved to the cloud on one data stream; 6,000+ databases migrated"),
-         ("2025", "LLMs meet the database estate", "A knowledge network that makes a whole estate answerable, every answer cited"),
+         ("2025", "LLMs meet the database estate", "A serverless Iceberg data lake, then a knowledge network that makes the whole estate answerable, every answer cited"),
          ("Apr–May 2026", "Graph retrieval and autonomous agents", "Retrieval by structure; a production library written end to end by agents"),
          ("Jul 2026", "The verifier becomes the reward", "Every answer scored against the raw source; every gap becomes training signal"),
          ("Nov 2026 – now", "RL-RAG on open-weights models", "Proven knowledge as the reward; models tuned until they know the source exactly")]
@@ -51,10 +51,12 @@ LOOP = """<svg class="d" viewBox="0 0 1040 330" role="img" aria-label="The RL-RA
 # the experience, newest first, in three eras: (company, title and dates, the approach, what was done and what it achieved)
 ERAS = [
  ("AI and data platforms", [
-  ("Gryphon AI", "Lead Data Architect, AI · current", "Make a company's whole database estate answerable in plain language, and prove every answer.",
-   ["Led the design and build of a knowledge network over every database object in the estate, so engineers and agents can ask what a change will break before they make it.",
-    "Created the verifier that scores the system against the raw source; its list of exact gaps drives each round of fixes and model tuning.",
-    "Built the serverless lakehouse the answers are checked against, and gave agents direct access for impact, drift and migration questions."]),
+  ("Gryphon AI", "Lead Data Architect, AI · current", "Build the company's data platform as a serverless lake, then make the whole estate answerable and prove every answer.",
+   ["Designed and built the company's Apache Iceberg data lake on GCP, taking it through three architectures to a fully serverless one: Spark jobs that start on demand and are paid per run, an Iceberg REST catalog, and tables that appear in BigQuery with no registration step.",
+    "Ran it as code and kept it healthy: the whole platform in Terraform, with scheduled compaction, snapshot expiry and orphan-file cleanup as batch jobs.",
+    "Brought the business data (CRM, HR and operations) into the lake's reporting layers, and moved reporting off MicroStrategy: one semantic model with dashboards rebuilt on Power BI reading BigQuery directly, and a scheduled report-distribution service that renders and emails Excel, PDF and CSV.",
+    "Led the design and build of a knowledge network over every database object in the estate, so engineers and agents can ask what a change will break before they make it.",
+    "Created the verifier that scores the system against the raw source; its list of exact gaps drives each round of fixes and model tuning."]),
   ("ProxySQL", "", "Put intelligence between the application and the database.",
    ["Connection pooling, query routing and caching for MySQL and PostgreSQL at scale."]),
   ("O'Reilly Auto Parts", "", "Move a national retailer's data to the cloud without locking it into one vendor.",

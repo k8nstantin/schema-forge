@@ -22,11 +22,13 @@
     {
       "name": "Gryphon AI",
       "position": "Lead Data Architect, AI · current",
-      "summary": "Make a company's whole database estate answerable in plain language, and prove every answer.",
+      "summary": "Build the company's data platform as a serverless lake, then make the whole estate answerable and prove every answer.",
       "highlights": [
+        "Designed and built the company's Apache Iceberg data lake on GCP, taking it through three architectures to a fully serverless one: Spark jobs that start on demand and are paid per run, an Iceberg REST catalog, and tables that appear in BigQuery with no registration step.",
+        "Ran it as code and kept it healthy: the whole platform in Terraform, with scheduled compaction, snapshot expiry and orphan-file cleanup as batch jobs.",
+        "Brought the business data (CRM, HR and operations) into the lake's reporting layers, and moved reporting off MicroStrategy: one semantic model with dashboards rebuilt on Power BI reading BigQuery directly, and a scheduled report-distribution service that renders and emails Excel, PDF and CSV.",
         "Led the design and build of a knowledge network over every database object in the estate, so engineers and agents can ask what a change will break before they make it.",
-        "Created the verifier that scores the system against the raw source; its list of exact gaps drives each round of fixes and model tuning.",
-        "Built the serverless lakehouse the answers are checked against, and gave agents direct access for impact, drift and migration questions."
+        "Created the verifier that scores the system against the raw source; its list of exact gaps drives each round of fixes and model tuning."
       ],
       "era": "AI and data platforms"
     },
@@ -410,7 +412,7 @@
     {
       "when": "2025",
       "step": "LLMs meet the database estate",
-      "summary": "A knowledge network that makes a whole estate answerable, every answer cited"
+      "summary": "A serverless Iceberg data lake, then a knowledge network that makes the whole estate answerable, every answer cited"
     },
     {
       "when": "Apr–May 2026",
