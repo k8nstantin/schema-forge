@@ -64,8 +64,20 @@ Approach: Remove the bottleneck at the storage layer.
 
 AccelerationDB | Database Architect · 2009–2014
 Approach: MySQL at scale, as a practice.
-- Ran a consulting practice for scale and high availability: Zuora, Adchemy, Constant Contact (cross-datacenter master-master), USVD (clustered MySQL), HubSpot (multi-master and a data warehouse).
+- Ran a consulting practice for MySQL scale and high availability; the engagements below were its clients.
 - Organized the Silicon Valley MySQL Meetup; published a comparison of MySQL failover systems.
+
+Zuora | Database Architect · 2013
+- Built scalable, high-performing MySQL infrastructure.
+
+Adchemy | Database Architect · 2012–2013
+- MySQL architecture and operations; designed and implemented Tungsten replication and a Postgres-XC cluster.
+
+Constant Contact | MySQL Replication Architect · 2011
+- Cross-datacenter master-master replication for MySQL with Tungsten Enterprise.
+
+USVD | MySQL Cluster Architect · 2011
+- Designed and deployed MySQL NDB Cluster 7.1, migrated from 7.0, with cluster-to-cluster replication, backup and recovery.
 
 Akiban Technologies | Lead Database Architect · 2010–2011
 Approach: A new storage model that existing applications can still use.
@@ -77,8 +89,17 @@ Apple | Databases Architect, iAd · 2010
 Continuent | Architect · 2009–2010
 - Architect for carrier-grade replication across MySQL, PostgreSQL and Oracle.
 
-FM Global, TriCore Solutions, Online Buddies | Database Consultant · 2009–2010
-- Oracle backup and recovery at FM Global; MySQL and PostgreSQL high availability on replicated block storage for TriCore's clients and for Online Buddies.
+TriCore Solutions | Database Consultant · 2009–2010
+- MySQL and PostgreSQL high availability on replicated block storage (DRBD and Heartbeat) for clients.
+
+HubSpot | MySQL Architect · 2009
+- MySQL architecture and administration: multi-master replication, cluster management, a data warehouse.
+
+Online Buddies | MySQL and Oracle Databases · 2009
+- Ran MySQL and Oracle databases with replicated block storage.
+
+FM Global | Database Consultant · 2009
+- Implemented Oracle backup and recovery (RMAN).
 
 Athletes' Performance | Senior Database Architect · 2008
 - Designed transactional and analytics databases with high availability, backup and recovery.
@@ -100,8 +121,14 @@ Audio Audit | Manager Database Operations · 2003–2005
 Approach: Cut cost by changing the stack.
 - Led the move from Oracle and PHP to MySQL and Java: $3M lower license and administration cost, with better uptime.
 
-GE, Engineered Materials Solutions, Texas Instruments | Technical Architecture Lead · 2000–2002
-- Consolidated GE's finance systems onto a new platform, planned ERP rollouts, and took Oracle Applications live at Texas Instruments with backup and disaster recovery.
+GE | Project Manager, Technical Architecture · 2002
+- Consolidated GE's claims, disbursement and Oracle Financials systems onto a new platform; wrote the architecture and migration plans and coordinated the teams.
+
+Engineered Materials Solutions | Project Manager, Technology and Architecture · 2001–2002
+- Wrote the ERP roadmap and technical architecture, selected and sized the platform, and led the developers, DBAs and support.
+
+Texas Instruments | Oracle Applications Deployment · 2000–2001
+- Took Oracle Applications live: architecture, sizing, backup and recovery, disaster recovery, administration procedures.
 
 Oracle Corporation | Managing Principal Consultant · 1996–1999
 - Led Oracle Applications technical-architecture projects and a team of six consultants.

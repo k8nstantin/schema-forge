@@ -131,8 +131,44 @@
       "position": "Database Architect · 2009–2014",
       "summary": "MySQL at scale, as a practice.",
       "highlights": [
-        "Ran a consulting practice for scale and high availability: Zuora, Adchemy, Constant Contact (cross-datacenter master-master), USVD (clustered MySQL), HubSpot (multi-master and a data warehouse).",
+        "Ran a consulting practice for MySQL scale and high availability; the engagements below were its clients.",
         "Organized the Silicon Valley MySQL Meetup; published a comparison of MySQL failover systems."
+      ],
+      "era": "Databases at scale"
+    },
+    {
+      "name": "Zuora",
+      "position": "Database Architect · 2013",
+      "summary": "",
+      "highlights": [
+        "Built scalable, high-performing MySQL infrastructure."
+      ],
+      "era": "Databases at scale"
+    },
+    {
+      "name": "Adchemy",
+      "position": "Database Architect · 2012–2013",
+      "summary": "",
+      "highlights": [
+        "MySQL architecture and operations; designed and implemented Tungsten replication and a Postgres-XC cluster."
+      ],
+      "era": "Databases at scale"
+    },
+    {
+      "name": "Constant Contact",
+      "position": "MySQL Replication Architect · 2011",
+      "summary": "",
+      "highlights": [
+        "Cross-datacenter master-master replication for MySQL with Tungsten Enterprise."
+      ],
+      "era": "Databases at scale"
+    },
+    {
+      "name": "USVD",
+      "position": "MySQL Cluster Architect · 2011",
+      "summary": "",
+      "highlights": [
+        "Designed and deployed MySQL NDB Cluster 7.1, migrated from 7.0, with cluster-to-cluster replication, backup and recovery."
       ],
       "era": "Databases at scale"
     },
@@ -164,11 +200,38 @@
       "era": "Databases at scale"
     },
     {
-      "name": "FM Global, TriCore Solutions, Online Buddies",
+      "name": "TriCore Solutions",
       "position": "Database Consultant · 2009–2010",
       "summary": "",
       "highlights": [
-        "Oracle backup and recovery at FM Global; MySQL and PostgreSQL high availability on replicated block storage for TriCore's clients and for Online Buddies."
+        "MySQL and PostgreSQL high availability on replicated block storage (DRBD and Heartbeat) for clients."
+      ],
+      "era": "Databases at scale"
+    },
+    {
+      "name": "HubSpot",
+      "position": "MySQL Architect · 2009",
+      "summary": "",
+      "highlights": [
+        "MySQL architecture and administration: multi-master replication, cluster management, a data warehouse."
+      ],
+      "era": "Databases at scale"
+    },
+    {
+      "name": "Online Buddies",
+      "position": "MySQL and Oracle Databases · 2009",
+      "summary": "",
+      "highlights": [
+        "Ran MySQL and Oracle databases with replicated block storage."
+      ],
+      "era": "Databases at scale"
+    },
+    {
+      "name": "FM Global",
+      "position": "Database Consultant · 2009",
+      "summary": "",
+      "highlights": [
+        "Implemented Oracle backup and recovery (RMAN)."
       ],
       "era": "Databases at scale"
     },
@@ -218,11 +281,29 @@
       "era": "Enterprise systems and leadership"
     },
     {
-      "name": "GE, Engineered Materials Solutions, Texas Instruments",
-      "position": "Technical Architecture Lead · 2000–2002",
+      "name": "GE",
+      "position": "Project Manager, Technical Architecture · 2002",
       "summary": "",
       "highlights": [
-        "Consolidated GE's finance systems onto a new platform, planned ERP rollouts, and took Oracle Applications live at Texas Instruments with backup and disaster recovery."
+        "Consolidated GE's claims, disbursement and Oracle Financials systems onto a new platform; wrote the architecture and migration plans and coordinated the teams."
+      ],
+      "era": "Enterprise systems and leadership"
+    },
+    {
+      "name": "Engineered Materials Solutions",
+      "position": "Project Manager, Technology and Architecture · 2001–2002",
+      "summary": "",
+      "highlights": [
+        "Wrote the ERP roadmap and technical architecture, selected and sized the platform, and led the developers, DBAs and support."
+      ],
+      "era": "Enterprise systems and leadership"
+    },
+    {
+      "name": "Texas Instruments",
+      "position": "Oracle Applications Deployment · 2000–2001",
+      "summary": "",
+      "highlights": [
+        "Took Oracle Applications live: architecture, sizing, backup and recovery, disaster recovery, administration procedures."
       ],
       "era": "Enterprise systems and leadership"
     },
