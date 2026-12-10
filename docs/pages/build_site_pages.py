@@ -30,6 +30,8 @@ os.makedirs(os.path.join(site, "screenshots"), exist_ok=True)
 shots = os.path.join(here, "..", "screenshots")
 for shot_file in ("table-and-turn.jpg", "neighbourhood-graph.jpg"):  # only the screenshots a page shows are published
     shutil.copy(os.path.join(shots, shot_file), os.path.join(site, "screenshots", shot_file))
+resume = sys.modules["resume_page"]  # the resume's own brief for a visitor's agent
+open(os.path.join(site, "resume.xml"), "w", encoding="utf-8").write(resume.RESUME_XML.replace("%SITE%", page_shared.SITE_URL))
 brief = sys.modules["agent_brief_page"]
 open(os.path.join(site, "llms.txt"), "w", encoding="utf-8").write(brief.LLMS_TXT)
 open(os.path.join(site, "agents.xml"), "w", encoding="utf-8").write(brief.AGENTS_XML)
