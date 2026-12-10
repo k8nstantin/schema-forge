@@ -215,8 +215,8 @@ body = f"""
 <header class="hero">
   <p class="eyebrow">Resume</p>
   <h1>Constantin Alexander</h1>
-  <p>I make data systems answerable and provably right. I designed databases and data platforms that run without loss or
-  downtime; now I build RL-RAG, retrieval trained against ground truth on open-weights models, and the infrastructure AI agents
+  <p>I make data systems answerable and provably right. I designed databases and data platforms built for high availability
+  and changed live without downtime; now I build RL-RAG, retrieval trained against ground truth on open-weights models, and the infrastructure AI agents
   work on.</p>
   <div class="btns"><a class="btn btn-primary" href="https://www.linkedin.com/in/constantin-alexander/">LinkedIn</a>
   <a class="btn btn-secondary" href="{GH}">GitHub</a>
