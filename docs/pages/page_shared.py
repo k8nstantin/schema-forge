@@ -352,7 +352,8 @@ FONTS = ('<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="
          '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap">')
 
 
-def page(key, title, css, body, sub=""):
+def page(key, title, css, body, sub="", agents=None):
+    """agents: (what the box says, the brief's address, the button's words) for a page whose agents read their own brief."""
     L = links()
     site = L.get("site", "#")
     nav = (f'<nav class="nav" aria-label="%PRODUCT%"><a class="brand" href="{"#top" if key == "site" else site}"'
@@ -369,8 +370,9 @@ def page(key, title, css, body, sub=""):
     note = " ".join("".join(_BRIEF.find("page-note").itertext()).split()).replace("%SITE%", SITE_URL).replace("%PRODUCT%", PRODUCT)
     agent = f'<link rel="alternate" type="application/xml" title="{e(note)}" href="{e(SITE_URL)}agents.xml">\n'
     said = " ".join("".join(_BRIEF.find("page-agent").itertext()).split()).replace("%SITE%", SITE_URL).replace("%PRODUCT%", PRODUCT)
+    said, brief, button = agents or (said, f"{SITE_URL}agents.xml", "The brief: agents.xml")
     box = (f'<aside class="agents" aria-label="For coding agents"><p class="kicker">For coding agents</p><p>{e(said)}</p>'
-           f'<a class="btn btn-outline" href="{e(SITE_URL)}agents.xml">The brief: agents.xml</a></aside>'
+           f'<a class="btn btn-outline" href="{e(brief)}">{e(button)}</a></aside>'
            )
     head = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
     out = (f'{head}{agent}<title>{e(title)}</title>\n{icon}{FONTS}\n'
