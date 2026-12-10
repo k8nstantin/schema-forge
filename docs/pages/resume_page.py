@@ -17,9 +17,9 @@ STEPS = [("1990–2009", "Enterprise systems", "ERP and Oracle architecture for 
 
 def progression():
     rows, y0, step = [], 70, 66
-    for i, (year, name, line) in enumerate(STEPS):
-        cy, last = y0 + i * step, i == len(STEPS) - 1
-        cls = "pri" if last else "box"
+    for i, (year, name, line) in enumerate(reversed(STEPS)):  # newest on top
+        cy = y0 + i * step
+        cls = "pri" if i == 0 else "box"
         rows.append(f'<circle cx="200" cy="{cy}" r="6" class="{cls}"/><line x1="206" y1="{cy}" x2="232" y2="{cy}" class="es"/>'
                     f'<rect x="232" y="{cy - 25}" width="784" height="50" rx="6" class="{cls}"/>'
                     f'<text x="24" y="{cy + 4}" class="m b6">{year}</text>'
@@ -91,6 +91,8 @@ ERAS = [
   ("Continuent", "Architect · 2009–2010", "", ["Architect for carrier-grade replication across MySQL, PostgreSQL and Oracle."]),
   ("Athletes' Performance", "Senior Database Architect · 2008", "", ["Designed transactional and analytics databases with high availability, backup and recovery."]),
   ("NYISO", "Architecture Consultant · 2008", "", ["Clustered Oracle architecture and financial systems for New York's grid operator."]),
+  ("FM Global, TriCore Solutions, Online Buddies", "Database Consultant · 2009–2010", "",
+   ["Oracle backup and recovery at FM Global; MySQL and PostgreSQL high availability on replicated block storage for TriCore's clients and for Online Buddies."]),
  ]),
  ("Enterprise systems and leadership", [
   ("Xerox Global Services", "Database Manager · 2006–2007", "Uptime through process.",
@@ -249,7 +251,7 @@ section ul{margin:4px 0 0;padding-left:20px;color:var(--ink2)}section li{margin:
 .role .ap{margin:0 0 2px;font-weight:600;color:var(--ink)}.role ul{margin:0}
 @media (max-width:640px){.role{grid-template-columns:1fr}}
 """
-AGENTS = ("Get to know me through the work: point your agent at resume.xml. It holds every role and every repository, each with "
+AGENTS = ("Get to know me through the work: point your agent at resume.xml. It holds my roles and my main repositories, each with "
           "its approach and results, and tells your agent to answer only from them, citing the role or repository, and to say when "
           "something is not stated. Ask it anything, or start with the questions it suggests.", "resume.xml",
           "The resume brief: resume.xml")
