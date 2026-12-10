@@ -284,12 +284,15 @@ rotate, so the model cannot memorise the test.</p></div>
 CSS = """
 section ul{margin:4px 0 0;padding-left:20px;color:var(--ink2)}section li{margin:3px 0;max-width:86ch}
 .era{margin:28px 0 4px;color:var(--accent)}
+.copyurl{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.copyurl code{font-size:14px;padding:6px 10px;user-select:all}
+.copyurl .btn{padding:8px 14px;cursor:pointer}
 .role{display:grid;grid-template-columns:minmax(0,240px) minmax(0,1fr);gap:6px 24px;padding:14px 0;border-top:1px solid var(--line)}
 .role b{display:block;font:600 16px/1.3 var(--head)}.role .small{display:block;margin-top:2px}
 .role .ap{margin:0 0 2px;font-weight:600;color:var(--ink)}.role ul{margin:0}
 @media (max-width:640px){.role{grid-template-columns:1fr}}
 """
-AGENTS = ("Ask your agent about my work: point it at resume.xml.", "resume.xml",
+from page_shared import SITE_URL
+AGENTS = ("Ask your agent about my work: copy this address and give it to your agent.", f"{SITE_URL}resume.xml",
           "The resume brief: resume.xml")
 RESUME_XML = resume_xml()
 RESUME_JSON = resume_json()
