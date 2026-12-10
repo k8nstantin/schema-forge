@@ -194,6 +194,12 @@ def main():
         fail(changed + "these differ from what specs/, the owners' folders and docs/pages render: run python3 tools/build_site.py and commit them")
     print("every generated file is current")
 
+    step("The resume's files: the PDF measured with known widths and links clean, the JSON dates years, every format with the same roles and addresses (tools/resume_files_check.py)")
+    r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "resume_files_check.py")], cwd=ROOT, capture_output=True, text=True)
+    if r.returncode:
+        fail(r.stdout[-1500:] + r.stderr[-500:])
+    print(r.stdout.strip().splitlines()[-1])
+
     step("The brief tells agents what is open: it lists exactly the sequence's tasks not done")
     wrong = brief_problems()
     if wrong:
