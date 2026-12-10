@@ -64,12 +64,20 @@ for name, got in (("xml", xml_roles), ("json", json_roles)):
     if got != roles:
         problems.append(f"{name} roles differ from the record: " + "; ".join(f"{a} != {b}" for a, b in zip(got, roles) if a != b)
                         + ("" if len(got) == len(roles) else f" ({len(got)} roles, the record has {len(roles)})"))
+points = [p for _, rs in resume_page.ERAS for _, _, a, ps in rs for p in ([a] if a else []) + ps]
 for name, text in formats.items():
-    plain = text.replace("&amp;", "&").replace("&#x27;", "'").replace("&#39;", "'")
+    plain = text.replace("&amp;", "&").replace("&#x27;", "'").replace("&#39;", "'").replace("&quot;", '"')
+    at = 0  # every company, title, approach and point, found in the record's order
     for company, title in roles:
         for part in (company, title):
-            if part and part not in plain:
-                problems.append(f"{name}: missing {part!r}")
+            i = plain.find(part, at) if part else at
+            if i < 0:
+                problems.append(f"{name}: {part!r} missing or out of order" if part in plain else f"{name}: missing {part!r}")
+            else:
+                at = i
+    for p in points:
+        if " ".join(p.split()) not in " ".join(plain.split()):
+            problems.append(f"{name}: a point differs from the record: {p[:60]!r}")
     for address in (resume_page.LI, resume_page.GH, resume_page.SITE):
         if address not in plain:
             problems.append(f"{name}: missing the address {address}")
