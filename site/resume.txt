@@ -2,6 +2,7 @@ CONSTANTIN ALEXANDER
 AI Systems Architect: RL-RAG, open-weights models, agent infrastructure
 LinkedIn: https://www.linkedin.com/in/constantin-alexander/   GitHub: https://github.com/k8nstantin
 Languages: English, Russian, Spanish, Georgian
+Latest project: SchemaForge, https://k8nstantin.github.io/schema-forge/   This resume online: https://k8nstantin.github.io/schema-forge/resume.html
 
 EXPERIENCE
 

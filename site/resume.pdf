@@ -1,0 +1,179 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [6 0 R 8 0 R 10 0 R] /Count 3 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Length 4283 >>
+stream
+BT /F2 20 Tf 54.0 712.0 Td (Constantin Alexander) Tj ET
+BT /F1 10.5 Tf 54.0 694.4 Td (AI Systems Architect: RL-RAG, open-weights models, agent infrastructure) Tj ET
+BT /F1 9 Tf 54.0 680.6 Td (linkedin.com/in/constantin-alexander  ·  github.com/k8nstantin  ·  English, Russian, Spanish, Georgian) Tj ET
+BT /F2 9 Tf 54.0 666.9 Td (Latest project: SchemaForge  ·  https://k8nstantin.github.io/schema-forge/  ·  this resume online:) Tj ET
+BT /F2 9 Tf 54.0 655.2 Td (https://k8nstantin.github.io/schema-forge/resume.html) Tj ET
+BT /F1 10 Tf 54.0 632.2 Td (I make data systems answerable and provably right. I designed databases and data platforms built for high) Tj ET
+BT /F1 10 Tf 54.0 619.2 Td (availability and changed live without downtime; now I build RL-RAG, retrieval trained against ground truth on) Tj ET
+BT /F1 10 Tf 54.0 606.2 Td (open-weights models, and the infrastructure AI agents work on.) Tj ET
+BT /F2 13 Tf 54.0 575.3 Td (Experience) Tj ET
+BT /F2 10.5 Tf 54.0 551.7 Td (AI and data platforms) Tj ET
+BT /F2 10 Tf 54.0 531.7 Td (Gryphon AI  ·  Lead Data Architect, AI · current) Tj ET
+BT /F1 9.5 Tf 54.0 518.3 Td (Approach: Make a company's whole database estate answerable in plain language, and prove every answer.) Tj ET
+BT /F1 9.5 Tf 64.0 505.0 Td (•  Led the design and build of a knowledge network over every database object in the estate, so engineers and) Tj ET
+BT /F1 9.5 Tf 64.0 492.6 Td (agents can ask what a change will break before they make it.) Tj ET
+BT /F1 9.5 Tf 64.0 479.3 Td (•  Created the verifier that scores the system against the raw source; its list of exact gaps drives each round of fixes) Tj ET
+BT /F1 9.5 Tf 64.0 466.9 Td (and model tuning.) Tj ET
+BT /F1 9.5 Tf 64.0 453.6 Td (•  Built the serverless lakehouse the answers are checked against, and gave agents direct access for impact, drift) Tj ET
+BT /F1 9.5 Tf 64.0 441.2 Td (and migration questions.) Tj ET
+BT /F2 10 Tf 54.0 421.2 Td (ProxySQL) Tj ET
+BT /F1 9.5 Tf 54.0 407.9 Td (Approach: Put intelligence between the application and the database.) Tj ET
+BT /F1 9.5 Tf 64.0 394.5 Td (•  Connection pooling, query routing and caching for MySQL and PostgreSQL at scale.) Tj ET
+BT /F2 10 Tf 54.0 374.5 Td (O'Reilly Auto Parts) Tj ET
+BT /F1 9.5 Tf 54.0 361.2 Td (Approach: Move a national retailer's data to the cloud without locking it into one vendor.) Tj ET
+BT /F1 9.5 Tf 64.0 347.8 Td (•  Led the migration to GCP and Azure onto one streaming and warehouse platform.) Tj ET
+BT /F1 9.5 Tf 64.0 334.5 Td (•  Put an open table format under both warehouses, so one copy of the data serves both.) Tj ET
+BT /F1 9.5 Tf 64.0 321.1 Td (•  Migrated more than 6,000 PostgreSQL databases to a managed service; stood up a data catalog for GDPR and) Tj ET
+BT /F1 9.5 Tf 64.0 308.8 Td (CCPA.) Tj ET
+BT /F2 10 Tf 54.0 288.8 Td (CareRev) Tj ET
+BT /F1 9.5 Tf 54.0 275.4 Td (Approach: One stream for all of the company's data.) Tj ET
+BT /F1 9.5 Tf 64.0 262.1 Td (•  Made a single event stream the pipeline for the business: every change in the operational databases reaches the) Tj ET
+BT /F1 9.5 Tf 64.0 249.7 Td (lake and the warehouse as it happens.) Tj ET
+BT /F1 9.5 Tf 64.0 236.4 Td (•  Analytics on data in flight; moved the whole platform from Heroku to AWS.) Tj ET
+BT /F2 10 Tf 54.0 216.4 Td (Everflow) Tj ET
+BT /F1 9.5 Tf 54.0 203.0 Td (Approach: Upgrade in place, with users on it.) Tj ET
+BT /F1 9.5 Tf 64.0 189.7 Td (•  Upgraded production MySQL 5.6 to 5.7 live with zero downtime, where the cloud provider's own path meant a) Tj ET
+BT /F1 9.5 Tf 64.0 177.3 Td (multi-day outage.) Tj ET
+BT /F2 10 Tf 54.0 157.3 Td (365 Retail Markets) Tj ET
+BT /F1 9.5 Tf 54.0 144.0 Td (Approach: From on-premise to a streaming data lake.) Tj ET
+BT /F1 9.5 Tf 64.0 130.6 Td (•  Moved on-premise systems to AWS and built a data lake fed by change data capture, with a warehouse and batch) Tj ET
+BT /F1 9.5 Tf 64.0 118.3 Td (pipelines on top.) Tj ET
+BT /F2 10 Tf 54.0 98.3 Td (Krolm  ·  Founder · 2020) Tj ET
+BT /F1 9.5 Tf 54.0 84.9 Td (Approach: Replace batch ETL with streams.) Tj ET
+BT /F1 9.5 Tf 64.0 71.6 Td (•  Founded a company building streaming pipelines that fill data lakes, with data analysed, enriched and governed at) Tj ET
+BT /F1 9.5 Tf 64.0 59.2 Td (any stage rather than after a nightly load.) Tj ET
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 5 0 R >>
+endobj
+7 0 obj
+<< /Length 4504 >>
+stream
+BT /F2 10.5 Tf 54.0 724.4 Td (Databases at scale) Tj ET
+BT /F2 10 Tf 54.0 704.4 Td (Telmate  ·  Database Architect · 2016–2018) Tj ET
+BT /F1 9.5 Tf 54.0 691.0 Td (Approach: High availability first, then the cloud.) Tj ET
+BT /F1 9.5 Tf 64.0 677.6 Td (•  Designed the highly available MySQL and MariaDB architecture on flash storage, load-balanced and replicated) Tj ET
+BT /F1 9.5 Tf 64.0 665.3 Td (across zones.) Tj ET
+BT /F1 9.5 Tf 64.0 651.9 Td (•  Led the move to managed cloud databases and a new reporting platform; ran an early cloud-warehouse pilot.) Tj ET
+BT /F2 10 Tf 54.0 631.9 Td (Walmart eCommerce  ·  MySQL Galera Architect · 2015–2016) Tj ET
+BT /F1 9.5 Tf 54.0 618.6 Td (Approach: Synchronous replication, designed from the internals out.) Tj ET
+BT /F1 9.5 Tf 64.0 605.2 Td (•  Architected the synchronous-replication cluster: replication internals, network topology, physical and logical design) Tj ET
+BT /F1 9.5 Tf 64.0 592.9 Td (and the rollout.) Tj ET
+BT /F2 10 Tf 54.0 572.9 Td (SpringbokSQL  ·  Founder · 2014–2016) Tj ET
+BT /F1 9.5 Tf 54.0 559.5 Td (Approach: Package performance as an appliance.) Tj ET
+BT /F1 9.5 Tf 64.0 546.2 Td (•  Founded a company designing database appliances: transactional MySQL and MariaDB on flash with synchronous) Tj ET
+BT /F1 9.5 Tf 64.0 533.8 Td (replication, and a columnar analytics appliance.) Tj ET
+BT /F1 9.5 Tf 64.0 520.5 Td (•  Published flash-storage benchmarks for MySQL and MariaDB.) Tj ET
+BT /F2 10 Tf 54.0 500.5 Td (Ultimate Gaming  ·  Database Architect · 2013–2014) Tj ET
+BT /F1 9.5 Tf 54.0 487.1 Td (Approach: Remove the bottleneck at the storage layer.) Tj ET
+BT /F1 9.5 Tf 64.0 473.8 Td (•  Moved the transactional databases from a SAN to on-server flash with synchronous replication: 99.999% uptime) Tj ET
+BT /F1 9.5 Tf 64.0 461.4 Td (and no replication lag.) Tj ET
+BT /F1 9.5 Tf 64.0 448.1 Td (•  Redesigned reporting, cutting runs from hours to minutes; moved game messaging to a distributed store.) Tj ET
+BT /F2 10 Tf 54.0 428.1 Td (AccelerationDB  ·  Database Architect · 2009–2014) Tj ET
+BT /F1 9.5 Tf 54.0 414.7 Td (Approach: MySQL at scale, as a practice.) Tj ET
+BT /F1 9.5 Tf 64.0 401.4 Td (•  Ran a consulting practice for scale and high availability: Zuora, Adchemy, Constant Contact \(cross-datacenter) Tj ET
+BT /F1 9.5 Tf 64.0 389.0 Td (master-master\), USVD \(clustered MySQL\), HubSpot \(multi-master and a data warehouse\).) Tj ET
+BT /F1 9.5 Tf 64.0 375.7 Td (•  Organized the Silicon Valley MySQL Meetup; published a comparison of MySQL failover systems.) Tj ET
+BT /F2 10 Tf 54.0 355.7 Td (Akiban Technologies  ·  Lead Database Architect · 2010–2011) Tj ET
+BT /F1 9.5 Tf 54.0 342.3 Td (Approach: A new storage model that existing applications can still use.) Tj ET
+BT /F1 9.5 Tf 64.0 329.0 Td (•  Owned the product roadmap, integrated the engine with MySQL and MariaDB, and led the first customer) Tj ET
+BT /F1 9.5 Tf 64.0 316.6 Td (deployment.) Tj ET
+BT /F2 10 Tf 54.0 296.6 Td (Apple  ·  Databases Architect, iAd · 2010) Tj ET
+BT /F1 9.5 Tf 64.0 283.3 Td (•  MySQL architecture for the iAd advertising platform.) Tj ET
+BT /F2 10 Tf 54.0 263.3 Td (Continuent  ·  Architect · 2009–2010) Tj ET
+BT /F1 9.5 Tf 64.0 249.9 Td (•  Architect for carrier-grade replication across MySQL, PostgreSQL and Oracle.) Tj ET
+BT /F2 10 Tf 54.0 229.9 Td (FM Global, TriCore Solutions, Online Buddies  ·  Database Consultant · 2009–2010) Tj ET
+BT /F1 9.5 Tf 64.0 216.6 Td (•  Oracle backup and recovery at FM Global; MySQL and PostgreSQL high availability on replicated block storage for) Tj ET
+BT /F1 9.5 Tf 64.0 204.2 Td (TriCore's clients and for Online Buddies.) Tj ET
+BT /F2 10 Tf 54.0 184.2 Td (Athletes' Performance  ·  Senior Database Architect · 2008) Tj ET
+BT /F1 9.5 Tf 64.0 170.9 Td (•  Designed transactional and analytics databases with high availability, backup and recovery.) Tj ET
+BT /F2 10 Tf 54.0 150.9 Td (NYISO  ·  Architecture Consultant · 2008) Tj ET
+BT /F1 9.5 Tf 64.0 137.5 Td (•  Clustered Oracle architecture and financial systems for New York's grid operator.) Tj ET
+BT /F2 10.5 Tf 54.0 113.9 Td (Enterprise systems and leadership) Tj ET
+BT /F2 10 Tf 54.0 93.9 Td (Xerox Global Services  ·  Database Manager · 2006–2007) Tj ET
+BT /F1 9.5 Tf 54.0 80.5 Td (Approach: Uptime through process.) Tj ET
+BT /F1 9.5 Tf 64.0 67.2 Td (•  Ran database, ERP and data-warehouse operations; introduced monitoring and change management; proposed) Tj ET
+BT /F1 9.5 Tf 64.0 54.8 Td (and carried out an IT reorganization.) Tj ET
+endstream
+endobj
+8 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 7 0 R >>
+endobj
+9 0 obj
+<< /Length 3992 >>
+stream
+BT /F2 10 Tf 54.0 725.0 Td (24 Hour Fitness  ·  Lead Applications Manager · 2005–2006) Tj ET
+BT /F1 9.5 Tf 54.0 711.6 Td (Approach: A rested team delivers.) Tj ET
+BT /F1 9.5 Tf 64.0 698.3 Td (•  Led applications support: a new on-call model cut overtime while uptime rose; built a certification program for the) Tj ET
+BT /F1 9.5 Tf 64.0 685.9 Td (team; created the SOX compliance program.) Tj ET
+BT /F2 10 Tf 54.0 665.9 Td (Audio Audit  ·  Manager Database Operations · 2003–2005) Tj ET
+BT /F1 9.5 Tf 54.0 652.6 Td (Approach: Cut cost by changing the stack.) Tj ET
+BT /F1 9.5 Tf 64.0 639.2 Td (•  Led the move from Oracle and PHP to MySQL and Java: $3M lower license and administration cost, with better) Tj ET
+BT /F1 9.5 Tf 64.0 626.9 Td (uptime.) Tj ET
+BT /F2 10 Tf 54.0 606.9 Td (GE, Engineered Materials Solutions, Texas Instruments  ·  Technical Architecture Lead · 2000–2002) Tj ET
+BT /F1 9.5 Tf 64.0 593.5 Td (•  Consolidated GE's finance systems onto a new platform, planned ERP rollouts, and took Oracle Applications live at) Tj ET
+BT /F1 9.5 Tf 64.0 581.2 Td (Texas Instruments with backup and disaster recovery.) Tj ET
+BT /F2 10 Tf 54.0 561.2 Td (Oracle Corporation  ·  Managing Principal Consultant · 1996–1999) Tj ET
+BT /F1 9.5 Tf 64.0 547.8 Td (•  Led Oracle Applications technical-architecture projects and a team of six consultants.) Tj ET
+BT /F2 10 Tf 54.0 527.8 Td (JBS Corporation  ·  Principal Consultant · 1990–1996) Tj ET
+BT /F1 9.5 Tf 64.0 514.5 Td (•  Implemented mid-range ERP systems for clients; led a team of five.) Tj ET
+BT /F2 13 Tf 54.0 483.6 Td (Projects) Tj ET
+BT /F1 9.5 Tf 64.0 468.2 Td (•  SchemaForge \(github.com/k8nstantin/schema-forge\): RL-RAG ground truth for database change: MySQL 5.7 to) Tj ET
+BT /F1 9.5 Tf 64.0 455.9 Td (9.7 read live, every engine rule proven on a real server, served to people and agents. Nothing lost, and a fact counts) Tj ET
+BT /F1 9.5 Tf 64.0 443.5 Td (only when a test on the real server proves it.) Tj ET
+BT /F1 9.5 Tf 64.0 428.2 Td (•  SuperX \(github.com/k8nstantin/superx\): Operating system for coding agents: every trajectory captured into an) Tj ET
+BT /F1 9.5 Tf 64.0 415.8 Td (insert-only graph, the work scheduled and dispatched. History as evidence: nothing overwritten, so what an agent did) Tj ET
+BT /F1 9.5 Tf 64.0 403.5 Td (can always be checked.) Tj ET
+BT /F1 9.5 Tf 64.0 388.1 Td (•  swindex \(github.com/k8nstantin/swindex\): Graph retrieval for RAG: Leiden communities and hub routing answer) Tj ET
+BT /F1 9.5 Tf 64.0 375.8 Td (multi-hop questions in microseconds. Retrieve by structure when similarity stops being enough; publish the) Tj ET
+BT /F1 9.5 Tf 64.0 363.4 Td (benchmark, not the claim.) Tj ET
+BT /F1 9.5 Tf 64.0 348.1 Td (•  go-leiden \(github.com/k8nstantin/go-leiden\): First native Go Leiden \(the algorithm behind GraphRAG\), written end) Tj ET
+BT /F1 9.5 Tf 64.0 335.7 Td (to end by autonomous agents. Agents can ship production code when specs, checks and feedback drive them.) Tj ET
+BT /F1 9.5 Tf 64.0 320.4 Td (•  KungFu \(github.com/k8nstantin/kungfu\): Branchless version control for agents: CRDT merges, signed mutations,) Tj ET
+BT /F1 9.5 Tf 64.0 308.0 Td (an MCP server. Remove an assumption built for one human at a time instead of patching around it.) Tj ET
+BT /F1 9.5 Tf 64.0 292.7 Td (•  EventHorizon \(github.com/k8nstantin/eventhorizon\): Semantic gateway between agents and data sources: MCP,) Tj ET
+BT /F1 9.5 Tf 64.0 280.3 Td (REST, gRPC, DataFusion federation, Cedar. One governed door between agents and every data source.) Tj ET
+BT /F1 9.5 Tf 64.0 265.0 Td (•  mcps \(github.com/k8nstantin/mcps\): MCP servers that give agents typed access to real databases. Give agents) Tj ET
+BT /F1 9.5 Tf 64.0 252.6 Td (typed, direct access to the real system, not a description of it.) Tj ET
+BT /F2 13 Tf 54.0 221.7 Td (Education) Tj ET
+BT /F1 9.5 Tf 54.0 206.4 Td (City University of Seattle, Bachelor's, Accounting  ·  Six Sigma Green Belt  ·  Oracle Consulting Bootcamp) Tj ET
+endstream
+endobj
+10 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 9 0 R >>
+endobj
+xref
+0 11
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000128 00000 n 
+0000000225 00000 n 
+0000000327 00000 n 
+0000004662 00000 n 
+0000004798 00000 n 
+0000009354 00000 n 
+0000009490 00000 n 
+0000013534 00000 n 
+trailer
+<< /Size 11 /Root 1 0 R >>
+startxref
+13671
+%%EOF

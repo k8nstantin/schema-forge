@@ -2,6 +2,11 @@
   "basics": {
     "name": "Constantin Alexander",
     "label": "AI Systems Architect: RL-RAG, open-weights models, agent infrastructure",
+    "url": "https://k8nstantin.github.io/schema-forge/resume.html",
+    "latestProject": {
+      "name": "SchemaForge",
+      "url": "https://k8nstantin.github.io/schema-forge/"
+    },
     "profiles": [
       {
         "network": "LinkedIn",

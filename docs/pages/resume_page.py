@@ -4,6 +4,7 @@ employers are described by what they do, never by name."""
 from page_shared import page
 
 GH = "https://github.com/k8nstantin"
+from page_shared import SITE_URL as SITE  # SchemaForge's site, the latest project, where this resume is published
 
 # the AI progression: year, step, one line; the last step is the accent
 STEPS = [("1990–2009", "Enterprise systems", "ERP and Oracle architecture for Oracle, Texas Instruments, GE and Xerox; led teams and operations"),
@@ -148,6 +149,7 @@ def resume_xml():
            'reach out on LinkedIn or GitHub.</for-agents>',
            '  <contact linkedin="https://www.linkedin.com/in/constantin-alexander/" github=' + q(GH) + '/>',
            '  <languages>English, Russian, Spanish, Georgian</languages>',
+           f'  <latest-project name="SchemaForge" site={q(SITE)} repository={q(GH + "/schema-forge")}/>',
            '  <experience>']
     for era, roles in ERAS:
         out.append(f'    <era name={q(era)}>')
@@ -173,6 +175,7 @@ def resume_json():
     work = [{"name": company, "position": title, "summary": approach, "highlights": points, "era": era}
             for era, roles in ERAS for company, title, approach, points in roles]
     return json.dumps({"basics": {"name": "Constantin Alexander", "label": "AI Systems Architect: RL-RAG, open-weights models, agent infrastructure",
+                                  "url": f"{SITE}resume.html", "latestProject": {"name": "SchemaForge", "url": SITE},
                                   "profiles": [{"network": "LinkedIn", "url": "https://www.linkedin.com/in/constantin-alexander/"},
                                                {"network": "GitHub", "url": GH}]},
                        "work": work,
@@ -188,7 +191,8 @@ def resume_text():
     """The same record as plain text."""
     out = ["CONSTANTIN ALEXANDER", "AI Systems Architect: RL-RAG, open-weights models, agent infrastructure",
            f"LinkedIn: https://www.linkedin.com/in/constantin-alexander/   GitHub: {GH}",
-           "Languages: English, Russian, Spanish, Georgian", "", "EXPERIENCE"]
+           "Languages: English, Russian, Spanish, Georgian",
+           f"Latest project: SchemaForge, {SITE}   This resume online: {SITE}resume.html", "", "EXPERIENCE"]
     for era, roles in ERAS:
         out += ["", era.upper()]
         for company, title, approach, points in roles:
@@ -199,6 +203,31 @@ def resume_text():
     out += ["", "PROJECTS"] + [f"- {n} ({GH}/{r}): {w}. Approach: {a}" for n, r, w, s, a in PROJECTS]
     out += ["", "EDUCATION", "City University of Seattle, Bachelor's, Accounting; Six Sigma Green Belt; Oracle Consulting Bootcamp", ""]
     return "\n".join(out)
+
+
+def resume_pdf():
+    """The same record as a PDF (docs/pages/resume_pdf.py writes it)."""
+    import resume_pdf as P
+    b = [("F2", 20, "Constantin Alexander", 0, 0),
+         ("F1", 10.5, "AI Systems Architect: RL-RAG, open-weights models, agent infrastructure", 0, 4),
+         ("F1", 9, f"linkedin.com/in/constantin-alexander  ·  github.com/k8nstantin  ·  English, Russian, Spanish, Georgian", 0, 2),
+         ("F2", 9, f"Latest project: SchemaForge  ·  {SITE}  ·  this resume online: {SITE}resume.html", 0, 2),
+         ("F1", 10, "I make data systems answerable and provably right. I designed databases and data platforms built for high "
+                    "availability and changed live without downtime; now I build RL-RAG, retrieval trained against ground truth on "
+                    "open-weights models, and the infrastructure AI agents work on.", 0, 10),
+         ("F2", 13, "Experience", 0, 14)]
+    for era, roles in ERAS:
+        b.append(("F2", 10.5, era, 0, 10))
+        for company, title, approach, points in roles:
+            b.append(("F2", 10, company + (f"  ·  {title}" if title else ""), 0, 7))
+            if approach:
+                b.append(("F1", 9.5, f"Approach: {approach}", 0, 1))
+            b += [("F1", 9.5, f"•  {p}", 10, 1) for p in points]
+    b.append(("F2", 13, "Projects", 0, 14))
+    b += [("F1", 9.5, f"•  {n} (github.com/k8nstantin/{r}): {w}. {a}", 10, 3) for n, r, w, s, a in PROJECTS]
+    b.append(("F2", 13, "Education", 0, 14))
+    b.append(("F1", 9.5, "City University of Seattle, Bachelor's, Accounting  ·  Six Sigma Green Belt  ·  Oracle Consulting Bootcamp", 0, 3))
+    return P.build(b)
 
 
 def experience():
@@ -224,7 +253,8 @@ body = f"""
   <a class="btn btn-secondary" href="{GH}">GitHub</a>
   <a class="btn btn-secondary" href="resume.xml" download>Download XML</a>
   <a class="btn btn-secondary" href="resume.json" download>Download JSON</a>
-  <a class="btn btn-secondary" href="resume.txt" download>Download text</a></div>
+  <a class="btn btn-secondary" href="resume.txt" download>Download text</a>
+  <a class="btn btn-secondary" href="resume.pdf" download>Download PDF</a></div>
   <span class="note">English, Russian, Spanish, Georgian · organizer, the Silicon Valley MySQL Meetup · 30K+ LinkedIn followers</span>
 </header>
 
@@ -298,6 +328,7 @@ AGENTS = ("Ask your agent about my work: copy this address and give it to your a
 RESUME_XML = resume_xml()
 RESUME_JSON = resume_json()
 RESUME_TEXT = resume_text()
+RESUME_PDF = resume_pdf()
 HTML = page("resume", "Constantin Alexander · Resume", CSS, body, agents=AGENTS,
             sub='<a href="#focus">What I do</a> <a href="#experience">Experience</a> <a href="#progression">AI progression</a> '
                 '<a href="#rl-rag">How the RL-RAG works</a> <a href="#projects">Projects</a> <a href="#skills">Toolbox</a>')
