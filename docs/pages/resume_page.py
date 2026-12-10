@@ -55,7 +55,7 @@ body = f"""
   raw source, and every gap becomes training signal until the system knows the source exactly.</p>
   <div class="btns"><a class="btn btn-primary" href="https://www.linkedin.com/in/constantin-alexander/">LinkedIn</a>
   <a class="btn btn-secondary" href="{GH}">GitHub</a></div>
-  <span class="note">English, Russian, Spanish (native) · organizer, the Silicon Valley MySQL Meetup · 30K+ LinkedIn followers</span>
+  <span class="note">English, Russian, Spanish, Georgian · organizer, the Silicon Valley MySQL Meetup · 30K+ LinkedIn followers</span>
 </header>
 
 <section id="focus"><p class="kicker">What I do</p><h2>Retrieval that has to be right, and proves it.</h2>
