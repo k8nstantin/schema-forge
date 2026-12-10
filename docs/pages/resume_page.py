@@ -24,7 +24,7 @@ def progression():
                     f'<text x="24" y="{cy + 4}" class="m b6">{year}</text>'
                     f'<text x="248" y="{cy - 4}" class="b6">{name}</text><text x="248" y="{cy + 14}" class="lb">{line}</text>')
     h = y0 + (len(STEPS) - 1) * step + 40
-    return (f'<svg class="d" viewBox="0 0 1040 {h}" role="img" aria-label="AI progression: from databases to RL-RAG, the ground truth becomes the reward">'
+    return (f'<svg class="d" viewBox="0 0 1040 {h}" role="img" aria-label="AI progression: from databases to RL-RAG">'
             f'<line x1="200" y1="{y0}" x2="200" y2="{y0 + (len(STEPS) - 1) * step}" class="ea"/>' + "".join(rows) + "</svg>")
 
 
@@ -70,7 +70,7 @@ rule is proven by a probe on a real server: exact, checkable truth an RL loop ca
 is ready-made RL data; go-leiden, a production library written end to end by autonomous agents.</p></div>
 </div></section>
 
-<section id="progression"><p class="kicker">AI progression</p><h2>From databases to RL-RAG: the ground truth becomes the reward.</h2>
+<section id="progression"><p class="kicker">AI progression</p><h2>From databases to RL-RAG.</h2>
 <figure>{progression()}<figcaption>Each step built the exact ground truth the next one scores against: databases, then platforms, then
 LLM retrieval over them, then a verifier that turns that truth into the reward for RL-RAG.</figcaption></figure></section>
 
